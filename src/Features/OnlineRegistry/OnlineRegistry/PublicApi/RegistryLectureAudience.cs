@@ -5,7 +5,8 @@ internal static class RegistryLectureAudience
     internal static string Format(
         Schedule schedule,
         AnyLessonId id,
-        LessonGroups? destinationGroups = null)
+        LessonGroups? destinationGroups = null,
+        Func<AnyLessonId, bool>? isCoOccurring = null)
     {
         var source = schedule.Get(id);
         var scopes = new List<string>
@@ -73,7 +74,9 @@ internal static class RegistryLectureAudience
                 continue;
             }
 
-            var sameTime = SharedLessonSession.HasSameScheduleTime(first: source, second: candidate);
+            var sameTime = isCoOccurring is not null
+                ? isCoOccurring(candidate.Id)
+                : SharedLessonSession.HasSameScheduleTime(first: source, second: candidate);
             if (!sameTime || candidate.Lesson.Groups.IsSetEquals(source.Lesson.Groups))
             {
                 continue;

@@ -594,10 +594,14 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 {
                     if (local.RegistryLessonType == LessonType.Curs)
                     {
+                        Func<AnyLessonId, bool>? isCoOccurring = lessonChanges.Count > 0
+                            ? candidateId => timeline.HasOccurrenceAt(candidateId, local.DateTime)
+                            : null;
                         return RegistryLectureAudience.Format(
                             _schedule,
                             local.LessonId,
-                            destinationGroups: group.Groups.Value);
+                            destinationGroups: group.Groups.Value,
+                            isCoOccurring: isCoOccurring);
                     }
 
                     var topicGroups = TopicGroups(local);
@@ -650,7 +654,12 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         foreach (var member in orderedMembers)
                         {
                             var memberScope = MemberScope(member);
-                            scopeParts.Add(memberScope);
+                            foreach (var token in memberScope.Split(
+                                         ", ",
+                                         StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                            {
+                                scopeParts.Add(token);
+                            }
                         }
 
                         mergedScope = string.Join(
@@ -807,6 +816,25 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     }
                 }
 
+                bool HasSuppressedLectureWithoutLocalLecture()
+                {
+                    bool hasSuppressedLecture = movedLessons.Any(id =>
+                        SharedLessonSession.NormalizeRegistryType(_schedule.Get(id).Lesson.Type) == LessonType.Curs);
+                    if (!hasSuppressedLecture)
+                    {
+                        return false;
+                    }
+
+                    if (localInstances.All(local => local.RegistryLessonType != LessonType.Curs))
+                    {
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                var protectAllRemoteLectures = HasSuppressedLectureWithoutLocalLecture();
+
                 bool IsIncludedInReconciliation(RemoteLessonInstance remote)
                 {
                     if (RegistryTopicScope.TrySplit(
@@ -820,6 +848,11 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             return true;
                         }
 
+                        return false;
+                    }
+
+                    if (protectAllRemoteLectures && remote.LessonType == LessonType.Curs)
+                    {
                         return false;
                     }
 
@@ -966,6 +999,52 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     return combined;
                 }
 
+                var allBuckets = localInstances.GroupBy(TopicBucketOf)
+                    .ToArray();
+                var allBucketKeys = allBuckets
+                    .Select(bucket => bucket.Key)
+                    .ToHashSet();
+                var orphanedMemberValidationOwner = new Dictionary<AudienceTopicBucketKey, AudienceTopicBucketKey>();
+                foreach (var bucket in allBuckets)
+                {
+                    foreach (var lesson in bucket)
+                    {
+                        foreach (var memberId in SessionMembers(lesson))
+                        {
+                            var memberLesson = _schedule.Get(memberId).Lesson;
+                            var memberGroups = audiences[memberId].Ordered();
+                            var memberPartition = AttendancePartition(memberLesson);
+                            var memberKey = new AudienceTopicBucketKey(
+                                Groups: memberGroups,
+                                Partition: memberPartition);
+                            if (!allBucketKeys.Contains(memberKey))
+                            {
+                                orphanedMemberValidationOwner.TryAdd(memberKey, bucket.Key);
+                            }
+                        }
+                    }
+                }
+
+                bool OwnsUnscheduledAssessmentValidation(
+                    AudienceTopicBucketKey memberKey,
+                    AudienceTopicBucketKey bucketKey)
+                {
+                    if (memberKey == bucketKey)
+                    {
+                        return true;
+                    }
+
+                    if (orphanedMemberValidationOwner.TryGetValue(key: memberKey, value: out var ownerBucket))
+                    {
+                        if (ownerBucket == bucketKey)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
                 bool TryResolveBucketAssessmentRules(
                     AudienceTopicBucketKey bucketKey,
                     LessonInstance[] bucketLocal,
@@ -1046,7 +1125,8 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                                     continue;
                                 }
 
-                                if (!HasMemberSessionOnDate(localInstances) && memberKey == bucketKey)
+                                if (!HasMemberSessionOnDate(localInstances)
+                                    && OwnsUnscheduledAssessmentValidation(memberKey: memberKey, bucketKey: bucketKey))
                                 {
                                     applicableDates.Add(date);
                                 }
@@ -1113,7 +1193,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 
                 var preparedBuckets = new List<PreparedAudienceBucket>();
                 var reservedSessions = new HashSet<SessionInstanceKey>();
-                foreach (var audience in localInstances.GroupBy(TopicBucketOf))
+                foreach (var audience in allBuckets)
                 {
                     var bucketScopes = audience.Select(Scope)
                         .ToHashSet(StringComparer.OrdinalIgnoreCase);

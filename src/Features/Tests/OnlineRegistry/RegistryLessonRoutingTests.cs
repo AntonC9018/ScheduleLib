@@ -1530,4 +1530,44 @@ public sealed class RegistryLessonRoutingTests
         Assert.True(routed[sharedLink.Uri].ContainsKey(prelegere));
         Assert.Equal(expected: [first, second], actual: routed[sharedLink.Uri][prelegere].Ordered().ToArray());
     }
+
+    [Fact]
+    public void SharedListCoveringOnlyOneParentOfSoloLectureDoesNotOutrankExplicitList()
+    {
+        var builder = NewBuilder();
+        var course = builder.Course("Synthetic course");
+        var first = builder.Group("IA2403(ru)");
+        var second = builder.Group("IA2404(ru)");
+        builder.RegularLesson(lesson =>
+        {
+            lesson.Course(course);
+            lesson.Group(first);
+            lesson.Type(LessonType.Curs);
+            lesson.DayOfWeek(DayOfWeek.Monday);
+            lesson.TimeSlot(TimeSlot.First);
+        });
+        builder.RefreshLookup();
+        var schedule = builder.Build();
+
+        var sharedLink = MakeLink(
+            [first, second],
+            GroupPartitionKey.All,
+            isWildcard: true,
+            isCombined: false,
+            "https://registry.test/shared-ru");
+        var firstLink = ExplicitParent(first, GroupPartitionKey.All, "https://registry.test/first-ru");
+        var sharedCandidates = CandidatesFor(builder, schedule, course, sharedLink.Groups, GroupPartitionKey.All);
+        var firstCandidates = CandidatesFor(builder, schedule, course, firstLink.Groups, GroupPartitionKey.All);
+        var destinations = new List<RegistryLessonDestination>
+        {
+            new(sharedLink, sharedCandidates),
+            new(firstLink, firstCandidates),
+        };
+
+        var routed = RegistryLessonRouting.Prioritize(schedule, destinations, diagnostics: null);
+        var soloLecture = new WeeklyLessonId(0).AsAny();
+        bool routedToExplicit = routed[firstLink.Uri].ContainsKey(soloLecture);
+        Assert.True(routedToExplicit);
+        Assert.Empty(routed[sharedLink.Uri]);
+    }
 }

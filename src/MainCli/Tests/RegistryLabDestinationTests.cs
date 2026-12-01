@@ -1478,6 +1478,69 @@ public sealed class RegistryLabDestinationTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task StaleRemoteCursOnSuppressedIndividualListIsProtectedFromDeletion()
+    {
+        await using var fixture = await Fixture.Create(ownLecture: true, ownLabs: true);
+        fixture.ConfigureDeletePolicy();
+        var navigator = fixture.Navigator(
+            wildcard: true,
+            combined: false,
+            includeExplicitDestination: true);
+        var explicitUri = new Uri("https://registry.test/explicit-group");
+        // Remote Curs row from an earlier schedule revision (different date/time than current Tuesday 08:00 Curs).
+        navigator.LessonsByUri[explicitUri] =
+        [
+            new(
+                1,
+                Date: "02.09.2026 11:30",
+                ShortDate: "02.09.26 11:30",
+                Mode: "curs",
+                Topic: "Earlier schedule lecture",
+                Mark: "a"),
+        ];
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+        var explicitActions = plan
+            .Where(action => action.Destination == explicitUri.ToString())
+            .ToArray();
+        Assert.NotEmpty(explicitActions);
+        Assert.DoesNotContain(explicitActions, action => action.Kind == RegistrySyncActionKind.Delete);
+    }
+
+    [Fact]
+    public async Task NonRepresentativeMergedMemberInvalidAssessmentDateThrows()
+    {
+        await using var fixture = await Fixture.Create(
+            ownLecture: false,
+            ownLabs: true,
+            jointMergedLabs: true);
+        // Sunday 2026-09-06 has no scheduled lab for IA2404; must throw instead of silently ignoring.
+        fixture.ConfigureAssessments(
+        [
+            new()
+            {
+                Course = "Synthetic elective",
+                Group = "IA2404",
+                Specialization = "DezvoltareaAplicatiilor",
+                LessonType = LessonType.Lab,
+                Dates =
+                [
+                    new(
+                        year: 2026,
+                        month: 9,
+                        day: 6),
+                ],
+            },
+        ]);
+
+        var navigator = fixture.Navigator(wildcard: true, combined: false);
+        var diagnostics = new RegistrySyncDiagnostics();
+        await Assert.ThrowsAsync<AmbiguousAssessmentDateLessonException>(() =>
+            fixture.Plan(navigator, diagnostics, explicitApply: false));
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);

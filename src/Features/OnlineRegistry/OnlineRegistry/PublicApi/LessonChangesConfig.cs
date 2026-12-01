@@ -267,3 +267,11 @@ public sealed class LessonChangeAssessmentConflictException(
     public LessonType LessonType { get; } = lessonType;
     public string Reason { get; } = reason;
 }
+
+public sealed class UnsupportedLessonChangeKindException(int ruleIndex, LessonChangeKind kind)
+    : LessonChangeConfigurationException(
+        ruleIndex,
+        $"Lesson change rule #{ruleIndex + 1} has unsupported kind '{kind}'.")
+{
+    public LessonChangeKind Kind { get; } = kind;
+}

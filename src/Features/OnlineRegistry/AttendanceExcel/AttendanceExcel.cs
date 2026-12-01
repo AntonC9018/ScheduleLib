@@ -461,6 +461,7 @@ public sealed partial class AttendanceListsExcelParser
                 if (TryLookupAttendedSheet(
                         key,
                         _schedule,
+                        labMerges,
                         allowMixedDatedSheet,
                         out var attended))
                 {
@@ -612,14 +613,19 @@ public sealed partial class AttendanceListsExcelParser
                 l.Course);
         }
 
+        private readonly record struct AttendedLessonCandidate(
+            LessonData Lesson,
+            GroupPartitionKey EffectivePartition);
+
         private static bool TryLookupAttendedSheet(
             Key key,
             FilteredSchedule schedule,
+            IReadOnlyList<RegistryLabMergeRule> labMerges,
             bool allowMixedDatedSheet,
             out LookedUpLesson result)
         {
             result = default;
-            var matched = new List<LessonData>();
+            var matched = new List<AttendedLessonCandidate>();
             foreach (var item in schedule.EnumerateLessons())
             {
                 var lesson = item.Lesson;
@@ -647,19 +653,75 @@ public sealed partial class AttendanceListsExcelParser
                 {
                     var expectedType = SharedLessonSession.NormalizeRegistryType(key.LessonType);
                     var actualType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
-                    if (lesson.Type != key.LessonType && actualType != expectedType)
+                    if (actualType != expectedType)
                     {
                         continue;
                     }
                 }
 
+                bool ShouldProjectMixedLabMerge()
+                {
+                    if (!allowMixedDatedSheet)
+                    {
+                        return false;
+                    }
+
+                    if (key.LessonType != LessonType.None)
+                    {
+                        return false;
+                    }
+
+                    if (key.GroupPartition != GroupPartitionKey.All)
+                    {
+                        return false;
+                    }
+
+                    if (lesson.Type != LessonType.Lab)
+                    {
+                        return false;
+                    }
+
+                    if (labMerges.Count > 0)
+                    {
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                var effectivePartition = lesson.GroupPartitionKey;
+                if (ShouldProjectMixedLabMerge())
+                {
+                    var wholeGroup = lesson.GroupPartitionKey with
+                    {
+                        SubGroup = SubGroup.All,
+                    };
+                    var labMerge = RegistryLabMerges.Find(
+                        labMerges,
+                        schedule.Source,
+                        lesson.Course,
+                        lesson.Groups,
+                        wholeGroup);
+                    if (labMerge is not null)
+                    {
+                        var sourceSubGroup = new SubGroup(labMerge.SourceSubGroup);
+                        if (lesson.SubGroup != sourceSubGroup)
+                        {
+                            // Obsolete subgroup lab superseded by manual lab merge.
+                            continue;
+                        }
+
+                        effectivePartition = wholeGroup;
+                    }
+                }
+
                 if (key.GroupPartition != GroupPartitionKey.All
-                    && lesson.GroupPartitionKey != key.GroupPartition)
+                    && effectivePartition != key.GroupPartition)
                 {
                     continue;
                 }
 
-                matched.Add(lesson);
+                matched.Add(new AttendedLessonCandidate(lesson, effectivePartition));
             }
 
             if (matched.Count == 0)
@@ -667,7 +729,7 @@ public sealed partial class AttendanceListsExcelParser
                 return false;
             }
 
-            var courses = matched.Select(lesson => lesson.Course)
+            var courses = matched.Select(candidate => candidate.Lesson.Course)
                 .Distinct()
                 .ToArray();
             if (courses.Length != 1)
@@ -677,13 +739,13 @@ public sealed partial class AttendanceListsExcelParser
 
             if (key.GroupPartition == GroupPartitionKey.All)
             {
-                var distinctPartitions = matched.Select(lesson => lesson.GroupPartitionKey)
+                var distinctPartitions = matched.Select(candidate => candidate.EffectivePartition)
                     .Distinct()
                     .ToArray();
                 if (distinctPartitions.Length > 1)
                 {
                     var wholeGroupMatches = matched
-                        .Where(lesson => lesson.GroupPartitionKey == GroupPartitionKey.All)
+                        .Where(candidate => candidate.EffectivePartition == GroupPartitionKey.All)
                         .ToList();
                     if (wholeGroupMatches.Count > 0)
                     {
@@ -696,7 +758,7 @@ public sealed partial class AttendanceListsExcelParser
                 }
             }
 
-            var partitions = matched.Select(lesson => lesson.GroupPartitionKey)
+            var partitions = matched.Select(candidate => candidate.EffectivePartition)
                 .Distinct()
                 .ToArray();
             if (partitions.Length != 1)
@@ -704,7 +766,7 @@ public sealed partial class AttendanceListsExcelParser
                 return false;
             }
 
-            var lessonTypes = matched.Select(lesson => lesson.Type)
+            var lessonTypes = matched.Select(candidate => candidate.Lesson.Type)
                 .Distinct()
                 .ToArray();
 
@@ -730,7 +792,7 @@ public sealed partial class AttendanceListsExcelParser
             else
             {
                 var distinctGroupSets = matched
-                    .Select(lesson => lesson.Groups.Ordered())
+                    .Select(candidate => candidate.Lesson.Groups.Ordered())
                     .Distinct()
                     .ToArray();
                 if (distinctGroupSets.Length != 1)

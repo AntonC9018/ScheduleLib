@@ -516,6 +516,14 @@ internal static class RegistryLessonRouting
             }
         }
 
+        if (coveredParents.Count <= 1)
+        {
+            return new LecturePrecedenceRank(
+                Tier: 0,
+                CoveredSessionParents: coveredParents.Count,
+                SecondarySpecificity: Specificity(group));
+        }
+
         return new LecturePrecedenceRank(
             Tier: 1,
             CoveredSessionParents: coveredParents.Count,

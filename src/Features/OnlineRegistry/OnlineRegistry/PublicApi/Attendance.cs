@@ -561,7 +561,13 @@ public readonly struct StudentAttendanceList
     {
         key = key.WithGroups(key.Groups.Ordered());
 
-        if (_map.TryGetValue(key, out var list))
+        if (ShouldPreferSharedSheet(key)
+            && TryGetContainingSharedList(key: key, sharedKey: out _, sharedList: out var preferredShared))
+        {
+            return preferredShared.StudentNames;
+        }
+
+        if (TryGetExactOrNormalized(key: key, matchedKey: out _, list: out var list))
         {
             return list.StudentNames;
         }
@@ -578,9 +584,9 @@ public readonly struct StudentAttendanceList
 
         return NamesInDb.Create([
             .. ParentLists(key)
-                .SelectMany(list =>
+                .SelectMany(parentList =>
                 {
-                    var orderedNames = list.Attendance.StudentNames.OrderBy(student => student.Value)
+                    var orderedNames = parentList.Attendance.StudentNames.OrderBy(student => student.Value)
                         .Select(student => student.Key);
                     return orderedNames;
                 }),
@@ -590,9 +596,17 @@ public readonly struct StudentAttendanceList
     internal IEnumerable<StudentNameSource> StudentNameSources(StudentsLookupKey key)
     {
         key = key.WithGroups(key.Groups.Ordered());
-        if (_map.TryGetValue(key, out var list))
+
+        if (ShouldPreferSharedSheet(key)
+            && TryGetContainingSharedList(key: key, sharedKey: out var preferredKey, sharedList: out var preferredShared))
         {
-            yield return new(key, list.StudentNames);
+            yield return new(preferredKey, preferredShared.StudentNames);
+            yield break;
+        }
+
+        if (TryGetExactOrNormalized(key: key, matchedKey: out var exactKey, list: out var list))
+        {
+            yield return new(exactKey, list.StudentNames);
             yield break;
         }
 
@@ -613,6 +627,59 @@ public readonly struct StudentAttendanceList
         }
     }
 
+    private static bool ShouldPreferSharedSheet(StudentsLookupKey key)
+    {
+        var normalized = SharedLessonSession.NormalizeRegistryType(key.LessonType);
+        if (normalized == LessonType.Curs)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryGetExactOrNormalized(
+        StudentsLookupKey key,
+        out StudentsLookupKey matchedKey,
+        out BetterAttendances list)
+    {
+        if (_map.TryGetValue(key, out list))
+        {
+            matchedKey = key;
+            return true;
+        }
+
+        var normalizedType = SharedLessonSession.NormalizeRegistryType(key.LessonType);
+        if (normalizedType != key.LessonType)
+        {
+            var normalizedKey = key with
+            {
+                LessonType = normalizedType,
+            };
+            if (_map.TryGetValue(normalizedKey, out list))
+            {
+                matchedKey = normalizedKey;
+                return true;
+            }
+        }
+        else if (key.LessonType == LessonType.Curs)
+        {
+            var prelegereKey = key with
+            {
+                LessonType = LessonType.Prelegere,
+            };
+            if (_map.TryGetValue(prelegereKey, out list))
+            {
+                matchedKey = prelegereKey;
+                return true;
+            }
+        }
+
+        matchedKey = default;
+        list = default;
+        return false;
+    }
+
     private bool TryGetContainingSharedList(
         StudentsLookupKey key,
         out StudentsLookupKey sharedKey,
@@ -625,6 +692,7 @@ public readonly struct StudentAttendanceList
             return false;
         }
 
+        var requestedNormalizedType = SharedLessonSession.NormalizeRegistryType(key.LessonType);
         bool found = false;
         foreach (var entry in _map)
         {
@@ -636,7 +704,8 @@ public readonly struct StudentAttendanceList
             {
                 continue;
             }
-            if (entry.Key.LessonType != key.LessonType)
+            var entryNormalizedType = SharedLessonSession.NormalizeRegistryType(entry.Key.LessonType);
+            if (entryNormalizedType != requestedNormalizedType)
             {
                 continue;
             }
@@ -667,7 +736,8 @@ public readonly struct StudentAttendanceList
     {
         foreach (var parent in key.Groups.Ordered())
         {
-            if (_map.TryGetValue(key.WithGroups(new LessonGroups { parent }), out var list))
+            var singleParentKey = key.WithGroups(new LessonGroups { parent });
+            if (TryGetExactOrNormalized(key: singleParentKey, matchedKey: out _, list: out var list))
             {
                 yield return new(parent, list);
             }
@@ -681,7 +751,14 @@ public readonly struct StudentAttendanceList
             groups: key.Groups.Value.Ordered(),
             groupPartition: key.GroupPartition,
             lessonType: key.LessonType);
-        if (_map.TryGetValue(attendanceKey, out var list))
+
+        if (ShouldPreferSharedSheet(attendanceKey)
+            && TryGetContainingSharedList(key: attendanceKey, sharedKey: out _, sharedList: out var preferredShared))
+        {
+            return GetDay(key, preferredShared);
+        }
+
+        if (TryGetExactOrNormalized(key: attendanceKey, matchedKey: out _, list: out var list))
         {
             return GetDay(key, list);
         }

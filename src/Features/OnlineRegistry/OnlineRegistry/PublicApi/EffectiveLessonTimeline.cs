@@ -5,6 +5,7 @@ using ScheduleLib.Dates;
 namespace ScheduleLib.OnlineRegistry;
 
 internal readonly record struct EffectiveOccurrence(
+    int InstanceId,
     AnyLessonId LessonId,
     DateTime DateTime,
     DateTime? OriginalDateTime,
@@ -14,11 +15,19 @@ internal readonly record struct LogicalLessonKey(
     CourseId Course,
     LessonGroups Groups,
     GroupPartitionKey Partition,
-    LessonType Type);
+    LessonType NormalizedType);
 
 internal readonly record struct OccurrenceIdentity(
     AnyLessonId LessonId,
-    DateTime OriginalDateTime);
+    DateTime DateTime);
+
+internal readonly record struct ExtraTemplateKey(
+    LogicalLessonKey LogicalKey,
+    DayOfWeek? DayOfWeek,
+    TimeSlot TimeSlot,
+    Parity? Parity,
+    RoomId Room,
+    DateOnly? OneTimeDate);
 
 internal sealed class EffectiveLessonTimeline
 {
@@ -26,6 +35,7 @@ internal sealed class EffectiveLessonTimeline
     private readonly BuiltRegistryConfig _config;
     private readonly ImmutableArray<EffectiveOccurrence> _occurrences;
     private readonly ImmutableArray<LessonWithDate> _removedOrOriginalOccurrences;
+    private readonly HashSet<OccurrenceIdentity> _activeOccurrenceKeys;
     private readonly HashSet<AnyLessonId> _missingDateRangeLessons;
     private readonly Dictionary<AnyLessonId, LogicalLessonKey> _logicalKeys;
 
@@ -41,11 +51,19 @@ internal sealed class EffectiveLessonTimeline
         _config = config;
         _occurrences = occurrences;
         _removedOrOriginalOccurrences = removedOrOriginalOccurrences;
+        _activeOccurrenceKeys = occurrences
+            .Select(occ => new OccurrenceIdentity(occ.LessonId, occ.DateTime))
+            .ToHashSet();
         _missingDateRangeLessons = missingDateRangeLessons;
         _logicalKeys = logicalKeys;
     }
 
     internal ImmutableArray<EffectiveOccurrence> AllOccurrences => _occurrences;
+
+    internal bool HasOccurrenceAt(AnyLessonId lessonId, DateTime dateTime)
+    {
+        return _activeOccurrenceKeys.Contains(new OccurrenceIdentity(lessonId, dateTime));
+    }
 
     internal static EffectiveLessonTimeline Build(
         Schedule schedule,
@@ -60,6 +78,7 @@ internal sealed class EffectiveLessonTimeline
         var logicalKeys = new Dictionary<AnyLessonId, LogicalLessonKey>();
         var missingDateRangeLessons = new HashSet<AnyLessonId>();
         var occurrences = new List<EffectiveOccurrence>();
+        int nextInstanceId = 1;
 
         foreach (var lesson in schedule.EnumerateAllLessons())
         {
@@ -93,23 +112,28 @@ internal sealed class EffectiveLessonTimeline
             }
 
             var projectedPartition = RegistryLessonRouting.ProjectPartition(config, schedule, lesson.Lesson);
+            var normalizedType = SharedLessonSession.NormalizeRegistryType(lesson.Lesson.Type);
             var logicalKey = new LogicalLessonKey(
                 Course: lesson.Lesson.Course,
                 Groups: lesson.Lesson.Groups.Ordered(),
                 Partition: projectedPartition,
-                Type: lesson.Lesson.Type);
-            activeLessons.Add(lesson.Id);
+                NormalizedType: normalizedType);
             logicalKeys[lesson.Id] = logicalKey;
 
             try
             {
-                foreach (var dated in dateTimeProvider.GetSorted(new()
-                         {
-                             Lessons = ids,
-                             Semester = semester,
-                         }))
+                var datedLessons = dateTimeProvider.GetSorted(new()
                 {
+                    Lessons = ids,
+                    Semester = semester,
+                });
+                activeLessons.Add(lesson.Id);
+                foreach (var dated in datedLessons)
+                {
+                    int instanceId = nextInstanceId;
+                    nextInstanceId += 1;
                     occurrences.Add(new EffectiveOccurrence(
+                        InstanceId: instanceId,
                         LessonId: dated.LessonId,
                         DateTime: dated.DateTime,
                         OriginalDateTime: dated.DateTime,
@@ -125,7 +149,7 @@ internal sealed class EffectiveLessonTimeline
         var removedOrOriginal = new List<LessonWithDate>();
         if (changes.Count > 0)
         {
-            ApplyChanges(
+            var applier = new ChangeApplier(
                 schedule,
                 dateTimeProvider,
                 semester,
@@ -134,7 +158,8 @@ internal sealed class EffectiveLessonTimeline
                 logicalKeys,
                 occurrences,
                 removedOrOriginal,
-                changes);
+                nextInstanceId);
+            applier.ApplyAll(changes);
         }
 
         occurrences.Sort((left, right) =>
@@ -197,12 +222,12 @@ internal sealed class EffectiveLessonTimeline
             return [];
         }
 
-        var seen = new HashSet<(AnyLessonId LessonId, DateTime DateTime)>();
+        var seen = new HashSet<OccurrenceIdentity>();
         var result = new List<LessonWithDate>();
 
         void AddUnique(AnyLessonId lessonId, DateTime dateTime)
         {
-            if (!seen.Add((lessonId, dateTime)))
+            if (!seen.Add(new OccurrenceIdentity(lessonId, dateTime)))
             {
                 return;
             }
@@ -271,7 +296,7 @@ internal sealed class EffectiveLessonTimeline
         return RegistryLessonRouting.ProjectPartition(_config, _schedule, lesson);
     }
 
-    private static void ApplyChanges(
+    private sealed class ChangeApplier(
         Schedule schedule,
         ScheduledDateTimeProvider dateTimeProvider,
         Semester semester,
@@ -280,422 +305,375 @@ internal sealed class EffectiveLessonTimeline
         Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
         List<EffectiveOccurrence> occurrences,
         List<LessonWithDate> removedOrOriginal,
-        IReadOnlyList<LessonChangeRule> changes)
+        int nextInstanceId)
     {
-        var modifiedOriginals = new HashSet<OccurrenceIdentity>();
-        var modifiedHistory = new List<EffectiveOccurrence>();
+        private readonly HashSet<int> _modifiedInstanceIds = [];
+        private readonly List<EffectiveOccurrence> _modifiedHistory = [];
+        private int _nextInstanceId = nextInstanceId;
 
-        for (int ruleIndex = 0; ruleIndex < changes.Count; ruleIndex++)
+        public void ApplyAll(IReadOnlyList<LessonChangeRule> changes)
         {
-            var rule = changes[ruleIndex];
-            if (rule.Match is null || rule.Match.IsEmpty)
+            for (int ruleIndex = 0; ruleIndex < changes.Count; ruleIndex++)
             {
-                throw new EmptyLessonChangeSelectorException(ruleIndex, rule.Kind);
+                var rule = changes[ruleIndex];
+                if (rule.Match is null || rule.Match.IsEmpty)
+                {
+                    throw new EmptyLessonChangeSelectorException(ruleIndex, rule.Kind);
+                }
+
+                switch (rule.Kind)
+                {
+                    case LessonChangeKind.Skip:
+                        {
+                            if (rule.To is not null)
+                            {
+                                throw new UnexpectedLessonChangeTargetException(ruleIndex);
+                            }
+
+                            ApplySkip(ruleIndex, rule);
+                            break;
+                        }
+                    case LessonChangeKind.Reschedule:
+                        {
+                            if (rule.To is null)
+                            {
+                                throw new MissingLessonChangeTargetException(ruleIndex, rule.Kind);
+                            }
+
+                            if (rule.MatchMultiple && rule.To.Time is { } targetTime)
+                            {
+                                throw new InvalidBulkLessonChangeTimeException(ruleIndex, rule.Kind, targetTime);
+                            }
+
+                            ApplyReschedule(ruleIndex, rule, rule.To);
+                            break;
+                        }
+                    case LessonChangeKind.Extra:
+                        {
+                            if (rule.To is null)
+                            {
+                                throw new MissingLessonChangeTargetException(ruleIndex, rule.Kind);
+                            }
+
+                            if (rule.MatchMultiple && rule.To.Time is { } targetTime)
+                            {
+                                throw new InvalidBulkLessonChangeTimeException(ruleIndex, rule.Kind, targetTime);
+                            }
+
+                            ApplyExtra(ruleIndex, rule, rule.To);
+                            break;
+                        }
+                    default:
+                        {
+                            throw new UnsupportedLessonChangeKindException(ruleIndex, rule.Kind);
+                        }
+                }
             }
 
-            switch (rule.Kind)
-            {
-                case LessonChangeKind.Skip:
-                    {
-                        if (rule.To is not null)
-                        {
-                            throw new UnexpectedLessonChangeTargetException(ruleIndex);
-                        }
-
-                        ApplySkip(
-                            schedule,
-                            config,
-                            logicalKeys,
-                            occurrences: occurrences,
-                            modifiedOriginals,
-                            modifiedHistory: modifiedHistory,
-                            ruleIndex,
-                            rule);
-                        break;
-                    }
-                case LessonChangeKind.Reschedule:
-                    {
-                        if (rule.To is null)
-                        {
-                            throw new MissingLessonChangeTargetException(ruleIndex, rule.Kind);
-                        }
-
-                        if (rule.MatchMultiple && rule.To.Time is { } targetTime)
-                        {
-                            throw new InvalidBulkLessonChangeTimeException(ruleIndex, rule.Kind, targetTime);
-                        }
-
-                        ApplyReschedule(
-                            schedule,
-                            dateTimeProvider,
-                            semester,
-                            config,
-                            logicalKeys,
-                            occurrences: occurrences,
-                            modifiedOriginals,
-                            modifiedHistory: modifiedHistory,
-                            ruleIndex,
-                            rule,
-                            rule.To);
-                        break;
-                    }
-                case LessonChangeKind.Extra:
-                    {
-                        if (rule.To is null)
-                        {
-                            throw new MissingLessonChangeTargetException(ruleIndex, rule.Kind);
-                        }
-
-                        if (rule.MatchMultiple && rule.To.Time is { } targetTime)
-                        {
-                            throw new InvalidBulkLessonChangeTimeException(ruleIndex, rule.Kind, targetTime);
-                        }
-
-                        ApplyExtra(
-                            schedule,
-                            dateTimeProvider,
-                            semester,
-                            config,
-                            activeLessons,
-                            logicalKeys,
-                            occurrences,
-                            ruleIndex,
-                            rule,
-                            rule.To);
-                        break;
-                    }
-                default:
-                    {
-                        throw new ArgumentOutOfRangeException(nameof(changes), rule.Kind, "Unsupported lesson change kind.");
-                    }
-            }
-        }
-
-        foreach (var modified in modifiedHistory)
-        {
-            removedOrOriginal.Add(new LessonWithDate
-            {
-                LessonId = modified.LessonId,
-                DateTime = modified.OriginalDateTime ?? modified.DateTime,
-            });
-            if (modified.OriginalDateTime is { } orig && orig != modified.DateTime)
+            foreach (var modified in _modifiedHistory)
             {
                 removedOrOriginal.Add(new LessonWithDate
                 {
                     LessonId = modified.LessonId,
-                    DateTime = modified.DateTime,
+                    DateTime = modified.OriginalDateTime ?? modified.DateTime,
                 });
+                if (modified.OriginalDateTime is { } orig && orig != modified.DateTime)
+                {
+                    removedOrOriginal.Add(new LessonWithDate
+                    {
+                        LessonId = modified.LessonId,
+                        DateTime = modified.DateTime,
+                    });
+                }
             }
         }
-    }
 
-    private static void ApplySkip(
-        Schedule schedule,
-        BuiltRegistryConfig config,
-        Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
-        List<EffectiveOccurrence> occurrences,
-        HashSet<OccurrenceIdentity> modifiedOriginals,
-        List<EffectiveOccurrence> modifiedHistory,
-        int ruleIndex,
-        LessonChangeRule rule)
-    {
-        var matchedIndices = FindMatchingOccurrences(
-            schedule,
-            logicalKeys,
-            occurrences,
-            rule.Match);
-        if (matchedIndices.Count == 0)
+        private void ApplySkip(int ruleIndex, LessonChangeRule rule)
         {
-            EnsureNoConflictWithModifiedHistory(
-                schedule,
-                logicalKeys,
-                modifiedHistory,
-                ruleIndex,
-                rule.Match);
-        }
+            EnsureNoConflictWithModifiedHistory(ruleIndex, rule.Match);
+            var matchedIndices = FindMatchingOccurrences(occurrences, rule.Match);
+            ValidateMatchCount(
+                ruleIndex: ruleIndex,
+                rule.Kind,
+                rule.MatchMultiple,
+                count: matchedIndices.Count);
 
-        ValidateMatchCount(
-            ruleIndex: ruleIndex,
-            rule.Kind,
-            rule.MatchMultiple,
-            count: matchedIndices.Count);
-
-        foreach (int index in matchedIndices)
-        {
-            var occ = occurrences[index];
-            EnsureNotAlreadyModified(ruleIndex, modifiedOriginals, occ);
-            var logicalKey = logicalKeys[occ.LessonId];
-            var date = DateOnly.FromDateTime(occ.DateTime);
-            EnsureNoAssessmentConflict(
-                schedule,
-                config,
-                logicalKey,
-                ruleIndex,
-                date,
-                reason: "cannot skip a configured assessment date.");
-        }
-
-        for (int i = matchedIndices.Count - 1; i >= 0; i--)
-        {
-            var occ = occurrences[matchedIndices[i]];
-            RecordModification(modifiedOriginals, occ);
-            modifiedHistory.Add(occ);
-            occurrences.RemoveAt(matchedIndices[i]);
-        }
-    }
-
-    private static void ApplyReschedule(
-        Schedule schedule,
-        ScheduledDateTimeProvider dateTimeProvider,
-        Semester semester,
-        BuiltRegistryConfig config,
-        Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
-        List<EffectiveOccurrence> occurrences,
-        HashSet<OccurrenceIdentity> modifiedOriginals,
-        List<EffectiveOccurrence> modifiedHistory,
-        int ruleIndex,
-        LessonChangeRule rule,
-        LessonChangeTarget target)
-    {
-        var matchedIndices = FindMatchingOccurrences(
-            schedule,
-            logicalKeys,
-            occurrences,
-            rule.Match);
-        if (matchedIndices.Count == 0)
-        {
-            EnsureNoConflictWithModifiedHistory(
-                schedule,
-                logicalKeys,
-                modifiedHistory,
-                ruleIndex,
-                rule.Match);
-        }
-
-        ValidateMatchCount(
-            ruleIndex: ruleIndex,
-            rule.Kind,
-            rule.MatchMultiple,
-            count: matchedIndices.Count);
-
-        var matchedIndexSet = matchedIndices.ToHashSet();
-        var replacements = new List<EffectiveOccurrence>(matchedIndices.Count);
-
-        foreach (int index in matchedIndices)
-        {
-            var occ = occurrences[index];
-            EnsureNotAlreadyModified(ruleIndex, modifiedOriginals, occ);
-            var logicalKey = logicalKeys[occ.LessonId];
-            var originalDate = DateOnly.FromDateTime(occ.DateTime);
-            EnsureNoAssessmentConflict(
-                schedule,
-                config,
-                logicalKey,
-                ruleIndex,
-                originalDate,
-                reason: "cannot reschedule away from a configured assessment date.");
-
-            ValidateTargetDateInSemesterAndNotHoliday(
-                dateTimeProvider,
-                semester,
-                occ.LessonId,
-                ruleIndex,
-                target.Date);
-
-            var newTime = target.Time ?? TimeOnly.FromDateTime(occ.DateTime);
-            var newDateTime = new DateTime(target.Date, newTime);
-
-            EnsureNoSlotCollision(
-                logicalKeys,
-                occurrences: occurrences,
-                excludedIndices: matchedIndexSet,
-                pendingAdditions: replacements,
-                logicalKey,
-                occ.LessonId,
-                ruleIndex,
-                newDateTime);
-
-            if (HasSameDateOtherOccurrence(
-                    logicalKeys,
-                    occurrences: occurrences,
-                    excludedIndices: matchedIndexSet,
-                    pendingAdditions: replacements,
-                    logicalKey,
-                    target.Date))
+            foreach (int index in matchedIndices)
             {
+                var occ = occurrences[index];
+                EnsureNotAlreadyModified(ruleIndex, occ);
+                var logicalKey = logicalKeys[occ.LessonId];
+                var date = DateOnly.FromDateTime(occ.DateTime);
                 EnsureNoAssessmentConflict(
-                    schedule,
-                    config,
                     logicalKey,
                     ruleIndex,
-                    target.Date,
-                    reason: "cannot create a duplicate same-type lesson on a configured assessment date.");
+                    date,
+                    reason: "cannot skip a configured assessment date.");
             }
 
-            replacements.Add(new EffectiveOccurrence(
-                LessonId: occ.LessonId,
-                DateTime: newDateTime,
-                OriginalDateTime: occ.OriginalDateTime ?? occ.DateTime,
-                IsExtra: occ.IsExtra));
-        }
-
-        for (int i = matchedIndices.Count - 1; i >= 0; i--)
-        {
-            var occ = occurrences[matchedIndices[i]];
-            RecordModification(modifiedOriginals, occ);
-            modifiedHistory.Add(occ);
-            occurrences.RemoveAt(matchedIndices[i]);
-        }
-
-        occurrences.AddRange(replacements);
-    }
-
-    private static void EnsureNoConflictWithModifiedHistory(
-        Schedule schedule,
-        Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
-        List<EffectiveOccurrence> modifiedHistory,
-        int ruleIndex,
-        LessonChangeSelector selector)
-    {
-        if (modifiedHistory.Count == 0)
-        {
-            return;
-        }
-
-        var conflicts = FindMatchingOccurrences(
-            schedule,
-            logicalKeys,
-            modifiedHistory,
-            selector);
-        if (conflicts.Count == 0)
-        {
-            return;
-        }
-
-        var conflict = modifiedHistory[conflicts[0]];
-        throw new ConflictingLessonChangeException(
-            ruleIndex,
-            conflict.LessonId,
-            conflict.OriginalDateTime ?? conflict.DateTime);
-    }
-
-    private static void ApplyExtra(
-        Schedule schedule,
-        ScheduledDateTimeProvider dateTimeProvider,
-        Semester semester,
-        BuiltRegistryConfig config,
-        List<AnyLessonId> activeLessons,
-        Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
-        List<EffectiveOccurrence> occurrences,
-        int ruleIndex,
-        LessonChangeRule rule,
-        LessonChangeTarget target)
-    {
-        var templatesByLogical = new Dictionary<LogicalLessonKey, AnyLessonId>();
-        foreach (var lessonId in activeLessons)
-        {
-            var logicalKey = logicalKeys[lessonId];
-            if (!MatchesLessonMetadata(schedule, logicalKey, rule.Match))
+            for (int i = matchedIndices.Count - 1; i >= 0; i--)
             {
-                continue;
+                var occ = occurrences[matchedIndices[i]];
+                _modifiedInstanceIds.Add(occ.InstanceId);
+                _modifiedHistory.Add(occ);
+                occurrences.RemoveAt(matchedIndices[i]);
+            }
+        }
+
+        private void ApplyReschedule(
+            int ruleIndex,
+            LessonChangeRule rule,
+            LessonChangeTarget target)
+        {
+            EnsureNoConflictWithModifiedHistory(ruleIndex, rule.Match);
+            var matchedIndices = FindMatchingOccurrences(occurrences, rule.Match);
+            ValidateMatchCount(
+                ruleIndex: ruleIndex,
+                rule.Kind,
+                rule.MatchMultiple,
+                count: matchedIndices.Count);
+
+            var matchedIndexSet = matchedIndices.ToHashSet();
+            var replacements = new List<EffectiveOccurrence>(matchedIndices.Count);
+
+            foreach (int index in matchedIndices)
+            {
+                var occ = occurrences[index];
+                EnsureNotAlreadyModified(ruleIndex, occ);
+                var logicalKey = logicalKeys[occ.LessonId];
+                var originalDate = DateOnly.FromDateTime(occ.DateTime);
+                EnsureNoAssessmentConflict(
+                    logicalKey,
+                    ruleIndex,
+                    originalDate,
+                    reason: "cannot reschedule away from a configured assessment date.");
+
+                ValidateTargetDateInSemesterAndNotHoliday(occ.LessonId, ruleIndex, target.Date);
+
+                var newTime = target.Time ?? TimeOnly.FromDateTime(occ.DateTime);
+                var newDateTime = new DateTime(target.Date, newTime);
+
+                EnsureNoSlotCollision(
+                    matchedIndexSet,
+                    replacements,
+                    logicalKey,
+                    occ.LessonId,
+                    ruleIndex,
+                    newDateTime);
+
+                if (HasSameDateOtherOccurrence(
+                        matchedIndexSet,
+                        replacements,
+                        logicalKey,
+                        target.Date))
+                {
+                    EnsureNoAssessmentConflict(
+                        logicalKey,
+                        ruleIndex,
+                        target.Date,
+                        reason: "cannot create a duplicate same-type lesson on a configured assessment date.");
+                }
+
+                replacements.Add(new EffectiveOccurrence(
+                    InstanceId: occ.InstanceId,
+                    LessonId: occ.LessonId,
+                    DateTime: newDateTime,
+                    OriginalDateTime: occ.OriginalDateTime ?? occ.DateTime,
+                    IsExtra: occ.IsExtra));
             }
 
-            if (rule.Match.Time is { } matchTime)
+            for (int i = matchedIndices.Count - 1; i >= 0; i--)
             {
-                var slotStart = dateTimeProvider.GetTimeSlotInterval(lessonId).Start;
-                if (slotStart != matchTime)
+                var occ = occurrences[matchedIndices[i]];
+                _modifiedInstanceIds.Add(occ.InstanceId);
+                _modifiedHistory.Add(occ);
+                occurrences.RemoveAt(matchedIndices[i]);
+            }
+
+            occurrences.AddRange(replacements);
+        }
+
+        private void ApplyExtra(
+            int ruleIndex,
+            LessonChangeRule rule,
+            LessonChangeTarget target)
+        {
+            var templates = new List<AnyLessonId>();
+            var templateIndexBySlot = new Dictionary<ExtraTemplateKey, int>();
+
+            foreach (var lessonId in activeLessons)
+            {
+                var logicalKey = logicalKeys[lessonId];
+                if (!MatchesLessonMetadata(logicalKey, rule.Match))
                 {
                     continue;
                 }
-            }
 
-            if (rule.Match.Date is { } matchDate)
-            {
-                bool hasMatchDate = occurrences.Any(occ =>
+                if (rule.Match.Time is { } matchTime)
                 {
-                    if (occ.LessonId != lessonId)
+                    var slotStart = dateTimeProvider.GetTimeSlotInterval(lessonId).Start;
+                    if (slotStart != matchTime)
                     {
+                        continue;
+                    }
+                }
+
+                if (rule.Match.Date is { } matchDate)
+                {
+                    bool HasMatchDate()
+                    {
+                        foreach (var occ in occurrences)
+                        {
+                            if (occ.LessonId != lessonId)
+                            {
+                                continue;
+                            }
+
+                            if (DateOnly.FromDateTime(occ.DateTime) == matchDate)
+                            {
+                                return true;
+                            }
+                        }
+
                         return false;
                     }
 
-                    if (DateOnly.FromDateTime(occ.DateTime) == matchDate)
+                    if (!HasMatchDate())
                     {
-                        return true;
+                        continue;
                     }
+                }
 
-                    return false;
-                });
-                if (!hasMatchDate)
+                var slotKey = CreateExtraTemplateKey(logicalKey, lessonId);
+                if (!templateIndexBySlot.TryGetValue(slotKey, out int existingIndex))
                 {
+                    templateIndexBySlot[slotKey] = templates.Count;
+                    templates.Add(lessonId);
                     continue;
+                }
+
+                var existingId = templates[existingIndex];
+                if (HasDistinctPeriod(candidate: lessonId, current: existingId))
+                {
+                    if (IsPreferredTemplate(candidate: lessonId, current: existingId))
+                    {
+                        templates[existingIndex] = lessonId;
+                    }
+                }
+                else
+                {
+                    // Distinct same-period lessons are not collapsed.
+                    templates.Add(lessonId);
                 }
             }
 
-            if (!templatesByLogical.TryGetValue(logicalKey, out var existing))
+            ValidateMatchCount(
+                ruleIndex: ruleIndex,
+                rule.Kind,
+                rule.MatchMultiple,
+                count: templates.Count);
+
+            var additions = new List<EffectiveOccurrence>(templates.Count);
+            var emptyExcluded = new HashSet<int>();
+            foreach (var templateId in templates)
             {
-                templatesByLogical[logicalKey] = lessonId;
+                var logicalKey = logicalKeys[templateId];
+                ValidateTargetDateInSemesterAndNotHoliday(templateId, ruleIndex, target.Date);
+
+                EnsureNoAssessmentConflict(
+                    logicalKey,
+                    ruleIndex,
+                    target.Date,
+                    reason: "cannot add an extra lesson on a configured assessment date.");
+
+                var targetTime = target.Time ?? dateTimeProvider.GetTimeSlotInterval(templateId).Start;
+                var newDateTime = new DateTime(target.Date, targetTime);
+
+                EnsureNoSlotCollision(
+                    emptyExcluded,
+                    additions,
+                    logicalKey,
+                    templateId,
+                    ruleIndex,
+                    newDateTime);
+
+                int instanceId = _nextInstanceId;
+                _nextInstanceId += 1;
+                additions.Add(new EffectiveOccurrence(
+                    InstanceId: instanceId,
+                    LessonId: templateId,
+                    DateTime: newDateTime,
+                    OriginalDateTime: null,
+                    IsExtra: true));
             }
-            else if (IsPreferredTemplate(schedule, candidate: lessonId, current: existing))
-            {
-                templatesByLogical[logicalKey] = lessonId;
-            }
+
+            occurrences.AddRange(additions);
         }
 
-        ValidateMatchCount(
-            ruleIndex: ruleIndex,
-            rule.Kind,
-            rule.MatchMultiple,
-            count: templatesByLogical.Count);
-
-        var additions = new List<EffectiveOccurrence>(templatesByLogical.Count);
-        var emptyExcluded = new HashSet<int>();
-        foreach (var (logicalKey, templateId) in templatesByLogical)
+        private ExtraTemplateKey CreateExtraTemplateKey(LogicalLessonKey logicalKey, AnyLessonId lessonId)
         {
-            ValidateTargetDateInSemesterAndNotHoliday(
-                dateTimeProvider,
-                semester,
-                templateId,
-                ruleIndex,
-                target.Date);
+            var accessor = schedule.Get(lessonId);
+            if (accessor.Weekly is { } weekly)
+            {
+                return new ExtraTemplateKey(
+                    LogicalKey: logicalKey,
+                    DayOfWeek: weekly.Date.DayOfWeek,
+                    TimeSlot: weekly.Date.TimeSlot,
+                    Parity: weekly.Date.Parity,
+                    Room: accessor.Lesson.Room,
+                    OneTimeDate: null);
+            }
 
-            EnsureNoAssessmentConflict(
-                schedule,
-                config,
-                logicalKey,
-                ruleIndex,
-                target.Date,
-                reason: "cannot add an extra lesson on a configured assessment date.");
+            if (accessor.OneTime is { } oneTime)
+            {
+                return new ExtraTemplateKey(
+                    LogicalKey: logicalKey,
+                    DayOfWeek: null,
+                    TimeSlot: oneTime.Date.TimeSlot,
+                    Parity: null,
+                    Room: accessor.Lesson.Room,
+                    OneTimeDate: oneTime.Date.Date);
+            }
 
-            var targetTime = target.Time ?? dateTimeProvider.GetTimeSlotInterval(templateId).Start;
-            var newDateTime = new DateTime(target.Date, targetTime);
-
-            EnsureNoSlotCollision(
-                logicalKeys,
-                occurrences: occurrences,
-                excludedIndices: emptyExcluded,
-                pendingAdditions: additions,
-                logicalKey,
-                templateId,
-                ruleIndex,
-                newDateTime);
-
-            additions.Add(new EffectiveOccurrence(
-                LessonId: templateId,
-                DateTime: newDateTime,
-                OriginalDateTime: null,
-                IsExtra: true));
+            return new ExtraTemplateKey(
+                LogicalKey: logicalKey,
+                DayOfWeek: null,
+                TimeSlot: default,
+                Parity: null,
+                Room: accessor.Lesson.Room,
+                OneTimeDate: null);
         }
 
-        occurrences.AddRange(additions);
-    }
-
-    private static bool IsPreferredTemplate(Schedule schedule, AnyLessonId candidate, AnyLessonId current)
-    {
-        var candidatePeriod = PeriodOrder(schedule, candidate);
-        var currentPeriod = PeriodOrder(schedule, current);
-        if (candidatePeriod != currentPeriod)
+        private bool HasDistinctPeriod(AnyLessonId candidate, AnyLessonId current)
         {
-            if (candidatePeriod > currentPeriod)
+            var candidateAccessor = schedule.Get(candidate);
+            var currentAccessor = schedule.Get(current);
+            if (candidateAccessor.Weekly is { } candidateWeekly && currentAccessor.Weekly is { } currentWeekly)
+            {
+                if (candidateWeekly.Date.Period != currentWeekly.Date.Period)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsPreferredTemplate(AnyLessonId candidate, AnyLessonId current)
+        {
+            var candidatePeriod = PeriodOrder(candidate);
+            var currentPeriod = PeriodOrder(current);
+            if (candidatePeriod != currentPeriod)
+            {
+                if (candidatePeriod > currentPeriod)
+                {
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (candidate.Id > current.Id)
             {
                 return true;
             }
@@ -703,343 +681,316 @@ internal sealed class EffectiveLessonTimeline
             return false;
         }
 
-        if (candidate.Id > current.Id)
+        private int PeriodOrder(AnyLessonId lessonId)
         {
+            var accessor = schedule.Get(lessonId);
+            if (accessor.Weekly is { } weekly)
+            {
+                return weekly.Date.Period.Value;
+            }
+
+            return int.MaxValue;
+        }
+
+        private void EnsureNoConflictWithModifiedHistory(int ruleIndex, LessonChangeSelector selector)
+        {
+            if (_modifiedHistory.Count == 0)
+            {
+                return;
+            }
+
+            var conflicts = FindMatchingOccurrences(_modifiedHistory, selector);
+            if (conflicts.Count == 0)
+            {
+                return;
+            }
+
+            var conflict = _modifiedHistory[conflicts[0]];
+            throw new ConflictingLessonChangeException(
+                ruleIndex,
+                conflict.LessonId,
+                conflict.OriginalDateTime ?? conflict.DateTime);
+        }
+
+        private List<int> FindMatchingOccurrences(
+            List<EffectiveOccurrence> source,
+            LessonChangeSelector selector)
+        {
+            var indices = new List<int>();
+            for (int index = 0; index < source.Count; index++)
+            {
+                var occ = source[index];
+                var logicalKey = logicalKeys[occ.LessonId];
+                if (!MatchesLessonMetadata(logicalKey, selector))
+                {
+                    continue;
+                }
+
+                if (selector.Date is { } matchDate)
+                {
+                    if (DateOnly.FromDateTime(occ.DateTime) != matchDate)
+                    {
+                        continue;
+                    }
+                }
+
+                if (selector.Time is { } matchTime)
+                {
+                    if (TimeOnly.FromDateTime(occ.DateTime) != matchTime)
+                    {
+                        continue;
+                    }
+                }
+
+                indices.Add(index);
+            }
+
+            return indices;
+        }
+
+        private bool MatchesLessonMetadata(LogicalLessonKey logicalKey, LessonChangeSelector selector)
+        {
+            if (!string.IsNullOrWhiteSpace(selector.Course))
+            {
+                var course = schedule.Get(logicalKey.Course);
+                var expectedCourse = selector.Course.Trim();
+                bool matchesCourse = false;
+                foreach (var name in course.Names)
+                {
+                    if (string.Equals(a: name, b: expectedCourse, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchesCourse = true;
+                        break;
+                    }
+                }
+
+                if (!matchesCourse)
+                {
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(selector.Group))
+            {
+                var expectedGroup = selector.Group.Trim();
+                bool matchesGroup = false;
+                foreach (var groupId in logicalKey.Groups)
+                {
+                    var groupName = schedule.Get(groupId).Name;
+                    if (string.Equals(a: groupName, b: expectedGroup, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchesGroup = true;
+                        break;
+                    }
+                }
+
+                if (!matchesGroup)
+                {
+                    return false;
+                }
+            }
+
+            if (selector.LessonType is { } expectedType)
+            {
+                var normalizedExpected = SharedLessonSession.NormalizeRegistryType(expectedType);
+                if (logicalKey.NormalizedType != normalizedExpected)
+                {
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(selector.SubGroup))
+            {
+                var expectedSubGroup = new SubGroup(selector.SubGroup.Trim());
+                if (logicalKey.Partition.SubGroup != expectedSubGroup)
+                {
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(selector.Specialization))
+            {
+                var expectedSpec = new Specialization(selector.Specialization.Trim());
+                if (logicalKey.Partition.Specialization != expectedSpec)
+                {
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(selector.Alternative))
+            {
+                var expectedAlt = new Alternative(selector.Alternative.Trim());
+                if (logicalKey.Partition.Alternative != expectedAlt)
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
 
-        return false;
-    }
-
-    private static int PeriodOrder(Schedule schedule, AnyLessonId lessonId)
-    {
-        var accessor = schedule.Get(lessonId);
-        if (accessor.Weekly is { } weekly)
+        private static void ValidateMatchCount(
+            int ruleIndex,
+            LessonChangeKind kind,
+            bool matchMultiple,
+            int count)
         {
-            return weekly.Date.Period.Value;
-        }
-
-        return int.MaxValue;
-    }
-
-    private static List<int> FindMatchingOccurrences(
-        Schedule schedule,
-        Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
-        List<EffectiveOccurrence> occurrences,
-        LessonChangeSelector selector)
-    {
-        var indices = new List<int>();
-        for (int index = 0; index < occurrences.Count; index++)
-        {
-            var occ = occurrences[index];
-            var logicalKey = logicalKeys[occ.LessonId];
-            if (!MatchesLessonMetadata(schedule, logicalKey, selector))
+            if (count == 0)
             {
-                continue;
+                throw new LessonChangeSelectorNoMatchException(ruleIndex, kind);
             }
 
-            if (selector.Date is { } matchDate)
+            if (count > 1 && !matchMultiple)
             {
-                if (DateOnly.FromDateTime(occ.DateTime) != matchDate)
+                throw new LessonChangeSelectorAmbiguousException(
+                    ruleIndex: ruleIndex,
+                    kind,
+                    matchCount: count);
+            }
+        }
+
+        private void EnsureNotAlreadyModified(int ruleIndex, EffectiveOccurrence occurrence)
+        {
+            if (_modifiedInstanceIds.Contains(occurrence.InstanceId))
+            {
+                throw new ConflictingLessonChangeException(
+                    ruleIndex,
+                    occurrence.LessonId,
+                    occurrence.OriginalDateTime ?? occurrence.DateTime);
+            }
+        }
+
+        private void ValidateTargetDateInSemesterAndNotHoliday(
+            AnyLessonId lessonId,
+            int ruleIndex,
+            DateOnly targetDate)
+        {
+            var semesterRange = dateTimeProvider.GetSemesterInterval(lessonId, semester);
+            if (targetDate < semesterRange.Start || targetDate > semesterRange.EndInclusive)
+            {
+                throw new LessonChangeTargetOutOfSemesterException(
+                    ruleIndex,
+                    targetDate: targetDate,
+                    semesterStart: semesterRange.Start,
+                    semesterEndInclusive: semesterRange.EndInclusive);
+            }
+
+            if (dateTimeProvider.IsHoliday(targetDate))
+            {
+                throw new LessonChangeTargetOnHolidayException(ruleIndex, targetDate);
+            }
+        }
+
+        private void EnsureNoAssessmentConflict(
+            LogicalLessonKey logicalKey,
+            int ruleIndex,
+            DateOnly date,
+            string reason)
+        {
+            if (config.Assessments.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var parent in logicalKey.Groups)
+            {
+                var singleParent = new LessonGroups { parent };
+                var rules = RegistryAssessments.Find(
+                    config.Assessments,
+                    schedule,
+                    logicalKey.Course,
+                    in singleParent,
+                    logicalKey.Partition);
+                foreach (var assessment in rules)
                 {
-                    continue;
-                }
-            }
+                    var normalizedAssessmentType = SharedLessonSession.NormalizeRegistryType(assessment.LessonType);
+                    if (normalizedAssessmentType != logicalKey.NormalizedType)
+                    {
+                        continue;
+                    }
 
-            if (selector.Time is { } matchTime)
-            {
-                if (TimeOnly.FromDateTime(occ.DateTime) != matchTime)
-                {
-                    continue;
-                }
-            }
-
-            indices.Add(index);
-        }
-
-        return indices;
-    }
-
-    private static bool MatchesLessonMetadata(
-        Schedule schedule,
-        LogicalLessonKey logicalKey,
-        LessonChangeSelector selector)
-    {
-        if (!string.IsNullOrWhiteSpace(selector.Course))
-        {
-            var course = schedule.Get(logicalKey.Course);
-            var expectedCourse = selector.Course.Trim();
-            bool matchesCourse = false;
-            foreach (var name in course.Names)
-            {
-                if (string.Equals(a: name, b: expectedCourse, StringComparison.OrdinalIgnoreCase))
-                {
-                    matchesCourse = true;
-                    break;
-                }
-            }
-
-            if (!matchesCourse)
-            {
-                return false;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(selector.Group))
-        {
-            var expectedGroup = selector.Group.Trim();
-            bool matchesGroup = false;
-            foreach (var groupId in logicalKey.Groups)
-            {
-                var groupName = schedule.Get(groupId).Name;
-                if (string.Equals(a: groupName, b: expectedGroup, StringComparison.OrdinalIgnoreCase))
-                {
-                    matchesGroup = true;
-                    break;
-                }
-            }
-
-            if (!matchesGroup)
-            {
-                return false;
-            }
-        }
-
-        if (selector.LessonType is { } expectedType)
-        {
-            var normalizedExpected = SharedLessonSession.NormalizeRegistryType(expectedType);
-            var normalizedActual = SharedLessonSession.NormalizeRegistryType(logicalKey.Type);
-            if (logicalKey.Type != expectedType && normalizedActual != normalizedExpected)
-            {
-                return false;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(selector.SubGroup))
-        {
-            var expectedSubGroup = new SubGroup(selector.SubGroup.Trim());
-            if (logicalKey.Partition.SubGroup != expectedSubGroup)
-            {
-                return false;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(selector.Specialization))
-        {
-            var expectedSpec = new Specialization(selector.Specialization.Trim());
-            if (logicalKey.Partition.Specialization != expectedSpec)
-            {
-                return false;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(selector.Alternative))
-        {
-            var expectedAlt = new Alternative(selector.Alternative.Trim());
-            if (logicalKey.Partition.Alternative != expectedAlt)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static void ValidateMatchCount(
-        int ruleIndex,
-        LessonChangeKind kind,
-        bool matchMultiple,
-        int count)
-    {
-        if (count == 0)
-        {
-            throw new LessonChangeSelectorNoMatchException(ruleIndex, kind);
-        }
-
-        if (count > 1 && !matchMultiple)
-        {
-            throw new LessonChangeSelectorAmbiguousException(
-                ruleIndex: ruleIndex,
-                kind,
-                matchCount: count);
-        }
-    }
-
-    private static void EnsureNotAlreadyModified(
-        int ruleIndex,
-        HashSet<OccurrenceIdentity> modifiedOriginals,
-        EffectiveOccurrence occurrence)
-    {
-        if (occurrence.OriginalDateTime is not { } originalDateTime)
-        {
-            return;
-        }
-
-        var identity = new OccurrenceIdentity(occurrence.LessonId, originalDateTime);
-        if (modifiedOriginals.Contains(identity))
-        {
-            throw new ConflictingLessonChangeException(ruleIndex, occurrence.LessonId, originalDateTime);
-        }
-    }
-
-    private static void RecordModification(
-        HashSet<OccurrenceIdentity> modifiedOriginals,
-        EffectiveOccurrence occurrence)
-    {
-        if (occurrence.OriginalDateTime is { } originalDateTime)
-        {
-            modifiedOriginals.Add(new OccurrenceIdentity(occurrence.LessonId, originalDateTime));
-        }
-    }
-
-    private static void ValidateTargetDateInSemesterAndNotHoliday(
-        ScheduledDateTimeProvider dateTimeProvider,
-        Semester semester,
-        AnyLessonId lessonId,
-        int ruleIndex,
-        DateOnly targetDate)
-    {
-        var semesterRange = dateTimeProvider.GetSemesterInterval(lessonId, semester);
-        if (targetDate < semesterRange.Start || targetDate > semesterRange.EndInclusive)
-        {
-            throw new LessonChangeTargetOutOfSemesterException(
-                ruleIndex,
-                targetDate: targetDate,
-                semesterStart: semesterRange.Start,
-                semesterEndInclusive: semesterRange.EndInclusive);
-        }
-
-        if (dateTimeProvider.IsHoliday(targetDate))
-        {
-            throw new LessonChangeTargetOnHolidayException(ruleIndex, targetDate);
-        }
-    }
-
-    private static void EnsureNoAssessmentConflict(
-        Schedule schedule,
-        BuiltRegistryConfig config,
-        LogicalLessonKey logicalKey,
-        int ruleIndex,
-        DateOnly date,
-        string reason)
-    {
-        if (config.Assessments.Count == 0)
-        {
-            return;
-        }
-
-        var normalizedType = SharedLessonSession.NormalizeRegistryType(logicalKey.Type);
-        foreach (var parent in logicalKey.Groups)
-        {
-            var singleParent = new LessonGroups { parent };
-            var rules = RegistryAssessments.Find(
-                config.Assessments,
-                schedule,
-                logicalKey.Course,
-                in singleParent,
-                logicalKey.Partition);
-            foreach (var assessment in rules)
-            {
-                if (assessment.LessonType != normalizedType)
-                {
-                    continue;
-                }
-
-                if (assessment.Dates.Contains(date))
-                {
-                    throw new LessonChangeAssessmentConflictException(
-                        ruleIndex,
-                        date,
-                        normalizedType,
-                        reason);
+                    if (assessment.Dates.Contains(date))
+                    {
+                        throw new LessonChangeAssessmentConflictException(
+                            ruleIndex,
+                            date,
+                            logicalKey.NormalizedType,
+                            reason);
+                    }
                 }
             }
         }
-    }
 
-    private static void EnsureNoSlotCollision(
-        Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
-        List<EffectiveOccurrence> occurrences,
-        HashSet<int> excludedIndices,
-        List<EffectiveOccurrence> pendingAdditions,
-        LogicalLessonKey logicalKey,
-        AnyLessonId lessonId,
-        int ruleIndex,
-        DateTime targetDateTime)
-    {
-        for (int index = 0; index < occurrences.Count; index++)
+        private void EnsureNoSlotCollision(
+            HashSet<int> excludedIndices,
+            List<EffectiveOccurrence> pendingAdditions,
+            LogicalLessonKey logicalKey,
+            AnyLessonId lessonId,
+            int ruleIndex,
+            DateTime targetDateTime)
         {
-            if (excludedIndices.Contains(index))
-            {
-                continue;
-            }
-
-            var existing = occurrences[index];
-            if (existing.DateTime != targetDateTime)
-            {
-                continue;
-            }
-
-            if (logicalKeys[existing.LessonId] == logicalKey)
+            if (AnyActiveOccurrenceMatches(
+                    excludedIndices,
+                    pendingAdditions,
+                    logicalKey,
+                    occ => occ.DateTime == targetDateTime))
             {
                 throw new LessonChangeTargetSlotCollisionException(ruleIndex, lessonId, targetDateTime);
             }
         }
 
-        foreach (var pending in pendingAdditions)
+        private bool HasSameDateOtherOccurrence(
+            HashSet<int> excludedIndices,
+            List<EffectiveOccurrence> pendingAdditions,
+            LogicalLessonKey logicalKey,
+            DateOnly targetDate)
         {
-            if (pending.DateTime != targetDateTime)
-            {
-                continue;
-            }
-
-            if (logicalKeys[pending.LessonId] == logicalKey)
-            {
-                throw new LessonChangeTargetSlotCollisionException(ruleIndex, lessonId, targetDateTime);
-            }
-        }
-    }
-
-    private static bool HasSameDateOtherOccurrence(
-        Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
-        List<EffectiveOccurrence> occurrences,
-        HashSet<int> excludedIndices,
-        List<EffectiveOccurrence> pendingAdditions,
-        LogicalLessonKey logicalKey,
-        DateOnly targetDate)
-    {
-        for (int index = 0; index < occurrences.Count; index++)
-        {
-            if (excludedIndices.Contains(index))
-            {
-                continue;
-            }
-
-            var existing = occurrences[index];
-            if (DateOnly.FromDateTime(existing.DateTime) != targetDate)
-            {
-                continue;
-            }
-
-            if (logicalKeys[existing.LessonId] == logicalKey)
-            {
-                return true;
-            }
+            return AnyActiveOccurrenceMatches(
+                excludedIndices,
+                pendingAdditions,
+                logicalKey,
+                occ => DateOnly.FromDateTime(occ.DateTime) == targetDate);
         }
 
-        foreach (var pending in pendingAdditions)
+        private bool AnyActiveOccurrenceMatches(
+            HashSet<int> excludedIndices,
+            List<EffectiveOccurrence> pendingAdditions,
+            LogicalLessonKey logicalKey,
+            Func<EffectiveOccurrence, bool> predicate)
         {
-            if (DateOnly.FromDateTime(pending.DateTime) != targetDate)
+            for (int index = 0; index < occurrences.Count; index++)
             {
-                continue;
+                if (excludedIndices.Contains(index))
+                {
+                    continue;
+                }
+
+                var existing = occurrences[index];
+                if (logicalKeys[existing.LessonId] != logicalKey)
+                {
+                    continue;
+                }
+
+                if (predicate(existing))
+                {
+                    return true;
+                }
             }
 
-            if (logicalKeys[pending.LessonId] == logicalKey)
+            foreach (var pending in pendingAdditions)
             {
-                return true;
+                if (logicalKeys[pending.LessonId] != logicalKey)
+                {
+                    continue;
+                }
+
+                if (predicate(pending))
+                {
+                    return true;
+                }
             }
+
+            return false;
         }
-
-        return false;
     }
 }

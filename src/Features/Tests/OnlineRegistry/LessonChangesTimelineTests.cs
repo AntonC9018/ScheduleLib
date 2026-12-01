@@ -521,6 +521,171 @@ public sealed class LessonChangesTimelineTests
         ], config));
     }
 
+    [Fact]
+    public void ExtraDoesNotCollapseDistinctSamePeriodLessonsWithSameLogicalKey()
+    {
+        var fixture = TimelineFixture.Create(twoSamePeriodLabs: true);
+        var singleRule = new LessonChangeRule
+        {
+            Kind = LessonChangeKind.Extra,
+            Match = new()
+            {
+                Course = "Synthetic course",
+                Group = "IA2403",
+                LessonType = LessonType.Lab,
+            },
+            To = new()
+            {
+                Date = new DateOnly(
+                    year: 2026,
+                    month: 9,
+                    day: 10),
+            },
+        };
+
+        Assert.Throws<LessonChangeSelectorAmbiguousException>(() => fixture.BuildTimeline([singleRule]));
+
+        var bulkRule = new LessonChangeRule
+        {
+            Kind = LessonChangeKind.Extra,
+            MatchMultiple = true,
+            Match = singleRule.Match,
+            To = singleRule.To,
+        };
+        var timeline = fixture.BuildTimeline([bulkRule]);
+        var allLabIds = fixture.Schedule.EnumerateAllLessons()
+            .Where(item => item.Lesson.Type == LessonType.Lab)
+            .Select(item => item.Id)
+            .ToArray();
+        var addedOnSept10 = timeline.GetSorted(allLabIds)
+            .Where(item => DateOnly.FromDateTime(item.DateTime) == new DateOnly(
+                year: 2026,
+                month: 9,
+                day: 10))
+            .Select(item => TimeOnly.FromDateTime(item.DateTime))
+            .ToArray();
+
+        TimeOnly[] expectedTimes =
+        [
+            new(
+                hour: 9,
+                minute: 45),
+            new(
+                hour: 11,
+                minute: 30),
+        ];
+        Assert.Equal(expected: expectedTimes, actual: addedOnSept10);
+    }
+
+    [Fact]
+    public void SpecificThenBulkOverlappingRuleThrowsConflictingLessonChangeException()
+    {
+        var fixture = TimelineFixture.Create();
+        var rules = new List<LessonChangeRule>
+        {
+            new()
+            {
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                },
+            },
+            new()
+            {
+                Kind = LessonChangeKind.Skip,
+                MatchMultiple = true,
+                Match = new()
+                {
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                },
+            },
+        };
+
+        Assert.Throws<ConflictingLessonChangeException>(() => fixture.BuildTimeline(rules));
+    }
+
+    [Fact]
+    public void ExtraOccurrenceModifiedTwiceThrowsConflictingLessonChangeException()
+    {
+        var fixture = TimelineFixture.Create();
+        var rules = new List<LessonChangeRule>
+        {
+            new()
+            {
+                Kind = LessonChangeKind.Extra,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                },
+                To = new()
+                {
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 3),
+                },
+            },
+            new()
+            {
+                Kind = LessonChangeKind.Reschedule,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 3),
+                },
+                To = new()
+                {
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 4),
+                },
+            },
+            new()
+            {
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 4),
+                },
+            },
+        };
+
+        Assert.Throws<ConflictingLessonChangeException>(() => fixture.BuildTimeline(rules));
+    }
+
+    [Fact]
+    public void UnsupportedLessonChangeKindThrowsTypedConfigurationException()
+    {
+        var fixture = TimelineFixture.Create();
+        Assert.Throws<UnsupportedLessonChangeKindException>(() => fixture.BuildTimeline(
+        [
+            new()
+            {
+                Kind = (LessonChangeKind) 99,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                },
+            },
+        ]));
+    }
+
     private sealed class TimelineFixture
     {
         private readonly ScheduledDateTimeProvider _dateTimeProvider;
@@ -549,7 +714,8 @@ public sealed class LessonChangesTimelineTests
 
         public static TimelineFixture Create(
             bool multiPeriodLab = false,
-            bool splitSubGroupLab = false)
+            bool splitSubGroupLab = false,
+            bool twoSamePeriodLabs = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -639,6 +805,19 @@ public sealed class LessonChangesTimelineTests
                     lesson.TimeSlot(new TimeSlot(1));
                     lesson.Teacher(teacher);
                     lesson.Period(p2);
+                });
+            }
+
+            if (twoSamePeriodLabs)
+            {
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Group(ia2403);
+                    lesson.Type(LessonType.Lab);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(new TimeSlot(2));
+                    lesson.Teacher(teacher);
                 });
             }
 
