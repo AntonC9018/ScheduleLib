@@ -198,7 +198,8 @@ public sealed class RegistryRosterFallbackEndToEndTests
             bool includeTwoDj2503Labs = false,
             bool includeSeminars = false,
             bool includeJointLab = false,
-            bool includeExtraSharedTuesdayCurs = false)
+            bool includeExtraSharedTuesdayCurs = false,
+            bool coScheduleAlternativeCourseWithDj2503Lab = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -267,6 +268,20 @@ public sealed class RegistryRosterFallbackEndToEndTests
                 lesson.TimeSlot(new TimeSlot(2));
                 lesson.Teacher(teacher);
             });
+
+            if (coScheduleAlternativeCourseWithDj2503Lab)
+            {
+                // DJ2503 splits between this course and an alternative one at the weekly 11:30 lab.
+                var alternativeCourse = builder.Course("Progr. Java");
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(alternativeCourse);
+                    lesson.Group(dj2503);
+                    lesson.Type(LessonType.Lab);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(new TimeSlot(2));
+                });
+            }
 
             if (includeTwoDj2503Labs)
             {
@@ -836,6 +851,64 @@ public sealed class RegistryRosterFallbackEndToEndTests
         await hostLabCreates[1].Execute(CancellationToken.None);
         Assert.Equal(expected: ["", "a"], actual: navigator.Submissions[0].Marks);
         Assert.Equal(expected: ["", "am"], actual: navigator.Submissions[1].Marks);
+    }
+
+    [Fact]
+    public async Task UndatedFallbackIndexesColumnsOverLessonsCoveredByTheirPrimaryRoster()
+    {
+        await using var h = await Harness.Create(
+            includeHostCurs: false,
+            includeTwoDj2503Labs: true,
+            coScheduleAlternativeCourseWithDj2503Lab: true);
+        var hostLink = SingleLink(h.Dj2502, "https://registry.test/dj2502");
+        var primaryEnLink = SingleLink(h.Dj2503, "https://registry.test/dj2501-en");
+        var sub1Link = SingleLink(h.Dj2502, "https://registry.test/dj2502-s1", new SubGroup("I"));
+        // The specialization list excludes the 11:30 lab, which is co-scheduled with the alternative course.
+        var specializationGroups = new FoundGroups
+        {
+            Value = [h.Dj2503],
+            IsWildcard = true,
+            IsCombined = true,
+        };
+        var specializationPartition = new GroupPartitionKey(SubGroup.All, Specialization.DezvoltareaAplicatiilor);
+        var specializationUri = new Uri("https://registry.test/dj25-da-se");
+        var specializationEvalUri = new Uri("https://registry.test/dj25-da-se/eval");
+        var specializationLink = new GroupLink(
+            specializationGroups,
+            specializationPartition,
+            uri: specializationUri,
+            evaluationUri: specializationEvalUri,
+            isAdditionalCourses: true);
+        var navigator = new TestNavigator(h.Course, [hostLink, primaryEnLink, specializationLink, sub1Link]);
+        navigator.Rosters[hostLink.Uri] = ["Russian One", "Straggler One"];
+        navigator.Rosters[primaryEnLink.Uri] = ["English One"];
+        navigator.Rosters[specializationLink.Uri] = ["Straggler One"];
+        navigator.Rosters[sub1Link.Uri] = ["Russian One"];
+
+        var undatedAttendance = BuildSheetAttendance(
+            h.Course,
+            [h.Dj2503],
+            LessonType.Lab,
+            ["English One", "Straggler One"],
+            undatedColumns:
+            [
+                [Attendance.Present, Attendance.Present],
+                [Attendance.Present, Attendance.NotPresent],
+                [Attendance.Present, Attendance.MotivatedAbsent],
+            ]);
+
+        var actions = await h.Plan(navigator, undatedAttendance, new RegistrySyncDiagnostics());
+        // Columns: 2026-09-01 11:30, 2026-09-08 09:45 (covered by the specialization list), 2026-09-08 11:30.
+        var sept8DateOnly = new DateTime(year: 2026, month: 9, day: 8);
+        var hostSept8Actions = actions
+            .Where(action => action.Destination == hostLink.Uri.ToString() && action.Date.Date == sept8DateOnly)
+            .ToArray();
+        var sept8FallbackLabDate = new DateTime(year: 2026, month: 9, day: 8, hour: 11, minute: 30, second: 0);
+        var fallbackLab = Assert.Single(hostSept8Actions);
+        Assert.Equal(expected: sept8FallbackLabDate, actual: fallbackLab.Date);
+
+        await fallbackLab.Execute(CancellationToken.None);
+        Assert.Equal(expected: ["", "am"], actual: navigator.Submissions[0].Marks);
     }
 
     [Fact]
