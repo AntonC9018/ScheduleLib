@@ -67,6 +67,10 @@ public struct ParseWordParams
 
 public static class WordScheduleParser
 {
+    private const int DayColumnIndex = 0;
+    private const int TimeSlotColumnIndex = 1;
+    private const int LeadingNonGroupColumnCount = 2;
+
     private sealed class CopyableRowEnumerator : IEnumerator<TableRow>
     {
         private List<TableRow>.Enumerator _enumerator;
@@ -242,9 +246,6 @@ public static class WordScheduleParser
 
             static IEnumerable<ColumnCell> IterateCellColumns(TableRow row)
             {
-                const int dayColumnIndex = 0;
-                const int timeSlotColumnIndex = 1;
-
                 int columnIndex = 0;
                 int columnSizeCounter = 0;
                 int regularStartDxa = 0;
@@ -256,12 +257,12 @@ public static class WordScheduleParser
                     ColumnType colType;
                     switch (columnIndex)
                     {
-                        case dayColumnIndex:
+                        case DayColumnIndex:
                             {
                                 colType = ColumnType.DayOfWeek;
                                 break;
                             }
-                        case timeSlotColumnIndex:
+                        case TimeSlotColumnIndex:
                             {
                                 colType = ColumnType.TimeSlot;
                                 break;
@@ -586,9 +587,9 @@ public static class WordScheduleParser
 
             if (groups.Count == 0)
             {
-                throw new WordTableColumnCountOverflowException(
-                    remainingColumns: 0,
-                    cellColSpan: cell.ColSpan);
+                throw new WordTableCellWidthUnmappedException(
+                    cellStartDxa: cell.StartDxa,
+                    cellWidthDxa: cell.WidthDxa);
             }
         }
         else
@@ -654,7 +655,7 @@ public static class WordScheduleParser
             foreach (var cell in row.Cells())
             {
                 int colSpan = cell.TableCellProperties?.GridSpan?.Val ?? 1;
-                if (columnIndex < 2)
+                if (columnIndex < LeadingNonGroupColumnCount)
                 {
                     columnIndex += 1;
                     continue;
@@ -705,8 +706,6 @@ public static class WordScheduleParser
         ref TableParsingState state,
         IEnumerator<TableRow> rowEnumerator)
     {
-        const int expectedEmptySkippedCount = 2;
-
         IEnumerator<TableCell>? cellEnumerator = null;
         try
         {
@@ -759,9 +758,9 @@ public static class WordScheduleParser
             {
                 return skippedInfo;
             }
-            if (skippedInfo.Count != expectedEmptySkippedCount)
+            if (skippedInfo.Count != LeadingNonGroupColumnCount)
             {
-                throw new UnexpectedEmptyHeaderColumnCountException(expectedEmptySkippedCount);
+                throw new UnexpectedEmptyHeaderColumnCountException(LeadingNonGroupColumnCount);
             }
             return skippedInfo;
         }

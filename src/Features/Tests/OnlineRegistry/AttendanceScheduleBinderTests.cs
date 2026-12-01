@@ -1283,6 +1283,209 @@ public sealed class AttendanceScheduleBinderTests
         Assert.Throws<MixedLabAttendanceSourcesException>(() => fixture.Bind(projected, labMerges: labMerges));
     }
 
+    [Fact]
+    public void SharedCursSheetOnlyOverridesCoveredOccurrencesAndFallsBackToIndividualSheetForSoloLecture()
+    {
+        var fixture = BinderFixture.Create(soloWednesdayCurs: true);
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            // Shared sheet covers Tuesday's shared lecture (01.09) with students in [Beta, Alpha] order.
+            var sharedCurs = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403, fixture.Ia2404 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Curs));
+            sharedCurs.SetSheetName("Shared (curs)");
+            sharedCurs.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            AddStudentDays(sharedCurs, "Rusu Beta", [Attendance.Present]);
+            AddStudentDays(sharedCurs, "Popescu Ion", [Attendance.NotPresent]);
+
+            // Individual sheet covers Wednesday's solo IA2403 lecture (02.09) with [Popescu Ion] only.
+            var individualCurs = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Curs));
+            individualCurs.SetSheetName("IA2403 (curs)");
+            individualCurs.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 2,
+                },
+            ]);
+            AddStudentDays(individualCurs, "Popescu Ion", [Attendance.MotivatedAbsent]);
+        });
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var bound = fixture.Bind(raw, diagnostics: diagnostics);
+        Assert.Empty(diagnostics.Items);
+
+        var sharedDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var soloDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 2,
+            hour: 8,
+            minute: 0,
+            second: 0);
+
+        var sharedKey = new AttendanceLookupKey(
+            new FoundGroups
+            {
+                Value = [fixture.Ia2403],
+                IsWildcard = false,
+            },
+            GroupPartitionKey.All,
+            fixture.Course,
+            LessonType.Curs,
+            0,
+            sharedDate);
+        var soloKey = new AttendanceLookupKey(
+            new FoundGroups
+            {
+                Value = [fixture.Ia2403],
+                IsWildcard = false,
+            },
+            GroupPartitionKey.All,
+            fixture.Course,
+            LessonType.Curs,
+            1,
+            soloDate);
+
+        var sharedResult = bound.GetWithNames(sharedKey);
+        Assert.Equal(expected: 2, actual: sharedResult.StudentNames.Count);
+        var ionSharedIndex = sharedResult.StudentNames.NameToIndex(NameHelper.Parse("Popescu Ion"));
+        Assert.False(ionSharedIndex.IsInvalid);
+        Assert.Equal(expected: Attendance.NotPresent, actual: sharedResult.Attendance.AsArray()[ionSharedIndex.Value]);
+
+        var soloResult = bound.GetWithNames(soloKey);
+        Assert.Equal(expected: 1, actual: soloResult.StudentNames.Count);
+        var ionSoloIndex = soloResult.StudentNames.NameToIndex(NameHelper.Parse("Popescu Ion"));
+        Assert.False(ionSoloIndex.IsInvalid);
+        Assert.Equal(expected: Attendance.MotivatedAbsent, actual: soloResult.Attendance.AsArray()[ionSoloIndex.Value]);
+    }
+
+    [Fact]
+    public void IgnoreModePrefersExactIndividualCursSheetOverSharedCursSheet()
+    {
+        var fixture = BinderFixture.Create(soloWednesdayCurs: true);
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            // Headerless (Ignore mode) sheets: shared [IA2403, IA2404] and individual [IA2403].
+            var sharedCurs = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403, fixture.Ia2404 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Curs));
+            AddStudentDays(sharedCurs, "Popescu Ion", [Attendance.NotPresent]);
+
+            var individualCurs = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Curs));
+            AddStudentDays(individualCurs, "Popescu Ion", [Attendance.MotivatedAbsent]);
+        });
+
+        var soloDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 2,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var individualMarks = fixture.Lookup(raw, [fixture.Ia2403], LessonType.Curs, soloDate);
+        Assert.Equal(expected: [Attendance.MotivatedAbsent], actual: individualMarks);
+        Assert.Equal(
+            expected: 1,
+            actual: raw.StudentNames(new StudentsLookupKey(
+                    new LessonGroups { fixture.Ia2403 },
+                    GroupPartitionKey.All,
+                    fixture.Course,
+                    LessonType.Curs))
+                .Count);
+    }
+
+    [Fact]
+    public void ParentListsFallbackFindsParentOnlyPresentOnAnotherSharedSheet()
+    {
+        var fixture = BinderFixture.Create();
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            // IA2403 only appears on a shared sheet [IA2403, IA2405]; IA2404 has its own sheet.
+            var sharedAc = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403, fixture.Ia2405 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Curs));
+            sharedAc.SetSheetName("IA2403+IA2405 (curs)");
+            sharedAc.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            AddStudentDays(sharedAc, "Popescu Ion", [Attendance.NotPresent]);
+
+            var sheetB = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2404 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Curs));
+            sheetB.SetSheetName("IA2404 (curs)");
+            sheetB.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            AddStudentDays(sheetB, "Rusu Ana", [Attendance.MotivatedAbsent]);
+        });
+
+        var cursDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var composedKey = new AttendanceLookupKey(
+            new FoundGroups
+            {
+                Value = [fixture.Ia2403, fixture.Ia2404],
+                IsWildcard = true,
+            },
+            GroupPartitionKey.All,
+            fixture.Course,
+            LessonType.Curs,
+            0,
+            cursDate);
+
+        var composed = raw.GetWithNames(composedKey);
+        Assert.Equal(expected: 2, actual: composed.StudentNames.Count);
+        var ionIndex = composed.StudentNames.NameToIndex(NameHelper.Parse("Popescu Ion"));
+        var anaIndex = composed.StudentNames.NameToIndex(NameHelper.Parse("Rusu Ana"));
+        Assert.False(ionIndex.IsInvalid);
+        Assert.False(anaIndex.IsInvalid);
+        Assert.Equal(expected: Attendance.NotPresent, actual: composed.Attendance.AsArray()[ionIndex.Value]);
+        Assert.Equal(expected: Attendance.MotivatedAbsent, actual: composed.Attendance.AsArray()[anaIndex.Value]);
+    }
+
     private static void AddStudentDays(
         StudentAttendanceListBuilder sheet,
         string studentName,
@@ -1310,6 +1513,7 @@ public sealed class AttendanceScheduleBinderTests
             CourseId course,
             GroupId ia2403,
             GroupId ia2404,
+            GroupId ia2405,
             TeacherId teacher)
         {
             _builder = builder;
@@ -1319,6 +1523,7 @@ public sealed class AttendanceScheduleBinderTests
             Course = course;
             Ia2403 = ia2403;
             Ia2404 = ia2404;
+            Ia2405 = ia2405;
             _teacher = teacher;
         }
 
@@ -1326,12 +1531,14 @@ public sealed class AttendanceScheduleBinderTests
         public CourseId Course { get; }
         public GroupId Ia2403 { get; }
         public GroupId Ia2404 { get; }
+        public GroupId Ia2405 { get; }
 
         public static BinderFixture Create(
             bool twoLabsOnTuesday = false,
             bool labBeforeCursOnTuesday = false,
             bool splitSubGroupLab = false,
-            bool splitSubGroupSeminar = false)
+            bool splitSubGroupSeminar = false,
+            bool soloWednesdayCurs = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -1341,6 +1548,7 @@ public sealed class AttendanceScheduleBinderTests
             var course = builder.Course("Synthetic course");
             var ia2403 = builder.Group("IA2403");
             var ia2404 = builder.Group("IA2404");
+            var ia2405 = builder.Group("IA2405");
             var teacher = builder.Teacher("Curmanschii Anton");
 
             builder.RegularLesson(lesson =>
@@ -1361,6 +1569,19 @@ public sealed class AttendanceScheduleBinderTests
                 lesson.DayOfWeek(DayOfWeek.Tuesday);
                 lesson.Teacher(teacher);
             });
+
+            if (soloWednesdayCurs)
+            {
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Group(ia2403);
+                    lesson.Type(LessonType.Curs);
+                    lesson.DayOfWeek(DayOfWeek.Wednesday);
+                    lesson.TimeSlot(TimeSlot.First);
+                    lesson.Teacher(teacher);
+                });
+            }
 
             builder.RegularLesson(lesson =>
             {
@@ -1468,6 +1689,7 @@ public sealed class AttendanceScheduleBinderTests
                 course,
                 ia2403: ia2403,
                 ia2404: ia2404,
+                ia2405: ia2405,
                 teacher);
         }
 

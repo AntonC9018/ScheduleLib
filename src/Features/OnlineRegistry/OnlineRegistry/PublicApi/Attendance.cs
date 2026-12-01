@@ -535,6 +535,11 @@ public readonly struct AllStudentAttendanceListBuilder()
 
 internal readonly record struct StudentNameSource(StudentsLookupKey Key, NamesInDb Names);
 
+public readonly record struct AttendanceDayWithNames(
+    StudentsLookupKey? SourceKey,
+    NamesInDb StudentNames,
+    DayAttendanceList Attendance);
+
 public readonly struct StudentAttendanceList
     : IEnumerable<KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances>>
 {
@@ -548,7 +553,10 @@ public readonly struct StudentAttendanceList
         bool IsLabMergeProjection = false,
         int? SourceSheetId = null);
 
-    private readonly record struct ParentAttendance(GroupId Parent, BetterAttendances Attendance);
+    private readonly record struct ParentAttendance(
+        StudentsLookupKey SourceKey,
+        LessonGroups CoveredParents,
+        BetterAttendances Attendance);
 
     private readonly Dictionary<StudentsLookupKey, BetterAttendances> _map;
 
@@ -561,10 +569,13 @@ public readonly struct StudentAttendanceList
     {
         key = key.WithGroups(key.Groups.Ordered());
 
-        if (ShouldPreferSharedSheet(key)
-            && TryGetContainingSharedList(key: key, sharedKey: out _, sharedList: out var preferredShared))
+        if (ShouldPreferSharedSheet(key))
         {
-            return preferredShared.StudentNames;
+            if (TryGetContainingSharedList(key: key, sharedKey: out _, sharedList: out var preferredShared)
+                && IsDatedSheet(preferredShared))
+            {
+                return preferredShared.StudentNames;
+            }
         }
 
         if (TryGetExactOrNormalized(key: key, matchedKey: out _, list: out var list))
@@ -582,26 +593,26 @@ public readonly struct StudentAttendanceList
             return NamesInDb.Empty;
         }
 
-        return NamesInDb.Create([
-            .. ParentLists(key)
-                .SelectMany(parentList =>
-                {
-                    var orderedNames = parentList.Attendance.StudentNames.OrderBy(student => student.Value)
-                        .Select(student => student.Key);
-                    return orderedNames;
-                }),
-        ]);
+        return ComposeParentNames(ParentLists(key));
     }
 
     internal IEnumerable<StudentNameSource> StudentNameSources(StudentsLookupKey key)
     {
         key = key.WithGroups(key.Groups.Ordered());
 
-        if (ShouldPreferSharedSheet(key)
-            && TryGetContainingSharedList(key: key, sharedKey: out var preferredKey, sharedList: out var preferredShared))
+        if (ShouldPreferSharedSheet(key))
         {
-            yield return new(preferredKey, preferredShared.StudentNames);
-            yield break;
+            if (TryGetContainingSharedList(key: key, sharedKey: out var preferredKey, sharedList: out var preferredShared)
+                && IsDatedSheet(preferredShared))
+            {
+                yield return new(preferredKey, preferredShared.StudentNames);
+                if (TryGetExactOrNormalized(key: key, matchedKey: out var exactAlsoKey, list: out var exactAlsoList))
+                {
+                    yield return new(exactAlsoKey, exactAlsoList.StudentNames);
+                }
+
+                yield break;
+            }
         }
 
         if (TryGetExactOrNormalized(key: key, matchedKey: out var exactKey, list: out var list))
@@ -623,8 +634,61 @@ public readonly struct StudentAttendanceList
 
         foreach (var parent in ParentLists(key))
         {
-            yield return new(key.WithGroups(new LessonGroups { parent.Parent }), parent.Attendance.StudentNames);
+            yield return new(parent.SourceKey, parent.Attendance.StudentNames);
         }
+    }
+
+    private static bool IsDatedSheet(BetterAttendances list)
+    {
+        if (list.BoundColumnsByOccurrence is not null)
+        {
+            return true;
+        }
+
+        if (list.Dates is not null)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasDatedCoverageForOccurrence(BetterAttendances list, DateTime dateTime)
+    {
+        if (list.BoundColumnsByOccurrence is { } boundColumns)
+        {
+            if (boundColumns.ContainsKey(dateTime))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        if (list.Dates is { } dates)
+        {
+            foreach (var date in dates)
+            {
+                if (date.Matches(dateTime))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static NamesInDb ComposeParentNames(IEnumerable<ParentAttendance> parentLists)
+    {
+        return NamesInDb.Create([
+            .. parentLists.SelectMany(parentList =>
+            {
+                var orderedNames = parentList.Attendance.StudentNames.OrderBy(student => student.Value)
+                    .Select(student => student.Key);
+                return orderedNames;
+            }),
+        ]);
     }
 
     private static bool ShouldPreferSharedSheet(StudentsLookupKey key)
@@ -734,12 +798,32 @@ public readonly struct StudentAttendanceList
 
     private IEnumerable<ParentAttendance> ParentLists(StudentsLookupKey key)
     {
+        var seenSources = new HashSet<StudentsLookupKey>();
         foreach (var parent in key.Groups.Ordered())
         {
             var singleParentKey = key.WithGroups(new LessonGroups { parent });
-            if (TryGetExactOrNormalized(key: singleParentKey, matchedKey: out _, list: out var list))
+            if (TryGetExactOrNormalized(key: singleParentKey, matchedKey: out var exactKey, list: out var list))
             {
-                yield return new(parent, list);
+                if (seenSources.Add(exactKey))
+                {
+                    yield return new(exactKey, new LessonGroups { parent }, list);
+                }
+            }
+            else if (TryGetContainingSharedList(key: singleParentKey, sharedKey: out var sharedKey, sharedList: out var shared))
+            {
+                if (seenSources.Add(sharedKey))
+                {
+                    var covered = new LessonGroups();
+                    foreach (var requested in key.Groups)
+                    {
+                        if (sharedKey.Groups.Contains(requested))
+                        {
+                            covered.Add(requested);
+                        }
+                    }
+
+                    yield return new(sharedKey, covered, shared);
+                }
             }
         }
     }
@@ -752,20 +836,13 @@ public readonly struct StudentAttendanceList
             groupPartition: key.GroupPartition,
             lessonType: key.LessonType);
 
-        if (ShouldPreferSharedSheet(attendanceKey)
-            && TryGetContainingSharedList(key: attendanceKey, sharedKey: out _, sharedList: out var preferredShared))
-        {
-            return GetDay(key, preferredShared);
-        }
-
-        if (TryGetExactOrNormalized(key: attendanceKey, matchedKey: out _, list: out var list))
+        if (TryResolveSingleSheetForOccurrence(
+                attendanceKey: attendanceKey,
+                key.DateTime,
+                matchedKey: out _,
+                matchedList: out var list))
         {
             return GetDay(key, list);
-        }
-
-        if (TryGetContainingSharedList(key: attendanceKey, sharedKey: out _, sharedList: out var shared))
-        {
-            return GetDay(key, shared);
         }
 
         if (attendanceKey.Groups.IsSingleGroup || attendanceKey.Groups.IsEmpty)
@@ -773,14 +850,95 @@ public readonly struct StudentAttendanceList
             return new([]);
         }
 
+        return ComposeParentAttendance(ParentLists(attendanceKey), key);
+    }
+
+    public AttendanceDayWithNames GetWithNames(AttendanceLookupKey key)
+    {
+        var attendanceKey = new StudentsLookupKey(
+            courseId: key.CourseId,
+            groups: key.Groups.Value.Ordered(),
+            groupPartition: key.GroupPartition,
+            lessonType: key.LessonType);
+
+        if (TryResolveSingleSheetForOccurrence(
+                attendanceKey: attendanceKey,
+                key.DateTime,
+                matchedKey: out var matchedKey,
+                matchedList: out var list))
+        {
+            return new AttendanceDayWithNames(
+                SourceKey: matchedKey,
+                StudentNames: list.StudentNames,
+                Attendance: GetDay(key, list));
+        }
+
+        if (attendanceKey.Groups.IsSingleGroup || attendanceKey.Groups.IsEmpty)
+        {
+            return new AttendanceDayWithNames(
+                SourceKey: null,
+                StudentNames: NamesInDb.Empty,
+                Attendance: new([]));
+        }
+
+        var parentLists = ParentLists(attendanceKey)
+            .ToArray();
+        var composedNames = ComposeParentNames(parentLists);
+        var composedAttendance = ComposeParentAttendance(parentLists, key);
+        return new AttendanceDayWithNames(
+            SourceKey: null,
+            StudentNames: composedNames,
+            Attendance: composedAttendance);
+    }
+
+    private bool TryResolveSingleSheetForOccurrence(
+        StudentsLookupKey attendanceKey,
+        DateTime dateTime,
+        out StudentsLookupKey matchedKey,
+        out BetterAttendances matchedList)
+    {
+        if (ShouldPreferSharedSheet(attendanceKey))
+        {
+            if (TryGetContainingSharedList(key: attendanceKey, sharedKey: out var preferredKey, sharedList: out var preferredShared)
+                && HasDatedCoverageForOccurrence(preferredShared, dateTime))
+            {
+                matchedKey = preferredKey;
+                matchedList = preferredShared;
+                return true;
+            }
+        }
+
+        if (TryGetExactOrNormalized(key: attendanceKey, matchedKey: out var exactKey, list: out var exactList))
+        {
+            matchedKey = exactKey;
+            matchedList = exactList;
+            return true;
+        }
+
+        if (TryGetContainingSharedList(key: attendanceKey, sharedKey: out var sharedKey, sharedList: out var sharedList))
+        {
+            matchedKey = sharedKey;
+            matchedList = sharedList;
+            return true;
+        }
+
+        matchedKey = default;
+        matchedList = default;
+        return false;
+    }
+
+    private static DayAttendanceList ComposeParentAttendance(
+        IEnumerable<ParentAttendance> parentLists,
+        AttendanceLookupKey key)
+    {
         var attendance = ImmutableArray.CreateBuilder<Attendance>();
-        foreach (var parent in ParentLists(attendanceKey))
+        foreach (var parent in parentLists)
         {
             // Separate sheets require dates: a shared audience's ordinal does not identify a parent's day.
-            var active = key.ActiveGroups is not { } activeGroups || activeGroups.Contains(parent.Parent);
+            var active = key.ActiveGroups is not { } activeGroups
+                || parent.CoveredParents.Any(activeGroups.Contains);
 
-            var hasDatedAttendance = active
-                && (parent.Attendance.Dates is not null || parent.Attendance.BoundColumnsByOccurrence is not null);
+            var hasDatedAttendance = active && IsDatedSheet(parent.Attendance);
             var day = hasDatedAttendance
                 ? GetDay(key, parent.Attendance)
                     .AsArray()

@@ -54,6 +54,19 @@ public sealed class WordTableColumnCountOverflowException : NotSupportedExceptio
     public int CellColSpan { get; }
 }
 
+public sealed class WordTableCellWidthUnmappedException : NotSupportedException
+{
+    public WordTableCellWidthUnmappedException(int cellStartDxa, int cellWidthDxa)
+        : base($"No header group column falls within cell width span [{cellStartDxa}, {cellStartDxa + cellWidthDxa}) dxa.")
+    {
+        CellStartDxa = cellStartDxa;
+        CellWidthDxa = cellWidthDxa;
+    }
+
+    public int CellStartDxa { get; }
+    public int CellWidthDxa { get; }
+}
+
 public sealed class MissingDayVerticalMergeException(string cellText)
     : NotSupportedException($"Expected vertical merge metadata on day cell '{cellText}'.")
 {

@@ -8,17 +8,51 @@ internal static class RegistryLectureAudience
         LessonGroups? destinationGroups = null,
         Func<AnyLessonId, bool>? isCoOccurring = null)
     {
-        var source = schedule.Get(id);
-        var scopes = new List<string>
+        return FormatMembers(
+            schedule,
+            memberIds: [id],
+            destinationGroups: destinationGroups,
+            isCoOccurring: isCoOccurring);
+    }
+
+    internal static string FormatMembers(
+        Schedule schedule,
+        IReadOnlyList<AnyLessonId> memberIds,
+        LessonGroups? destinationGroups = null,
+        Func<AnyLessonId, bool>? isCoOccurring = null)
+    {
+        var scopes = new List<string>(memberIds.Count);
+        foreach (var id in memberIds)
         {
-            RegistryTopicScope.Format(
+            CollectAudienceScopes(
                 schedule,
-                source.Lesson.Groups,
-                source.Lesson.GroupPartitionKey),
-        };
+                id,
+                destinationGroups,
+                isCoOccurring,
+                scopes);
+        }
+
+        return string.Join(
+            ", ",
+            scopes.Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.Ordinal));
+    }
+
+    private static void CollectAudienceScopes(
+        Schedule schedule,
+        AnyLessonId id,
+        LessonGroups? destinationGroups,
+        Func<AnyLessonId, bool>? isCoOccurring,
+        List<string> scopes)
+    {
+        var source = schedule.Get(id);
+        scopes.Add(RegistryTopicScope.Format(
+            schedule,
+            source.Lesson.Groups,
+            source.Lesson.GroupPartitionKey));
         if (!SharedLessonSession.IsMergeableSubGroup(source.Lesson.SubGroup))
         {
-            return scopes[0];
+            return;
         }
 
         foreach (var candidate in schedule.EnumerateAllLessons())
@@ -88,9 +122,5 @@ internal static class RegistryLectureAudience
                 candidate.Lesson.GroupPartitionKey);
             scopes.Add(scope);
         }
-        return string.Join(
-            ", ",
-            scopes.Distinct(StringComparer.OrdinalIgnoreCase)
-                .Order(StringComparer.Ordinal));
     }
 }

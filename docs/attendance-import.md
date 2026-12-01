@@ -111,12 +111,14 @@ lessons) live in the per-teacher `LessonChangesConfig.changes` setting:
 ```
 
 Selectors match within the selected teacher's effective schedule (after lab
-merges). Exactly one match is required unless `matchMultiple: true` is set;
-bulk rules preserve original lesson times and reject `to.time`. Adding a
-matching `Reschedule` or `Extra` rule resolves `unmatched-attendance-date`
-warnings. Topics follow actual teaching order after applying changes: skips
-consume no topic, extras take the next topic, and reschedules move into their
-new chronological position.
+merges). `match.group` matches any lesson whose audience includes that group, so
+targeting one group of a shared multi-group lecture affects that shared lecture
+for its entire audience. Exactly one match is required unless
+`matchMultiple: true` is set; bulk rules preserve original lesson times and
+reject `to.time`. Adding a matching `Reschedule` or `Extra` rule resolves
+`unmatched-attendance-date` warnings. Topics follow actual teaching order after
+applying changes: skips consume no topic, extras take the next topic, and
+reschedules move into their new chronological position.
 
 The importer accepts empty cells for present, `a`/`np` for absent, `am` for
 motivated absence, and `na` for not applicable. Existing `cellValueFormat` and

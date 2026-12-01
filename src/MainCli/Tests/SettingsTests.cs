@@ -787,6 +787,48 @@ public sealed class SettingsTests
         Assert.Equal(expected: LessonChangeKind.Skip, actual: skipped.Kind);
     }
 
+    [Theory]
+    [InlineData(
+        """{ "id": "empty-match", "kind": "Skip", "match": {} }""",
+        "empty-match")]
+    [InlineData(
+        """{ "id": "skip-with-to", "kind": "Skip", "match": { "course": "C" }, "to": { "date": "2026-09-03" } }""",
+        "skip-with-to")]
+    [InlineData(
+        """{ "id": "bulk-with-time", "kind": "Reschedule", "match": { "course": "C" }, "matchMultiple": true, "to": { "date": "2026-09-03", "time": "11:30:00" } }""",
+        "bulk-with-time")]
+    public async Task LessonChangesConfigValidationRejectsInvalidRulesDuringSettingsValidate(
+        string invalidRuleJson,
+        string expectedRuleId)
+    {
+        using var files = new SettingsFixture();
+        await files.Project(
+            $$"""
+            {
+              "schemaVersion": 1,
+              "profiles": {
+                "Curmanschii Anton": {
+                  "LessonChangesConfig": {
+                    "changes": [
+                      {{invalidRuleJson}}
+                    ]
+                  }
+                }
+              }
+            }
+            """);
+
+        var error = await Assert.ThrowsAsync<ResolvedSettings.SettingsBlockResolutionException>(() =>
+            files.Load(new()
+            {
+                Profile = TestProfiles.Owner,
+            }));
+        Assert.Contains(
+            expectedSubstring: expectedRuleId,
+            actualString: error.Message,
+            StringComparison.Ordinal);
+    }
+
     private sealed class SettingsFixtureExport : ExportCommands
     {
         protected override void ConfigureServices(IServiceCollection services)

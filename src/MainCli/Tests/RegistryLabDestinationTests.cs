@@ -1541,6 +1541,171 @@ public sealed class RegistryLabDestinationTests
             fixture.Plan(navigator, diagnostics, explicitApply: false));
     }
 
+    [Fact]
+    public async Task MergedLectureSessionPreservesMasterLabelOrderingAndReconcilesExistingRemoteRow()
+    {
+        await using var fixture = await Fixture.Create(
+            ownLecture: true,
+            ownLabs: false,
+            threeGroupInterleavedMergedLecture: true);
+
+        // Master formatted L1=[IA2401, IA2403] + L2=[IA2402] as whole labels sorted ordinally:
+        // "IA2401 (ro), IA2403 (ro) /spec:DezvoltareaAplicatiilor, IA2402 (ro) /spec:DezvoltareaAplicatiilor".
+        const string masterLabel =
+            "IA2401 (ro), IA2403 (ro) /spec:DezvoltareaAplicatiilor, IA2402 (ro) /spec:DezvoltareaAplicatiilor";
+
+        var navigator = fixture.Navigator(wildcard: true, combined: false);
+        navigator.Lessons.Add(new(
+            Id: 1,
+            Date: "01.09.2026 08:00",
+            ShortDate: "01.09.26 08:00",
+            Mode: "curs",
+            Topic: $"Topic 1 ({masterLabel})",
+            Mark: "a"));
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var actions = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: false,
+            topics: new NumberedTopics());
+
+        var sept1Actions = actions.Where(action => action.Date == new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1,
+                hour: 8,
+                minute: 0,
+                second: 0))
+            .ToArray();
+        // Existing remote row is reconciled (not duplicated with a new Create on 01.09).
+        Assert.DoesNotContain(sept1Actions, action => action.Kind == RegistrySyncActionKind.Create);
+
+        var firstCreate = actions.First(action => action.Kind == RegistrySyncActionKind.Create);
+        Assert.EndsWith(
+            expectedEndString: $"({masterLabel})",
+            actualString: firstCreate.Topic,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UnrelatedLessonChangeRuleDoesNotAlterUnaffectedLectureLabels()
+    {
+        await using var baselineFixture = await Fixture.Create(
+            ownLecture: true,
+            ownLabs: true,
+            oneTimeCoOccurringLecture: true);
+        var baselineNavigator = baselineFixture.Navigator(wildcard: true, combined: false);
+        var baselineDiagnostics = new RegistrySyncDiagnostics();
+        var baselineActions = await baselineFixture.Plan(
+            baselineNavigator,
+            baselineDiagnostics,
+            explicitApply: false);
+        var baselineCursTopics = baselineActions
+            .Where(action => action.Date.Hour == 8)
+            .Select(action => new PlannedTopic(action.Date, action.Topic))
+            .ToArray();
+
+        await using var changedFixture = await Fixture.Create(
+            ownLecture: true,
+            ownLabs: true,
+            oneTimeCoOccurringLecture: true);
+        changedFixture.ConfigureLessonChanges(
+        [
+            new()
+            {
+                Id = "unrelated-lab-skip",
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                },
+            },
+        ]);
+        var changedNavigator = changedFixture.Navigator(wildcard: true, combined: false);
+        var changedDiagnostics = new RegistrySyncDiagnostics();
+        var changedActions = await changedFixture.Plan(
+            changedNavigator,
+            changedDiagnostics,
+            explicitApply: false);
+        var changedCursTopics = changedActions
+            .Where(action => action.Date.Hour == 8)
+            .Select(action => new PlannedTopic(action.Date, action.Topic))
+            .ToArray();
+
+        Assert.NotEmpty(baselineCursTopics);
+        Assert.Equal(expected: baselineCursTopics, actual: changedCursTopics);
+    }
+
+    [Fact]
+    public async Task SkipRuleOnAlreadyPublishedRowReconcilesWithoutDuplicateAndHonorsExtraPolicy()
+    {
+        await using var fixture = await Fixture.Create(ownLecture: false, ownLabs: true);
+        fixture.ConfigureLessonChanges(
+        [
+            new()
+            {
+                Id = "skip-first-lab",
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                },
+            },
+        ]);
+
+        var navigator = fixture.Navigator(wildcard: false, combined: false);
+        navigator.Lessons.Add(new(
+            Id: 1,
+            Date: "01.09.2026 09:45",
+            ShortDate: "01.09.26 09:45",
+            Mode: "laborator",
+            Topic: "Topic 1",
+            Mark: "a"));
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var actions = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: false,
+            topics: new NumberedTopics());
+
+        var sept1Action = actions.Where(action => action.Date.Date == new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1))
+            .ToArray();
+        Assert.Empty(sept1Action);
+
+        // Positional reconciliation rewrites the previously published 01.09 row to the first remaining lab (08.09)
+        // instead of creating a duplicate column.
+        var sept8Action = Assert.Single(
+            actions,
+            action => action.Date == new DateTime(
+                year: 2026,
+                month: 9,
+                day: 8,
+                hour: 9,
+                minute: 45,
+                second: 0));
+        Assert.Equal(expected: RegistrySyncActionKind.Update, actual: sept8Action.Kind);
+        Assert.Equal(expected: "Topic 1", actual: sept8Action.Topic);
+    }
+
+    private readonly record struct PlannedTopic(DateTime Date, string? Topic);
+
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);
@@ -1571,7 +1736,9 @@ public sealed class RegistryLabDestinationTests
             bool separateLectureSources = false,
             bool sameDayLabs = false,
             bool jointMergedLabs = false,
-            bool secondGroupEarlierSoloLab = false)
+            bool secondGroupEarlierSoloLab = false,
+            bool threeGroupInterleavedMergedLecture = false,
+            bool oneTimeCoOccurringLecture = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -1579,28 +1746,80 @@ public sealed class RegistryLabDestinationTests
                 CurrentStudyYear = new(2026),
             });
             var course = builder.Course("Synthetic elective");
-            LessonGroups parents = [builder.Group("IA2403(ru)"), builder.Group("IA2404(ru)")];
+            LessonGroups parents = threeGroupInterleavedMergedLecture
+                ? [builder.Group("IA2401"), builder.Group("IA2402"), builder.Group("IA2403")]
+                : [builder.Group("IA2403(ru)"), builder.Group("IA2404(ru)")];
             var teacher = builder.Teacher("Anton Curmanschii");
             var other = builder.Teacher("Another Lecturer");
-            builder.RegularLesson(lesson =>
+            if (threeGroupInterleavedMergedLecture)
             {
-                lesson.Course(course);
-                if (separateLectureSources)
+                builder.RegularLesson(lesson =>
                 {
+                    lesson.Course(course);
+                    lesson.Groups([parents[0], parents[2]]);
+                    lesson.Specialization(Partition.Specialization);
+                    lesson.Type(LessonType.Curs);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(TimeSlot.First);
+                    lesson.Teacher(teacher);
+                });
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Group(parents[1]);
+                    lesson.Specialization(Partition.Specialization);
+                    lesson.Type(LessonType.Curs);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(TimeSlot.First);
+                    lesson.Teacher(teacher);
+                });
+            }
+            else if (oneTimeCoOccurringLecture)
+            {
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
                     lesson.Group(parents[0]);
-                }
-                else
+                    lesson.Specialization(Partition.Specialization);
+                    lesson.Type(LessonType.Curs);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(TimeSlot.First);
+                    lesson.Teacher(teacher);
+                });
+                var oneTime = builder.OneTimeLesson();
+                oneTime.Course(course);
+                oneTime.Group(parents[1]);
+                oneTime.Specialization(Partition.Specialization);
+                oneTime.Type(LessonType.Curs);
+                oneTime.Teacher(teacher);
+                oneTime.Date(new DateOnly(
+                    year: 2026,
+                    month: 9,
+                    day: 1));
+                oneTime.TimeSlot(TimeSlot.First);
+            }
+            else
+            {
+                builder.RegularLesson(lesson =>
                 {
-                    lesson.Groups([.. parents]);
-                }
+                    lesson.Course(course);
+                    if (separateLectureSources)
+                    {
+                        lesson.Group(parents[0]);
+                    }
+                    else
+                    {
+                        lesson.Groups([.. parents]);
+                    }
 
-                lesson.Specialization(Partition.Specialization);
-                lesson.Type(LessonType.Curs);
-                lesson.DayOfWeek(DayOfWeek.Tuesday);
-                lesson.TimeSlot(TimeSlot.First);
-                var lectureTeacher = ownLecture ? teacher : other;
-                lesson.Teacher(lectureTeacher);
-            });
+                    lesson.Specialization(Partition.Specialization);
+                    lesson.Type(LessonType.Curs);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(TimeSlot.First);
+                    var lectureTeacher = ownLecture ? teacher : other;
+                    lesson.Teacher(lectureTeacher);
+                });
+            }
             foreach (var group in parents)
             {
                 builder.RegularLesson(lesson =>

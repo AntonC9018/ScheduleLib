@@ -254,8 +254,14 @@ public sealed class ResolvedSettings : IMarkerDataHelper
         }
     }
 
-    private void ValidateBlock<T>(NodePath path, NodeDataKey key) where T : class =>
-        _ = path.ConstructValue(new NodeDataKey<T>(key), _provider);
+    private void ValidateBlock<T>(NodePath path, NodeDataKey key) where T : class
+    {
+        var value = path.ConstructValue(new NodeDataKey<T>(key), _provider);
+        if (value is LessonChangesConfig lessonChanges)
+        {
+            lessonChanges.Validate();
+        }
+    }
 
     internal sealed class UnknownSettingsKeyException : JsonException
     {

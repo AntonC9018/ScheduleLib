@@ -85,8 +85,10 @@ For example, an `AppConfigCredentialsSource` reference is allowed, while
 specifies `kind`, a non-empty `match` selector (`course`, `group`, `lessonType`,
 `subGroup`, `specialization`, `alternative`, `date`, `time`), optional `id` for
 keyed overlay merging, optional `matchMultiple`, and a `to` target (`date`,
-optional `time`) for `Reschedule` and `Extra`. Invalid selectors, target
-conflicts, holidays, or out-of-semester dates fail with configuration exit 3.
+optional `time`) for `Reschedule` and `Extra`. `match.group` matches any lesson
+whose audience includes that group (including shared multi-group lectures).
+Invalid selectors, target conflicts, holidays, or out-of-semester dates fail
+with configuration exit 3.
 
 `ScheduleDerivationConfig.autoMergeLabSubGroups` is a global opt-in setting
 (default `false`). Configure it in `defaults`, without `--profile`:

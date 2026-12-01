@@ -493,18 +493,24 @@ public sealed class LessonChangesTimelineTests
     }
 
     [Fact]
-    public void ValidationRejectsAssessmentConflict()
+    public void ValidationHandlesAssessmentDateConflictsAndAllowsEmptyAssessmentDates()
     {
         var fixture = TimelineFixture.Create();
-        var config = fixture.ConfigWithAssessment(new DateOnly(
+        var occupiedDate = new DateOnly(
             year: 2026,
             month: 9,
-            day: 3));
+            day: 1);
+        var emptyDate = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 3);
 
-        Assert.Throws<LessonChangeAssessmentConflictException>(() => fixture.BuildTimeline(
+        var occupiedConfig = fixture.ConfigWithAssessment(occupiedDate);
+        var extraConflict = Assert.Throws<LessonChangeAssessmentConflictException>(() => fixture.BuildTimeline(
         [
             new()
             {
+                Id = "extra-dup-assessment",
                 Kind = LessonChangeKind.Extra,
                 Match = new()
                 {
@@ -512,13 +518,233 @@ public sealed class LessonChangesTimelineTests
                 },
                 To = new()
                 {
-                    Date = new DateOnly(
-                        year: 2026,
-                        month: 9,
-                        day: 3),
+                    Date = occupiedDate,
+                    Time = new TimeOnly(
+                        hour: 13,
+                        minute: 15),
                 },
             },
-        ], config));
+        ], occupiedConfig));
+        Assert.Equal(
+            expected: LessonChangeAssessmentConflictReason.DuplicateLessonOnAssessmentDate,
+            actual: extraConflict.Reason);
+        Assert.Equal(expected: "extra-dup-assessment", actual: extraConflict.RuleId);
+        Assert.Contains(
+            expectedSubstring: "extra-dup-assessment",
+            actualString: extraConflict.Message,
+            StringComparison.Ordinal);
+
+        var skipConflict = Assert.Throws<LessonChangeAssessmentConflictException>(() => fixture.BuildTimeline(
+        [
+            new()
+            {
+                Id = "skip-assessment",
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                    Date = occupiedDate,
+                },
+            },
+        ], occupiedConfig));
+        Assert.Equal(
+            expected: LessonChangeAssessmentConflictReason.SkipAssessmentDate,
+            actual: skipConflict.Reason);
+        Assert.Equal(expected: "skip-assessment", actual: skipConflict.RuleId);
+
+        var rescheduleAwayConflict = Assert.Throws<LessonChangeAssessmentConflictException>(() => fixture.BuildTimeline(
+        [
+            new()
+            {
+                Id = "move-away-assessment",
+                Kind = LessonChangeKind.Reschedule,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                    Date = occupiedDate,
+                },
+                To = new()
+                {
+                    Date = emptyDate,
+                },
+            },
+        ], occupiedConfig));
+        Assert.Equal(
+            expected: LessonChangeAssessmentConflictReason.RescheduleAwayFromAssessmentDate,
+            actual: rescheduleAwayConflict.Reason);
+        Assert.Equal(expected: "move-away-assessment", actual: rescheduleAwayConflict.RuleId);
+
+        // Both Extra and Reschedule onto an empty configured assessment date succeed.
+        var emptyConfig = fixture.ConfigWithAssessment(emptyDate);
+        var extraTimeline = fixture.BuildTimeline(
+        [
+            new()
+            {
+                Id = "extra-on-empty-assessment",
+                Kind = LessonChangeKind.Extra,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                },
+                To = new()
+                {
+                    Date = emptyDate,
+                    Time = new TimeOnly(
+                        hour: 11,
+                        minute: 30),
+                },
+            },
+        ], emptyConfig);
+        var extraLabDates = extraTimeline.GetSorted([fixture.Ia2403Lab]);
+        Assert.Contains(
+            extraLabDates,
+            item => DateOnly.FromDateTime(item.DateTime) == emptyDate);
+
+        var rescheduleTimeline = fixture.BuildTimeline(
+        [
+            new()
+            {
+                Id = "reschedule-onto-empty-assessment",
+                Kind = LessonChangeKind.Reschedule,
+                Match = new()
+                {
+                    LessonType = LessonType.Lab,
+                    Date = occupiedDate,
+                },
+                To = new()
+                {
+                    Date = emptyDate,
+                },
+            },
+        ], emptyConfig);
+        var rescheduledLabDates = rescheduleTimeline.GetSorted([fixture.Ia2403Lab]);
+        Assert.Contains(
+            rescheduledLabDates,
+            item => DateOnly.FromDateTime(item.DateTime) == emptyDate);
+    }
+
+    [Fact]
+    public void ExtraDeduplicatesCrossPeriodTemplatesAcrossDifferentRoomsAndSelectsTargetPeriod()
+    {
+        var fixture = TimelineFixture.Create(multiPeriodLab: true, distinctRoomsPerPeriod: true);
+        var period1Date = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 3);
+        var period2BoundaryDate = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 8);
+        var period2Date = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 10);
+
+        var timeline = fixture.BuildTimeline(
+        [
+            new()
+            {
+                Id = "extra-in-period-1",
+                Kind = LessonChangeKind.Extra,
+                Match = new()
+                {
+                    Course = "Synthetic course",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                },
+                To = new()
+                {
+                    Date = period1Date,
+                    Time = new TimeOnly(
+                        hour: 13,
+                        minute: 15),
+                },
+            },
+            new()
+            {
+                Id = "extra-on-period-2-start",
+                Kind = LessonChangeKind.Extra,
+                Match = new()
+                {
+                    Course = "Synthetic course",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                },
+                To = new()
+                {
+                    Date = period2BoundaryDate,
+                    Time = new TimeOnly(
+                        hour: 15,
+                        minute: 0),
+                },
+            },
+            new()
+            {
+                Id = "extra-in-period-2",
+                Kind = LessonChangeKind.Extra,
+                Match = new()
+                {
+                    Course = "Synthetic course",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                },
+                To = new()
+                {
+                    Date = period2Date,
+                    Time = new TimeOnly(
+                        hour: 13,
+                        minute: 15),
+                },
+            },
+        ]);
+
+        var extraInP1 = Assert.Single(
+            timeline.AllOccurrences,
+            occ => occ.IsExtra && DateOnly.FromDateTime(occ.DateTime) == period1Date);
+        var extraOnP2Start = Assert.Single(
+            timeline.AllOccurrences,
+            occ => occ.IsExtra && DateOnly.FromDateTime(occ.DateTime) == period2BoundaryDate);
+        var extraInP2 = Assert.Single(
+            timeline.AllOccurrences,
+            occ => occ.IsExtra && DateOnly.FromDateTime(occ.DateTime) == period2Date);
+
+        var roomInP1 = fixture.Schedule.Get(extraInP1.LessonId).Lesson.Room;
+        var roomOnP2Start = fixture.Schedule.Get(extraOnP2Start.LessonId).Lesson.Room;
+        var roomInP2 = fixture.Schedule.Get(extraInP2.LessonId).Lesson.Room;
+        Assert.Equal(expected: new RoomId("101"), actual: roomInP1);
+        Assert.Equal(expected: new RoomId("202"), actual: roomOnP2Start);
+        Assert.Equal(expected: new RoomId("202"), actual: roomInP2);
+    }
+
+    [Fact]
+    public void NoMatchOnFilteredOutLessonReportsExcludedByLessonFilterAndRuleId()
+    {
+        var fixture = TimelineFixture.Create();
+        var error = Assert.Throws<LessonChangeSelectorNoMatchException>(() => fixture.BuildTimeline(
+        [
+            new()
+            {
+                Id = "skip-filtered-lab",
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    Course = "Synthetic course",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                },
+            },
+        ], skipAllLessonsFilter: true));
+
+        Assert.True(error.ExcludedByLessonFilter);
+        Assert.Equal(expected: "skip-filtered-lab", actual: error.RuleId);
+        Assert.Contains(
+            expectedSubstring: "skip-filtered-lab",
+            actualString: error.Message,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            expectedSubstring: "lesson filter",
+            actualString: error.Message,
+            StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -715,7 +941,8 @@ public sealed class LessonChangesTimelineTests
         public static TimelineFixture Create(
             bool multiPeriodLab = false,
             bool splitSubGroupLab = false,
-            bool twoSamePeriodLabs = false)
+            bool twoSamePeriodLabs = false,
+            bool distinctRoomsPerPeriod = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -777,6 +1004,10 @@ public sealed class LessonChangesTimelineTests
                 if (multiPeriodLab)
                 {
                     lesson.Period(p1);
+                    if (distinctRoomsPerPeriod)
+                    {
+                        lesson.Room(new RoomId("101"));
+                    }
                 }
             });
 
@@ -805,6 +1036,10 @@ public sealed class LessonChangesTimelineTests
                     lesson.TimeSlot(new TimeSlot(1));
                     lesson.Teacher(teacher);
                     lesson.Period(p2);
+                    if (distinctRoomsPerPeriod)
+                    {
+                        lesson.Room(new RoomId("202"));
+                    }
                 });
             }
 
@@ -938,10 +1173,13 @@ public sealed class LessonChangesTimelineTests
 
         public EffectiveLessonTimeline BuildTimeline(
             IReadOnlyList<LessonChangeRule> rules,
-            BuiltRegistryConfig? config = null)
+            BuiltRegistryConfig? config = null,
+            bool skipAllLessonsFilter = false)
         {
             var effectiveConfig = config ?? DefaultConfig();
-            var filter = new TeacherLessonFilter(_teacher);
+            ILessonFilter filter = skipAllLessonsFilter
+                ? new SkipAllLessonsFilter()
+                : new TeacherLessonFilter(_teacher);
             return EffectiveLessonTimeline.Build(
                 Schedule,
                 _dateTimeProvider,
@@ -949,6 +1187,15 @@ public sealed class LessonChangesTimelineTests
                 filter,
                 effectiveConfig,
                 rules);
+        }
+
+        private sealed class SkipAllLessonsFilter : ILessonFilter
+        {
+            public LessonValidity Filter(LessonFilterContext context)
+            {
+                context.Lessons.Clear();
+                return LessonValidity.Skip;
+            }
         }
 
         private sealed class TeacherLessonFilter(TeacherId teacher) : ILessonFilter
