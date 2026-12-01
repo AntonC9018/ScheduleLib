@@ -89,7 +89,7 @@ public class DriveCommands
             {
                 return await Finish(CliExit.InvalidArguments, ["Directory argument is too long."]);
             }
-            using var resolved = await CliSettings.Load(settings, cancellationToken: cancellation.Token);
+            var resolved = await CliSettings.Load(settings, cancellationToken: cancellation.Token);
             if (resolved.Profile is null)
             {
                 return await Finish(
@@ -105,13 +105,13 @@ public class DriveCommands
                     ["Google Drive credentials and folder name are required for this profile."]);
             }
 
+            var scheduleSource = CliRuntime.ResolveSource(source);
+
             var services = context.CreateServices(
-                source,
                 resolved,
                 ConfigureServices);
             await using var container = AppConfiguration.BuildServiceProvider(services);
-            await container.InitializeSchedule(cancellation.Token);
-            await using var scope = container.CreateAsyncScope();
+            await using var scope = await container.OpenScheduleScope(scheduleSource, cancellation.Token);
             var config = scope.ServiceProvider.GetRequiredService<DataProvider<BuiltGoogleDriveConfig>>()
                 .Get();
             if (config is null)

@@ -16,10 +16,8 @@ using ScheduleLib.Theses.Parsing;
 
 public sealed class WebsiteExportTests
 {
-    /// <summary>One thesis row written to the export workbook.</summary>
     private readonly record struct ThesisRow(string Mentor, string Student, string Group);
 
-    /// <summary>A teacher identity served by the fake website API.</summary>
     private readonly record struct TeacherIdentity(string FirstName, string LastName, string Slug);
 
     private static string Fixtures => Path.Combine(AppContext.BaseDirectory, "fixtures");
@@ -722,7 +720,7 @@ public sealed class WebsiteExportTests
     }
 
     [Fact]
-    public async Task DuplicateTeacherSlugConflictSnapshotsTeacherNameFields()
+    public async Task DuplicateTeacherSlugConflictReportsTeacherNameFields()
     {
         TeacherIdentity[] teachers =
         [
@@ -747,17 +745,9 @@ public sealed class WebsiteExportTests
         var error = await Assert.ThrowsAsync<ConflictingTeacherSlugException>(() =>
             provider.SlugMap(CancellationToken.None).AsTask());
 
-        var expectedFields = cached[0].Name.Fields;
-        var originalMessage = error.Message;
-        var mutatedFirstName = new NameParts<string?>();
-        mutatedFirstName[0] = "Mutated";
-        cached[0].Name.FirstName = mutatedFirstName;
-
-        Assert.Equal(expected: expectedFields, actual: error.TeacherName);
-        Assert.NotEqual(expected: cached[0].Name.Fields, actual: error.TeacherName);
+        Assert.Equal(expected: cached[0].Name.Fields, actual: error.TeacherName);
         Assert.Equal(expected: "ion-popescu-1", actual: error.ExistingSlug);
         Assert.Equal(expected: "ion-popescu-2", actual: error.NewSlug);
-        Assert.Equal(expected: originalMessage, actual: error.Message);
     }
 
     private sealed class IdentityNameRemapper : INameRemapper
@@ -872,10 +862,10 @@ public sealed class WebsiteExportTests
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                var loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             services.Configure<StudyYearOptions>(x =>
             {
@@ -907,15 +897,12 @@ public sealed class WebsiteExportTests
 
         public async Task<TeacherDiscovery> DiscoverTeachersAsync()
         {
-            using var resolved = await CliSettings.Load(new(), cancellationToken: CancellationToken.None);
-            var services = CliRuntime.CreateServices(
-                FixtureSource,
-                ConfigureForTest,
-                resolved.ProjectDirectory);
+            var resolved = await CliSettings.Load(new(), cancellationToken: CancellationToken.None);
+            var scheduleSource = CliRuntime.ResolveSource(FixtureSource);
+            var services = CliRuntime.CreateServices(ConfigureForTest);
             resolved.ConfigureServices(services);
             await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await provider.InitializeSchedule(CancellationToken.None);
-            await using var scope = provider.CreateAsyncScope();
+            await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
             var full = scope.ServiceProvider.GetRequiredService<Schedule>();
             var filtered = scope.ServiceProvider.LatestPeriodSchedule();
             var remapper = scope.ServiceProvider.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Teacher);
@@ -958,15 +945,12 @@ public sealed class WebsiteExportTests
         public async Task<(int LatestTeacherless, int LatestWeekly, int AllTeacherless, int AllWeekly)>
             LatestPeriodTeacherlessAsync()
         {
-            using var resolved = await CliSettings.Load(new(), cancellationToken: CancellationToken.None);
-            var services = CliRuntime.CreateServices(
-                FixtureSource,
-                ConfigureForTest,
-                resolved.ProjectDirectory);
+            var resolved = await CliSettings.Load(new(), cancellationToken: CancellationToken.None);
+            var scheduleSource = CliRuntime.ResolveSource(FixtureSource);
+            var services = CliRuntime.CreateServices(ConfigureForTest);
             resolved.ConfigureServices(services);
             await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await provider.InitializeSchedule(CancellationToken.None);
-            await using var scope = provider.CreateAsyncScope();
+            await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
             var latest = scope.ServiceProvider.LatestPeriodSchedule()
                 .EnumerateWeeklyLessons()
                 .ToArray();

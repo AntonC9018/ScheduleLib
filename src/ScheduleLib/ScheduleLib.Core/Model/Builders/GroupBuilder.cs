@@ -1,19 +1,64 @@
-using System.Runtime.InteropServices;
 using ScheduleLib.Parsing.GroupParser;
 
 namespace ScheduleLib.Builders;
 
 partial class ScheduleBuilder
 {
-    public ListBuilder<Group> Groups = new();
+    public ListBuilder<GroupBuilderModel> Groups = new();
 }
 
-public struct GroupBuilder
+public sealed class GroupBuilderModel
+{
+    /// <summary>
+    /// Does not contain the language
+    /// </summary>
+    public required string Name;
+
+    public Grade Grade;
+    public int GroupNumber;
+    public QualificationType QualificationType;
+    public Faculty Faculty;
+    public AttendanceMode AttendanceMode;
+    public Specialty Specialty;
+    public Language Language;
+
+    public GroupCategory Category => new(Grade, Faculty, AttendanceMode, QualificationType);
+
+    /// <summary>Checks the name as well as the grade, because a model may be populated without the parser.</summary>
+    public void Validate()
+    {
+        if (Name is null)
+        {
+            throw UninitializedScheduleModelException.ForGroupNameNotInitialized();
+        }
+
+        if (Grade.Value == 0)
+        {
+            throw UninitializedScheduleModelException.ForGroupGradeNotInitialized();
+        }
+    }
+
+    public Group Build()
+    {
+        Validate();
+        return new(
+            name: Name,
+            grade: Grade,
+            groupNumber: GroupNumber,
+            qualificationType: QualificationType,
+            faculty: Faculty,
+            attendanceMode: AttendanceMode,
+            language: Language,
+            specialty: Specialty);
+    }
+}
+
+public readonly struct GroupBuilder
 {
     public required ScheduleBuilder Schedule { get; init; }
     public required GroupId Id { get; init; }
 
-    public ref Group Ref => ref Schedule.Groups.Ref(Id.Value);
+    public GroupBuilderModel Model => Schedule.Groups.List[Id.Value];
     public static implicit operator GroupId(GroupBuilder g) => g.Id;
 }
 
@@ -29,7 +74,7 @@ public static class GroupBuilderHelper
         return new(now.Year - 1);
     }
 
-    public static Group ParseGroup(this ScheduleBuilder s, string fullName)
+    public static GroupBuilderModel ParseGroup(this ScheduleBuilder s, string fullName)
     {
         var context = s.GroupParseContext;
         if (context is null)
@@ -41,13 +86,20 @@ public static class GroupBuilderHelper
             s.SetDefaultGroupParseContext(context);
         }
 
+        return context.Parse(fullName, s.Remappings);
+    }
+
+    public static GroupBuilderModel Parse(this GroupParseContext context, string fullName, Remappings remappings)
+    {
         var ret = context.Parse(fullName.AsMemory());
-        if (s.Remappings.GroupNameRemappings.TryGetValue(key: ret.Name, value: out var name))
+        if (!remappings.GroupNameRemappings.TryGetValue(key: ret.Name, value: out var name))
         {
-            var language = ret.Language;
-            ret = context.Parse(name.AsMemory());
-            ret.Language = language;
+            return ret;
         }
+
+        var language = ret.Language;
+        ret = context.Parse(name.AsMemory());
+        ret.Language = language;
         return ret;
     }
 
@@ -72,7 +124,7 @@ public static class GroupBuilderHelper
             Schedule = s,
         };
 
-        static GroupId Default(ScheduleBuilder s, Group group)
+        static GroupId Default(ScheduleBuilder s, GroupBuilderModel group)
         {
             var result = s.Groups.New();
             result.Value = group;
@@ -82,17 +134,9 @@ public static class GroupBuilderHelper
 
     internal static void ValidateGroups(ScheduleBuilder s)
     {
-        foreach (ref var group in CollectionsMarshal.AsSpan(s.Groups.List))
+        foreach (var group in s.Groups.List)
         {
-            if (group.Name == null)
-            {
-                throw UninitializedScheduleModelException.ForGroupNameNotInitialized();
-            }
-
-            if (group.Grade.Value == 0)
-            {
-                throw UninitializedScheduleModelException.ForGroupGradeNotInitialized();
-            }
+            group.Validate();
         }
     }
 }

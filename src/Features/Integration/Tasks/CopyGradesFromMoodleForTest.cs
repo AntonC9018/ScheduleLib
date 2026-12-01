@@ -1,13 +1,12 @@
+using System.Globalization;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AutoConstructor.Attributes;
 using QuizModels;
-using ScheduleLib.Builders;
 using ScheduleLib.Dates;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing;
 using ScheduleLib.Helper.Parsing;
-using ScheduleLib.Parsing.CourseName;
 using ScheduleLib.Parsing.Moodle;
 
 namespace ScheduleLib.Application.Core;
@@ -15,9 +14,8 @@ namespace ScheduleLib.Application.Core;
 [AutoConstructor]
 public sealed partial class CopyGradesFromMoodleForTestTaskHandler
 {
-    private readonly CourseNameUnifierModule _unifier;
     private readonly Schedule _schedule;
-    private readonly LookupModule _lookup;
+    private readonly LookupFacade _lookup;
 
     public readonly record struct RunParams
     {
@@ -52,7 +50,6 @@ public sealed partial class CopyGradesFromMoodleForTestTaskHandler
         public required CancellationToken CancellationToken { get; init; }
     }
 
-    /// <summary>A grade form input field and the grade that will be submitted through it.</summary>
     private readonly record struct GradeFormInput(IHtmlInputElement Element, int Grade);
 
     public async Task<RegistryGradePlan> Plan(PlanParams p)
@@ -62,6 +59,13 @@ public sealed partial class CopyGradesFromMoodleForTestTaskHandler
         var actions = new List<RegistryGradeAction>();
         var notices = new List<RegistryGradeNotice>();
         p.CancellationToken.ThrowIfCancellationRequested();
+        foreach (var issue in quiz.ParseIssues)
+        {
+            notices.Add(RegistryGradeNotice.MoodleAttemptFieldUnparsed(
+                userName: issue.UserName,
+                fieldName: issue.FieldName,
+                rawValue: issue.RawValue));
+        }
         Dictionary<Name, float> gradeByName = new(Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance);
         foreach (var q in quiz.Attempts)
         {
@@ -75,12 +79,11 @@ public sealed partial class CopyGradesFromMoodleForTestTaskHandler
             }
 
             // They go in different order on moodle.
+            name = name with
             {
-                var f = name.FirstName;
-                var l = name.LastName;
-                name.FirstName = l;
-                name.LastName = f;
-            }
+                FirstName = name.LastName,
+                LastName = name.FirstName,
+            };
 
             if (q.Grade is not { } grade1)
             {
@@ -120,7 +123,6 @@ public sealed partial class CopyGradesFromMoodleForTestTaskHandler
             gradeByName[name] = grade1;
         }
 
-        // determine course from path
         RegistryGradePlan UnsupportedPath()
         {
             notices.Add(RegistryGradeNotice.MoodlePathUnparsed());
@@ -141,11 +143,7 @@ public sealed partial class CopyGradesFromMoodleForTestTaskHandler
             return UnsupportedPath();
         }
 
-        var courseId = _unifier.Find(new()
-        {
-            Lookup = _lookup,
-            CourseName = parsedPath.CourseName.AsMemory(),
-        });
+        var courseId = _lookup.Course(parsedPath.CourseName.AsMemory());
         if (courseId is null)
         {
             notices.Add(RegistryGradeNotice.MoodleCourseUnresolved());
@@ -181,7 +179,6 @@ public sealed partial class CopyGradesFromMoodleForTestTaskHandler
                 p.CancellationToken.ThrowIfCancellationRequested();
                 var evaluareDoc = await registryNav.GetHtml(group.EvaluationUri);
 
-                // Find anchor with text Testarea X
                 IHtmlAnchorElement? TestAnchor()
                 {
                     var tables = evaluareDoc.QuerySelectorAll<IHtmlAnchorElement>("table a");
@@ -204,7 +201,14 @@ public sealed partial class CopyGradesFromMoodleForTestTaskHandler
                         }
 
                         var numberSpan = parser.PeekSpanUntilPosition(bparser.Position);
-                        var number = int.Parse(numberSpan);
+                        if (!int.TryParse(
+                                numberSpan,
+                                NumberStyles.None,
+                                CultureInfo.InvariantCulture,
+                                out var number))
+                        {
+                            return false;
+                        }
                         if (parsedPath.TestNumber == number)
                         {
                             return true;

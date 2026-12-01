@@ -3,9 +3,9 @@ using ClosedXML.Excel;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Application.Core;
-using ScheduleLib.Builders;
 using ScheduleLib.Cli;
 using ScheduleLib.Dates;
+using ScheduleLib.DependencyInjection.ScopePlans;
 using ScheduleLib.Theses.Parsing;
 
 public sealed class TeacherExportTests
@@ -886,10 +886,10 @@ public sealed class TeacherExportTests
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                var loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             // The coded academic calendar intentionally has no master ranges. Supply a synthetic
             // master range for workbook evidence without changing production academic settings.
@@ -922,16 +922,15 @@ public sealed class TeacherExportTests
             services.AddSingleton<IThesesFileProvider>(theses);
             if (RejectSourceReads)
             {
-                var iServiceCollection = services;
-                var implementationInstance = new RejectingInitializer(this);
-                IScheduleInitializer implementationInstance2 = implementationInstance;
-                iServiceCollection.AddSingleton(implementationInstance2);
+                services.AddSingleton(this);
+                services.RemoveScopeValue<LoadedSchedule>();
+                services.AddInitialized<LoadedSchedule, RejectingInitializer>();
             }
         }
 
-        private sealed class RejectingInitializer(FixtureExport owner) : IScheduleInitializer
+        private sealed class RejectingInitializer(FixtureExport owner) : IInitializer<LoadedSchedule>
         {
-            public Task Initialize(ScheduleBuilder builder, CancellationToken cancellationToken)
+            public ValueTask<LoadedSchedule> InitializeAsync(CancellationToken cancellationToken)
             {
                 owner.SourceReads++;
                 throw new InvalidOperationException(

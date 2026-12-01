@@ -6,9 +6,9 @@ using ScheduleLib.Application.Config;
 using Anton.LayeredData.Retrieval;
 using ScheduleLib.Application.Core.Helper;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using ScheduleFromDoc.Tests;
-using ScheduleLib.Builders;
+using ScheduleLib;
+using ScheduleLib.DependencyInjection.ScopePlans;
 using ScheduleLib.Dates;
 using ScheduleLib.Parsing;
 using ScheduleLib.Parsing.CourseName;
@@ -16,7 +16,6 @@ using Tests.ScheduleCommon;
 
 public sealed class IntegrationTest
 {
-    /// <summary>The service provider and layered tree builder shared by one integration fixture.</summary>
     private readonly record struct FixtureSetup(ServiceProvider ServiceProvider, TreeBuilder ConfigBuilder);
 
     [Fact]
@@ -28,9 +27,8 @@ public sealed class IntegrationTest
                      .GetAllMarkers()
                      .OrderBy(x => x.TeacherName.ToString()))
         {
-            await using var scope = fixture.ServiceProvider.CreateMarkerScope(marker);
-            var provider = scope.ServiceProvider.GetRequiredService<DataProvider>();
-            var config = provider.Get(LessonTopicsConfig.Key);
+            await using var scope = await fixture.ServiceProvider.OpenMarkerScope(marker, CancellationToken.None);
+            var config = scope.Handler.Get(LessonTopicsConfig.Key);
             list.Add(config);
         }
 
@@ -44,18 +42,50 @@ public sealed class IntegrationTest
     }
 
     [Fact]
+    public Task MarkerScopeRejectsAMissingMarker() => AssertRequiresMarker<DataProvider>();
+
+    /// <summary>A typed provider resolves the untyped one in a lambda, which its plan still follows.</summary>
+    [Fact]
+    public Task TypedProviderScopeRejectsAMissingMarker() =>
+        AssertRequiresMarker<DataProvider<BuiltGoogleCalendarConfig>>();
+
+    private async Task AssertRequiresMarker<THandler>()
+        where THandler : class
+    {
+        var fixture = Fixture();
+        var marker = ScopeNode.Unkeyed(typeof(TeacherLayerConfig));
+        var plan = fixture.ServiceProvider.GetRequiredService<ScopePlanGraph>()
+            .GetPlan(typeof(THandler));
+        Assert.Contains(expected: marker, collection: plan.Seeds);
+
+        static void SupplyNothing(ScopeInputs inputs)
+        {
+        }
+
+        Task<HostScope<THandler>> OpenWithoutMarker() =>
+            HostScope<THandler>.Open(fixture.ServiceProvider, SupplyNothing, CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<MissingSeedsException>(OpenWithoutMarker);
+        Assert.Equal(expected: marker, actual: Assert.Single(error.Seeds));
+    }
+
+    [Fact]
     public async Task TopicsLoaderTest()
     {
         var fixture = Fixture();
-        await using var scope = fixture.ServiceProvider.CreateMarkerScope(x =>
-        {
-            x.TeacherName = NameHelper.Parse("Curmanschii Anton");
-        });
         using var cancellationTokenSource = IntegrationTestHelper.CreateCts();
         var cancellationToken = cancellationTokenSource.Token;
+        var source = new ScheduleSource(DataDirectory: "data");
+        var teacher = new TeacherLayerConfig
+        {
+            TeacherName = NameHelper.Parse("Curmanschii Anton"),
+        };
+        await using var scope = await HostScope<LoadedSchedule>.Open(
+            fixture.ServiceProvider,
+            inputs => inputs.Add(source)
+                .Add(teacher),
+            cancellationToken);
         var serviceProvider = scope.ServiceProvider;
-
-        await serviceProvider.InitializeSchedule(cancellationToken);
 
         var filteredSchedule = serviceProvider.GetRequiredService<LatestPeriodFilteredScheduleProvider>()
             .Get();
@@ -97,12 +127,8 @@ public sealed class IntegrationTest
             x.Time = new(hour: 15, minute: 00);
         });
 
-        var serviceCollection = services;
-        ServiceDescriptor descriptor = new(
-            serviceType: typeof(IScheduleInitializer),
-            implementationType: typeof(ScheduleBuilderInitializer),
-            ServiceLifetime.Singleton);
-        serviceCollection.Replace(descriptor);
+        services.RemoveScopeValue<LoadedSchedule>();
+        services.AddInitialized<LoadedSchedule, TestScheduleInitializer>();
 
         var serviceProvider = services.BuildServiceProvider(options: new()
         {
@@ -116,29 +142,17 @@ public sealed class IntegrationTest
     }
 }
 
-public sealed class GoogleDriveUploadHandler
-{
-    // private readonly RegularSeminarDateProvider _seminarDateProvider;
-}
-
+/// <summary>Loads the saved test schedule instead of the schedule sources.</summary>
 [AutoConstructor]
-public sealed partial class ScheduleBuilderInitializer : IScheduleInitializer
+public sealed partial class TestScheduleInitializer : IInitializer<LoadedSchedule>
 {
-    private readonly CourseNameUnifierModule? _unifier;
+    private readonly CourseNameUnifierConfig _courseNames;
 
-    public async Task Initialize(
-        ScheduleBuilder builder,
-        CancellationToken cancellationToken)
+    public async ValueTask<LoadedSchedule> InitializeAsync(CancellationToken cancellationToken)
     {
-        builder.EnableLookupModule();
-        await IntegrationTestHelper.AddScheduleToBuilder(
-            builder,
-            ScheduleTestHelper.TestSchedulePath,
-            cancellationToken);
-
-        if (_unifier is { } unifier)
-        {
-            unifier.Refresh(builder);
-        }
+        await using var input = File.OpenRead(ScheduleTestHelper.TestSchedulePath);
+        var model = await ScheduleSerializer.Deserialize(input, cancellationToken);
+        var schedule = SerializationModels.ConvertToSchedule(model);
+        return LoadedSchedule.Create(schedule, _courseNames);
     }
 }

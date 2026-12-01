@@ -27,6 +27,24 @@ public record struct OptionalNamePart
         }
     }
 
+    /// <summary>Matching uses <see cref="Short"/>, because a generated initial is not part of the source.</summary>
+    public readonly string? DisplayShort
+    {
+        get
+        {
+            if (Short is { } shortName)
+            {
+                return shortName;
+            }
+            if (Full is not { } full)
+            {
+                return null;
+            }
+
+            return $"{full[0]}{WordHelper.ShortenedWordCharacter}";
+        }
+    }
+
     public readonly bool IsNull
     {
         get
@@ -359,7 +377,6 @@ public static class NamePartHelper
         NameParts<U> b,
         Func<T, U, bool> pred)
     {
-        // Pass the predicate itself as state.
         return a.EachEquals(
             b,
             pred,
@@ -582,7 +599,7 @@ public static class NameDisplayHelper
 
             bool AppendShorter(NameParts<OptionalNamePart> f)
             {
-                if (f[0].Short is not { } a)
+                if (f[0].DisplayShort is not { } a)
                 {
                     return false;
                 }
@@ -590,10 +607,11 @@ public static class NameDisplayHelper
                 AppendSpaceMaybe();
 
                 var list = new ListStringBuilder(p.Output, separator: NameConstants.DoubleNameSeparator);
+                var second = f[1].DisplayShort;
 
                 {
                     var word = new WordSpan(a);
-                    if (f[1].Short is not null)
+                    if (second is not null)
                     {
                         // Skip the .
                         list.Append(word.Shortened.Value);
@@ -604,7 +622,7 @@ public static class NameDisplayHelper
                     }
                 }
 
-                if (f[1].Short is not { } b)
+                if (second is not { } b)
                 {
                     return true;
                 }

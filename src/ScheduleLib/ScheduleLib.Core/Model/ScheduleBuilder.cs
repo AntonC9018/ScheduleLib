@@ -48,11 +48,9 @@ public sealed partial class ScheduleBuilder()
     private GroupParseContext? _groupParseContext;
 
     /// <summary>
-    /// Whether <see cref="GroupParseContext"/> was supplied explicitly by the
-    /// caller rather than defaulted from the wall clock in
-    /// <c>GroupBuilderHelper.ParseGroup</c>. A clock-derived year silently stops
-    /// matching year-pinned implicit split scopes once the clock moves past
-    /// them, so <c>AssignImplicitSplits</c> fails loudly instead in that case.
+    /// A clock-derived year silently stops matching year-pinned implicit split scopes once the clock
+    /// moves past them, so <c>AssignImplicitSplits</c> fails loudly when <see cref="GroupParseContext"/>
+    /// was not supplied explicitly.
     /// </summary>
     internal bool GroupParseContextIsExplicit { get; private set; }
 
@@ -111,8 +109,7 @@ public static partial class ScheduleBuilderHelper
 
         foreach (var t in courseNamesByKey)
         {
-            ref var course = ref b.Courses.Ref(t.Key.Id);
-            course.Names = t.Names;
+            b.Courses.Ref(t.Key.Id) = new(t.Names);
         }
     }
 
@@ -203,7 +200,7 @@ public static partial class ScheduleBuilderHelper
                 return $"{id.Value} => unavailable group";
             }
             var group = s.Groups.List[id.Value];
-            return $"{group.Name} => {registry.DescribeMatches(in group)}";
+            return $"{group.Name} => {registry.DescribeMatches(group.Category)}";
         }
     }
 
@@ -211,79 +208,45 @@ public static partial class ScheduleBuilderHelper
     {
         LessonBase BuildBase(in LessonBuilderModelDataBase x)
         {
-            return new()
-            {
-                Data = new()
-                {
-                    Groups = x.Group.Groups.Ordered(),
-                    SubGroup = x.Group.SubGroup,
-                    Specialization = x.Group.Specialization,
-                    Alternative = x.Group.Alternative,
-                    Course = x.General.Course!.Value,
-                    Room = x.General.Room,
-                    Teachers = [.. x.General.Teachers],
-                    Type = x.General.Type,
-                },
-            };
+            var groups = x.Group.Groups.Ordered();
+            ImmutableArray<TeacherId> teachers = [.. x.General.Teachers];
+            var data = new LessonData(
+                groups: groups,
+                course: x.General.Course!.Value,
+                teachers: teachers,
+                room: x.General.Room,
+                type: x.General.Type,
+                subGroup: x.Group.SubGroup,
+                specialization: x.Group.Specialization,
+                alternative: x.Group.Alternative);
+            return new(data);
         }
 
         var weeklyLessons = s.WeeklyLessons.Build(x =>
         {
-            var ret = new WeeklyLesson
-            {
-                Base = BuildBase(x.Base),
-                Date = new()
-                {
-                    TimeSlot = x.Date.TimeSlot!.Value,
-                    DayOfWeek = x.Date.DayOfWeek!.Value,
-                    Parity = x.Date.Parity ?? Parity.EveryWeek,
-                    Period = x.General.Period,
-                },
-            };
-            return ret;
+            var lessonBase = BuildBase(x.Base);
+            var date = new WeeklyLessonDate(
+                dayOfWeek: x.Date.DayOfWeek!.Value,
+                timeSlot: x.Date.TimeSlot!.Value,
+                period: x.General.Period,
+                parity: x.Date.Parity ?? Parity.EveryWeek);
+            return new WeeklyLesson(lessonBase, date);
         });
         var oneTimeLessons = s.OneTimeLessons.Build(x =>
         {
-            return new OneTimeLesson
-            {
-                Base = BuildBase(x.Base),
-                Date = new()
-                {
-                    Date = x.Date.Date!.Value,
-                    TimeSlot = x.Date.TimeSlot!.Value,
-                },
-            };
+            var lessonBase = BuildBase(x.Base);
+            var date = new OneTimeLessonDate(
+                date: x.Date.Date!.Value,
+                timeSlot: x.Date.TimeSlot!.Value);
+            return new OneTimeLesson(lessonBase, date);
         });
-        var groups = s.Groups.Build();
+        var groups = s.Groups.Build(x => x.Build());
         var teachers = s.Teachers.Build(x =>
         {
-            var ret = new Teacher
-            {
-                Contacts = x.Contacts,
-                PersonName = new()
-                {
-                    FirstName = x.Name.FirstName.Map(x1 => x1 with
-                    {
-                        Short = ShortName(x1),
-                    }),
-                    LastName = x.Name.LastName,
-                },
-            };
-            return ret;
-
-            static string? ShortName(OptionalNamePart x)
-            {
-                if (x.Short is { } shortf)
-                {
-                    return shortf;
-                }
-                if (!(x.Full is { } fullf))
-                {
-                    return null;
-                }
-
-                return $"{fullf[0]}{WordHelper.ShortenedWordCharacter}";
-            }
+            // The imported name parts, which matching relies on; displays derive initials.
+            var personName = new PersonName(x.Name.FirstName, x.Name.LastName);
+            var contacts = x.Contacts.ToPersonContacts();
+            return new Teacher(personName, contacts);
         });
         var courses = s.Courses.Build();
 
@@ -293,47 +256,50 @@ public static partial class ScheduleBuilderHelper
             return ret;
         });
 
-        return new Schedule
-        {
-            WeeklyLessons = weeklyLessons,
-            OneTimeLessons = oneTimeLessons,
-            Groups = groups,
-            Teachers = teachers,
-            Courses = courses,
-            Periods = periods,
-        };
+        return new Schedule(
+            weeklyLessons: weeklyLessons,
+            oneTimeLessons: oneTimeLessons,
+            groups: groups,
+            teachers: teachers,
+            courses: courses,
+            periods: periods);
     }
 
     public static CourseId Course(this ScheduleBuilder s, params ImmutableArray<string> names)
     {
         Debug.Assert(names.Length > 0, "Must provide a course name");
 
+        if (s.LookupModule is { } existingLookup)
         {
-            if (s.LookupModule is { } lookupModule)
+            if (existingLookup.Courses.TryGetValue(names[0], out var val))
             {
-                if (lookupModule.Courses.TryGetValue(names[0], out var val))
-                {
-                    return val;
-                }
+                return val;
+            }
+        }
+
+        var seen = new HashSet<string>(LookupModule.CourseNameComparer);
+        foreach (var name in names)
+        {
+            if (!seen.Add(name))
+            {
+                throw new DuplicateCourseNameException(name);
+            }
+            if (s.LookupModule is { } lookup && lookup.Courses.ContainsKey(name))
+            {
+                throw new DuplicateCourseNameException(name);
             }
         }
 
         var r = s.Courses.New();
-        r.Value = new()
-        {
-            Names = names,
-        };
+        r.Value = new(names);
 
+        if (s.LookupModule is { } lookupModule)
         {
-            if (s.LookupModule is { } lookupModule)
+            foreach (var name in names)
             {
-                foreach (var name in names)
-                {
-                    // Let it throw on duplicates here for now.
-                    lookupModule.Courses.Add(name, new(r.Id));
-                }
-                UpdateLookupAfterCourseAdded(s);
+                lookupModule.Courses.Add(name, new(r.Id));
             }
+            UpdateLookupAfterCourseAdded(s);
         }
 
         return new(r.Id);
@@ -355,78 +321,13 @@ public static partial class ScheduleBuilderHelper
         return new(id);
     }
 
-    public static TeacherNameRemapStatus RemapTeacherName(
-        this ScheduleBuilder s,
-        ref TeacherBuilderModel.NameModel name)
-    {
-        var status = Impl(s, ref name);
-        if (status != TeacherNameRemapStatus.None)
-        {
-            var remappedStatus = Impl(s, ref name);
-            if (remappedStatus != TeacherNameRemapStatus.None)
-            {
-                // Maybe allow 1 recursion level?
-                throw ConflictingTeacherNameRemapException.ForRecursive();
-            }
-        }
-        return status;
-
-        static TeacherNameRemapStatus Impl(ScheduleBuilder s, ref TeacherBuilderModel.NameModel name)
-        {
-            var status = TeacherNameRemapStatus.None;
-            if (!name.LastName.IsNull)
-            {
-                if (s.Remappings.TeacherLastNameRemappings.TryGetValue(name.LastName, out var t))
-                {
-                    name.LastName = t;
-                    status = TeacherNameRemapStatus.LastName;
-                }
-            }
-
-            var copy = name;
-            foreach (var x in s.Remappings.TeacherFullNameRemappings)
-            {
-                if (x(ref name))
-                {
-                    if (copy != name)
-                    {
-                        status = TeacherNameRemapStatus.FullName;
-                    }
-                    break;
-                }
-            }
-            return status;
-        }
-    }
-
-    internal static SubGroup RemapSubGroup(this ScheduleBuilder s, SubGroup subGroup)
-    {
-        if (subGroup == SubGroup.All)
-        {
-            return subGroup;
-        }
-
-        var val = subGroup.Value;
-        Debug.Assert(val != null);
-        var remapped = s.Remappings.SubGroupNameRemappings.GetValueOrDefault(key: val, defaultValue: val);
-        return new(remapped);
-    }
-
-    public static void ConfigureRemappings(this ScheduleBuilder s, ConfigureRemappingsDelegate configure)
+    /// <summary>Remappings apply as teachers are added, so they must be chosen first.</summary>
+    public static void UseRemappings(this ScheduleBuilder s, Remappings remappings)
     {
         if (s.Teachers.Count > 0)
         {
             throw new RemappingsConfiguredAfterTeachersAddedException(s.Teachers.Count);
         }
-        configure(s.Remappings);
+        s.Remappings = remappings;
     }
-}
-
-public delegate void ConfigureRemappingsDelegate(Remappings remap);
-
-public enum TeacherNameRemapStatus
-{
-    None,
-    LastName,
-    FullName,
 }

@@ -838,7 +838,7 @@ public sealed class RegistryGradeAdapterTests
             new MemoryCookieProvider(),
             client,
             handler);
-        using var settings = await CliSettings.Load(new());
+        var settings = await CliSettings.Load(new());
         settings.Tree.Defaults.Moodle()
             .ConfigureValue(x => x.Credentials = new ValueCredentialsSource
             {
@@ -848,7 +848,7 @@ public sealed class RegistryGradeAdapterTests
                     Password = "test",
                 },
             });
-        var collection = CliRuntime.CreateServices(new(), AppConfiguration.ConfigureServices);
+        var collection = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
         settings.ConfigureServices(collection);
         await using var provider = AppConfiguration.BuildServiceProvider(collection);
         await using var scope = provider.CreateAsyncScope();
@@ -1004,7 +1004,7 @@ public sealed class RegistryGradeAdapterTests
 
     private static async Task PlanWithFailingMoodle(Exception failure, DebugLogCapture log)
     {
-        using var settings = await CliSettings.Load(new());
+        var settings = await CliSettings.Load(new());
         settings.Tree.Defaults.Moodle()
             .ConfigureValue(x => x.Credentials = new ValueCredentialsSource
             {
@@ -1014,7 +1014,7 @@ public sealed class RegistryGradeAdapterTests
                     Password = "test",
                 },
             });
-        var collection = CliRuntime.CreateServices(new(), AppConfiguration.ConfigureServices);
+        var collection = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
         settings.ConfigureServices(collection);
         collection.AddLogging(logging => logging.AddProvider(log)
             .SetMinimumLevel(LogLevel.Debug));

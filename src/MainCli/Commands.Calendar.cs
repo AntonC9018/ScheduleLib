@@ -4,7 +4,6 @@ using CommandDotNet;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
-using ScheduleLib.Builders;
 
 namespace ScheduleLib.Cli;
 
@@ -59,7 +58,7 @@ public class CalendarCommands
         var cancellation = context.Cancellation;
         try
         {
-            using var resolved = await CliSettings.Load(settings, cancellationToken: cancellation.Token);
+            var resolved = await CliSettings.Load(settings, cancellationToken: cancellation.Token);
             if (resolved.Profile is null)
             {
                 return Finish(
@@ -82,13 +81,13 @@ public class CalendarCommands
                     ["Primary calendars cannot be replaced; configure a named secondary calendar."]);
             }
 
+            var scheduleSource = CliRuntime.ResolveSource(source);
+
             var services = context.CreateServices(
-                source,
                 resolved,
                 ConfigureServices);
             await using var container = AppConfiguration.BuildServiceProvider(services);
-            await container.InitializeSchedule(cancellation.Token);
-            await using var scope = container.CreateAsyncScope();
+            await using var scope = await container.OpenScheduleScope(scheduleSource, cancellation.Token);
             var config = scope.ServiceProvider.GetRequiredService<DataProvider<BuiltGoogleCalendarConfig>>()
                 .Get();
             if (config is null)

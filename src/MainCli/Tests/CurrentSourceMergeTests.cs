@@ -54,10 +54,9 @@ public sealed class CurrentSourceMergeTests
                         return false;
                     }
 
-                    if (raw.Get(x.Lesson.Course).Names
-                        .Any(name => name.Contains(
-                            "Cloud",
-                            StringComparison.OrdinalIgnoreCase)))
+                    var course = raw.Get(x.Lesson.Course);
+                    if (course.Names
+                        .Any(name => name.Contains("Cloud", StringComparison.OrdinalIgnoreCase)))
                     {
                         return true;
                     }
@@ -355,23 +354,20 @@ public sealed class CurrentSourceMergeTests
     {
         var services = new ServiceCollection();
         AppConfiguration.ConfigureServices(services);
-        services.Configure<ScheduleBuilderInitializerOptions>(options =>
+        services.Configure<ScheduleSourceLoaderOptions>(options =>
         {
-            options.DataDirectory = dataDirectory;
-            options.CacheDirectory = cacheDirectory;
             options.BypassCache = bypass;
             options.EnrichWithFullNames = false;
             options.LoadConsultations = false;
         });
-        services.Configure<ScheduleDerivationOptions>(options =>
+        services.AddFixed(new ScheduleDerivationOptions
         {
-            var scheduleDerivationOptions = options;
-            scheduleDerivationOptions.AutoMergeLabSubGroups = enabled;
+            AutoMergeLabSubGroups = enabled,
         });
         using var provider = AppConfiguration.BuildServiceProvider(services);
         AppConfiguration.ConfigureLayeredConfig(provider);
-        await provider.InitializeSchedule(CancellationToken.None);
-        using var scope = provider.CreateScope();
+        var source = new ScheduleSource(DataDirectory: dataDirectory, CacheDirectory: cacheDirectory);
+        await using var scope = await provider.OpenScheduleScope(source, CancellationToken.None);
         return scope.ServiceProvider.GetRequiredService<Schedule>();
     }
 

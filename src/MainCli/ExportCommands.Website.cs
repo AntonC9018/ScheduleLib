@@ -65,11 +65,11 @@ public partial class ExportCommands
                 CliRuntime.ResolvePath(selectedOutput);
             }
 
-            using var resolvedSettings = await CliSettings.Load(
+            var resolvedSettings = await CliSettings.Load(
                 settings ?? new(),
                 cancellationToken: cancellation.Token);
+            var scheduleSource = CliRuntime.ResolveSource(source);
             var services = context.CreateServices(
-                source,
                 resolvedSettings,
                 ConfigureServices);
             output = context.Artifacts = await RunOutput.Create(
@@ -79,8 +79,7 @@ public partial class ExportCommands
                 cancellation.Token,
                 projectDirectory: resolvedSettings.ProjectDirectory);
             await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await provider.InitializeSchedule(cancellation.Token);
-            await using var scope = provider.CreateAsyncScope();
+            await using var scope = await provider.OpenScheduleScope(scheduleSource, cancellation.Token);
             var full = scope.ServiceProvider.GetRequiredService<Schedule>();
             var grouping = full.TeacherGrouping(FilterHelper.Builder()
                 .WithLatestPeriod(full));
@@ -100,7 +99,6 @@ public partial class ExportCommands
             {
                 ParityDisplay = new(),
                 LessonTypeDisplay = new(),
-                SubGroupNumberDisplay = new(),
             };
             foreach (var (teacher, filteredSchedule) in grouping.Filter(full))
             {
@@ -120,7 +118,7 @@ public partial class ExportCommands
                     continue;
                 }
                 using var buffer = new MemoryStream();
-                await WebsiteJsonScheduleHelper.Serialize(model, buffer);
+                await WebsiteJsonScheduleHelper.Serialize(model, buffer, cancellation.Token);
                 var key = $"{slug}.json";
                 var value = buffer.ToArray();
                 if (!files.TryAdd(key, value))
@@ -257,11 +255,11 @@ public partial class ExportCommands
                 CliRuntime.ResolvePath(selectedOutput);
             }
 
-            using var resolvedSettings = await CliSettings.Load(
+            var resolvedSettings = await CliSettings.Load(
                 settings ?? new(),
                 cancellationToken: cancellation.Token);
+            var scheduleSource = CliRuntime.ResolveSource(source);
             var services = context.CreateServices(
-                source,
                 resolvedSettings,
                 ConfigureServices);
             var thesisWarnings = new ThesisWarningCollector();
@@ -274,8 +272,7 @@ public partial class ExportCommands
                 cancellation.Token,
                 projectDirectory: resolvedSettings.ProjectDirectory);
             await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await provider.InitializeSchedule(cancellation.Token);
-            await using var scope = provider.CreateAsyncScope();
+            await using var scope = await provider.OpenScheduleScope(scheduleSource, cancellation.Token);
             var slugPreview = await scope.ServiceProvider.GetRequiredService<ItUsmWebsiteTeacherDataProvider>()
                 .SlugMap(cancellation.Token);
             ValidateWebsiteArtifactNames(slugPreview.Values.Select(x => $"{x}.json"));

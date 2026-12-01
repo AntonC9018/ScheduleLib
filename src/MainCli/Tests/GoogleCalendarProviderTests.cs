@@ -15,7 +15,6 @@ using ScheduleLib.Dates;
 
 public sealed class GoogleCalendarProviderTests
 {
-    /// <summary>One HTTP request observed by the test transport.</summary>
     private readonly record struct CalendarRequest(string Method, string Host, string Path);
 
     [Theory]
@@ -1246,10 +1245,10 @@ public sealed class GoogleCalendarProviderTests
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                var loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             services.Configure<StudyYearOptions>(x =>
             {

@@ -1,16 +1,9 @@
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace ScheduleLib.Cli;
 
 /// <summary>
-/// Shared stdout/stderr contract for all CLI commands.
-/// Human output remains the default. <c>--json</c> keeps the existing single
-/// complete versioned envelope on stdout with plain-text stderr. <c>--jsonl</c>
-/// streams newline-delimited JSON records on stdout (start, items as they become
-/// available, final summary) and renders every stderr warning/error/log as JSONL.
-///
 /// Sequence scope: stdout <c>seq</c> orders records within the stdout stream
 /// starting at 0 (start is 0, final is last); stderr <c>seq</c> independently
 /// orders records within the stderr stream starting at 0. Both streams share
@@ -31,6 +24,18 @@ public sealed class CliOutput
     private readonly object _gate = new();
     private int _stdoutSeq;
     private int _stderrSeq;
+    private bool _finalEmitted;
+
+    public bool FinalEmitted
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _finalEmitted;
+            }
+        }
+    }
 
     public string Command { get; }
 
@@ -66,19 +71,6 @@ public sealed class CliOutput
 
     public static bool GetJsonl(ResultArguments result) => result.Jsonl;
 
-    public static string? ExclusiveError(ResultArguments result)
-    {
-        if (!result.Json)
-        {
-            return null;
-        }
-        if (!result.Jsonl)
-        {
-            return null;
-        }
-        return ConflictingResultFormatsMessage;
-    }
-
     public void EmitStart()
     {
         if (!Jsonl)
@@ -108,6 +100,12 @@ public sealed class CliOutput
             return;
         }
 
+        // Serialize caller payloads before taking _gate so reentrant writes finish
+        // and reserve their sequence numbers before this record does.
+        JsonElement? serializedItem = item is null
+            ? null
+            : JsonSerializer.SerializeToElement(item, JsonOptions);
+
         WriteStdoutRecord((seq) => JsonSerializer.Serialize(
             new
             {
@@ -118,7 +116,7 @@ public sealed class CliOutput
                 @event = "item",
                 id,
                 status,
-                item,
+                item = serializedItem,
             },
             JsonOptions));
     }
@@ -135,21 +133,27 @@ public sealed class CliOutput
             return;
         }
 
-        WriteStdoutRecord((seq) => JsonSerializer.Serialize(
-            new
-            {
-                schemaVersion = 1,
-                command = Command,
-                runId = RunId,
-                seq,
-                @event = "final",
-                status,
-                exitCode,
-                warnings,
-                errors,
-                data,
-            },
-            JsonOptions));
+        JsonElement? serializedData = data is null
+            ? null
+            : JsonSerializer.SerializeToElement(data, JsonOptions);
+
+        WriteStdoutRecord(
+            (seq) => JsonSerializer.Serialize(
+                new
+                {
+                    schemaVersion = 1,
+                    command = Command,
+                    runId = RunId,
+                    seq,
+                    @event = "final",
+                    status,
+                    exitCode,
+                    warnings,
+                    errors,
+                    data = serializedData,
+                },
+                JsonOptions),
+            markFinal: true);
     }
 
     public void WriteHuman(string line)
@@ -209,26 +213,6 @@ public sealed class CliOutput
         }
     }
 
-    public void WriteLog(
-        LogLevel level,
-        string message,
-        string? exception = null)
-    {
-        if (!Jsonl)
-        {
-            return;
-        }
-
-        WriteStructuredLog(
-            level,
-            message: message,
-            exception: exception,
-            null,
-            null,
-            category: null,
-            DateTimeOffset.UtcNow);
-    }
-
     public void WriteStructuredLog(
         LogLevel level,
         string message,
@@ -277,6 +261,10 @@ public sealed class CliOutput
         string? category,
         DateTimeOffset timestamp)
     {
+        JsonElement? serializedProperties = properties is null
+            ? null
+            : JsonSerializer.SerializeToElement(properties, JsonOptions);
+
         WriteStderrRecord((seq) => JsonSerializer.Serialize(
             new
             {
@@ -288,7 +276,7 @@ public sealed class CliOutput
                 level,
                 message,
                 timestamp = timestamp.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
-                properties,
+                properties = serializedProperties,
                 scopes,
                 category,
                 exception,
@@ -296,12 +284,17 @@ public sealed class CliOutput
             JsonOptions));
     }
 
-    private void WriteStdoutRecord(Func<int, string> format)
+    private void WriteStdoutRecord(Func<int, string> format, bool markFinal = false)
     {
         lock (_gate)
         {
-            var seq = _stdoutSeq++;
+            var seq = _stdoutSeq;
             var line = format(seq);
+            _stdoutSeq = seq + 1;
+            if (markFinal)
+            {
+                _finalEmitted = true;
+            }
             Console.Out.WriteLine(line);
             Console.Out.Flush();
         }
@@ -311,8 +304,9 @@ public sealed class CliOutput
     {
         lock (_gate)
         {
-            var seq = _stderrSeq++;
+            var seq = _stderrSeq;
             var line = format(seq);
+            _stderrSeq = seq + 1;
             Console.Error.WriteLine(line);
             Console.Error.Flush();
         }
@@ -338,132 +332,5 @@ public sealed class GeneralCliOutputStreamingException : CliOutputStreamingExcep
     public GeneralCliOutputStreamingException(string message, Exception? inner = null)
         : base(message, inner)
     {
-    }
-}
-
-public sealed class CliJsonlLoggerProvider(CliOutput output) : ILoggerProvider, ISupportExternalScope
-{
-    private IExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
-    public void SetScopeProvider(IExternalScopeProvider scopeProvider) => _scopes = scopeProvider;
-
-    public ILogger CreateLogger(string categoryName)
-    {
-        return new Logger(
-            output,
-            categoryName,
-            () => _scopes);
-    }
-
-    public void Dispose()
-    {
-    }
-
-    private sealed class Logger(CliOutput output, string category, Func<IExternalScopeProvider> scopeProvider)
-        : ILogger
-    {
-        public IDisposable BeginScope<TState>(TState state) where TState : notnull
-        {
-            return scopeProvider()
-                .Push(state);
-        }
-
-        // Matches the original Serilog console configuration, whose default
-        // minimum is Information. Debug/Trace never reached stderr before and
-        // must not appear as JSONL either; Information/Warning/Error/Critical
-        // preserve their existing content, levels and occurrence.
-        public bool IsEnabled(LogLevel logLevel) =>
-            logLevel is >= LogLevel.Information and <= LogLevel.Critical;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            if (!IsEnabled(logLevel))
-            {
-                return;
-            }
-
-            var message = formatter(state, exception);
-            var properties = ExtractProperties(state)
-                    ?.ToDictionary(
-                        keySelector: pair => pair.Key,
-                        elementSelector: pair => pair.Value,
-                        StringComparer.Ordinal)
-                ?? new Dictionary<string, object?>(StringComparer.Ordinal);
-            var scopes = new List<string>();
-            scopeProvider()
-                .ForEachScope(
-                    (scope, collected) =>
-                    {
-                        if (scope is IEnumerable<KeyValuePair<string, object?>> named)
-                        {
-                            foreach (var pair in named)
-                            {
-                                properties.TryAdd(pair.Key, pair.Value);
-                            }
-                        }
-
-                        collected.Add(scope?.ToString() ?? string.Empty);
-                    },
-                    scopes);
-            IReadOnlyDictionary<string, object?>? structuredProperties = properties.Count > 0 ? properties : null;
-            IReadOnlyList<string>? logScopes = scopes.Count > 0 ? scopes : null;
-            output.WriteStructuredLog(
-                logLevel,
-                message: message,
-                exception: exception?.ToString(),
-                structuredProperties,
-                logScopes,
-                category: category,
-                timestamp: DateTimeOffset.UtcNow);
-        }
-
-        private static IReadOnlyDictionary<string, object?>? ExtractProperties<TState>(TState state)
-        {
-            Dictionary<string, object?>? collected = null;
-            if (state is IEnumerable<KeyValuePair<string, object?>> named)
-            {
-                foreach (var (key, value) in named)
-                {
-                    // Mirrors the original "{Properties:j}" shape: structured values
-                    // without the message template itself. EventId/SourceContext were
-                    // stripped by the original Serilog enrichers, so they stay out.
-                    if (key == "{OriginalFormat}")
-                    {
-                        continue;
-                    }
-
-                    collected ??= new(StringComparer.Ordinal);
-                    collected[key] = value;
-                }
-            }
-            return collected;
-        }
-    }
-}
-
-public static class CliLogging
-{
-    public static void ReplaceWithJsonl(IServiceCollection services, CliOutput output)
-    {
-        services.AddLogging(builder =>
-        {
-            builder.ClearProviders();
-            builder.AddProvider(new CliJsonlLoggerProvider(output));
-        });
-    }
-}
-
-public static class CliAmbient
-{
-    private static readonly AsyncLocal<CliOutput?> CurrentValue = new();
-
-    public static CliOutput? Current
-    {
-        get => CurrentValue.Value;
-        set => CurrentValue.Value = value;
     }
 }

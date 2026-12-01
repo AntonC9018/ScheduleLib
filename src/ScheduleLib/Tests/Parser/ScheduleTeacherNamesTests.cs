@@ -1,4 +1,7 @@
+using System.Text;
 using ScheduleLib.Builders;
+using ScheduleLib.Parsing.CourseName;
+using ScheduleLib.Parsing.GroupParser;
 
 namespace ScheduleLib.ParserTests;
 
@@ -17,7 +20,6 @@ public sealed class ScheduleTeacherNamesTests
             Short = "F.",
         });
 
-        // Doesn't throw
         t.FirstName(newName);
 
         var expected = CreateSinglePartName(new()
@@ -49,7 +51,6 @@ public sealed class ScheduleTeacherNamesTests
         var s = new ScheduleBuilder();
         var t = s.Teacher("First Last");
         var name = CreateSinglePartNameWord("Fi.");
-        // Doesn't throw
         t.ShortFirstName(name);
 
         Assert.Equal(expected: "Fi.", actual: t.Model.Name.FirstName[0].Short);
@@ -112,13 +113,11 @@ public sealed class ScheduleTeacherNamesTests
     public void LookupWorksAfterAddingTeacher()
     {
         var s = new ScheduleBuilder();
-        s.EnableLookupModule();
-        var lookup = s.Lookup(null!);
+        var lookup = s.EnableLookupModule();
 
         var t = s.Teacher("First Last");
-        TeacherId? expected2 = t.Id;
-        var actual2 = lookup.Teacher(lastName: "Last");
-        Assert.Equal(expected: expected2, actual: actual2);
+        int[] expected = [t.Id.Id];
+        Assert.Equal(expected: expected, actual: lookup.TeachersByLastName.Get("Last"));
     }
 
     [Fact]
@@ -128,13 +127,74 @@ public sealed class ScheduleTeacherNamesTests
         s.EnableLookupModule();
         var t = s.Teacher("First Last");
         t.LastName("Otherlast");
-        var lookup = s.Lookup(null!);
+        var lookup = s.LookupModule!;
 
-        var value = lookup.Teacher(lastName: "Last");
-        Assert.Null(value);
-        TeacherId? expected2 = t.Id;
-        var actual2 = lookup.Teacher(lastName: "Otherlast");
-        Assert.Equal(expected: expected2, actual: actual2);
+        Assert.Empty(lookup.TeachersByLastName.Get("Last") ?? []);
+        int[] expected = [t.Id.Id];
+        Assert.Equal(expected: expected, actual: lookup.TeachersByLastName.Get("Otherlast"));
+    }
+
+    [Fact]
+    public void BuiltLookupDoesNotMatchAFullFirstNameAgainstADisplayInitial()
+    {
+        var s = new ScheduleBuilder();
+        s.EnableLookupModule();
+        var other = s.Teacher("Mihai-Ana Popescu");
+        var schedule = s.Build();
+        var lookup = BuiltLookup(s, schedule);
+
+        Assert.NotEqual(expected: other.Id, actual: lookup.Teacher("Maria-A.", "Popescu"));
+    }
+
+    [Fact]
+    public void BuiltLookupPrefersTheTeacherWhoseFullFirstNameMatches()
+    {
+        var s = new ScheduleBuilder();
+        s.EnableLookupModule();
+        var other = s.Teacher("Mihai-Ana Popescu");
+        var expected = s.Teacher("Maria-A. Popescu");
+        Assert.NotEqual(expected: other.Id, actual: expected.Id);
+        var schedule = s.Build();
+        var lookup = BuiltLookup(s, schedule);
+
+        Assert.Equal(expected: expected.Id, actual: lookup.Teacher("Maria-A.", "Popescu"));
+    }
+
+    [Fact]
+    public void BuiltTeacherDisplaysInitialsOfFullFirstNames()
+    {
+        var s = new ScheduleBuilder();
+        var teacher = s.Teacher("Mihai-Ana Popescu");
+        var schedule = s.Build();
+        var name = schedule.Get(teacher.Id).PersonName;
+
+        var display = new StringBuilder();
+        NameDisplayHelper.Append(new()
+        {
+            Output = display,
+            Name = name,
+            PreferLonger = false,
+        });
+        Assert.Equal(expected: "M-A. Popescu", actual: display.ToString());
+
+        var fileName = new StringBuilder();
+        TeacherNameHelper.AsFileName(fileName, name);
+        Assert.Equal(expected: "M-A_Popescu", actual: fileName.ToString());
+    }
+
+    private static LookupFacade BuiltLookup(ScheduleBuilder s, Schedule schedule)
+    {
+        var courseNames = CourseNameUnifierConfig.Create(new CourseNameParserConfig(new()), []);
+        var groupParseContext = GroupParseContext.Create(new()
+        {
+            CurrentStudyYear = new(2025),
+        });
+        var scheduleLookup = ScheduleLookup.Create(schedule, courseNames);
+        return new LookupFacade(
+            schedule: schedule,
+            lookup: scheduleLookup,
+            remappings: s.Remappings,
+            groupParseContext: groupParseContext);
     }
 }
 
@@ -260,7 +320,7 @@ public sealed class Db
 
     public void Check(NameParts<Word> firstName, int expected)
     {
-        int i = TeacherLookupHelper.FindIndexOfBestMatch(
+        int i = TeacherLookupHelper.FindIndexOfBestBuilderMatch(
             _teachers,
             _ids,
             firstName);

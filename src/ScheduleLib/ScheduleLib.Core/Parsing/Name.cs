@@ -61,7 +61,6 @@ public sealed class Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer : I
     {
         var a = IgnoreDiacriticsAndCase_Name_Comparer.Instance.GetHashCode(obj.FirstName);
         var b = IgnoreDiacriticsAndCase_Name_Comparer.Instance.GetHashCode(obj.LastName);
-        // var c = IgnoreDiacriticsAndCase_Name_Comparer.Instance.GetHashCode(obj.Patronymic);
         return HashCode.Combine(value1: a, value2: b);
     }
 }
@@ -121,13 +120,13 @@ public record struct NameFields
 
 public sealed record Name
 {
-    private NameFields _fields;
+    private readonly NameFields _fields;
     public ref readonly NameFields Fields => ref _fields;
 
     public NameParts<string?> FirstName
     {
         get => _fields.FirstName;
-        set
+        init
         {
             AssertValid(value);
             _fields.FirstName = value;
@@ -137,7 +136,7 @@ public sealed record Name
     public NameParts<string?> LastName
     {
         get => _fields.LastName;
-        set
+        init
         {
             AssertValid(value);
             _fields.LastName = value;
@@ -147,7 +146,7 @@ public sealed record Name
     public NameParts<string?> Patronymic
     {
         get => _fields.Patronymic;
-        set
+        init
         {
             AssertValid(value);
             _fields.Patronymic = value;
@@ -178,8 +177,6 @@ public sealed record Name
         F(LastName);
         F(Patronymic);
     }
-
-    public Name Copy() => (Name) MemberwiseClone();
 
     public string ToString(NameToStringParams p)
     {

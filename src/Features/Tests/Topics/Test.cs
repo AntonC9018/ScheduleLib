@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using ScheduleFromDoc.Tests;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core.Topics;
-using ScheduleLib.Builders;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing;
 
@@ -30,7 +29,7 @@ public sealed class Test
 
     private async Task TestLab(string path, string courseName)
     {
-        using var helper = await IntegrationTestHelper.CreateNew();
+        await using var helper = await IntegrationTestHelper.CreateNew();
         var schedule = helper.GetScheduleFromSourceOfTruth();
         var lookup = helper.ServiceProvider.GetRequiredService<LookupFacade>();
         var courseId = lookup.Course(courseName.AsMemory())!.Value;

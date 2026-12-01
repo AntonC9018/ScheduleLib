@@ -7,14 +7,11 @@ using System.Text.Unicode;
 using ScheduleLib.Builders;
 using ScheduleLib.Helper.JsonConverters;
 using ScheduleLib.JsonConverters;
-using ScheduleLib.Parsing.CourseName;
 
 namespace ScheduleLib;
 
 public static class ScheduleSerializer
 {
-    /// <summary>Creates a reusable serialization operation. Configure Input and Output
-    /// before execution; Hash is optional and defaults to empty.</summary>
     public static ScheduleSerializationBuilder Serialize() => new();
 
     internal static Task SerializeModelAsync(
@@ -46,20 +43,13 @@ public static class ScheduleSerializer
 
     public static void AddToBuilder(
         ScheduleBuilder builder,
-        SerializationModels.ScheduleModel schedule,
-        CourseNameUnifierModule? unifier = null)
+        SerializationModels.ScheduleModel schedule)
     {
         SerializationModels.ConvertToScheduleBuilder(builder, schedule);
 
         if (builder.LookupModule is not null)
         {
             builder.RefreshLookup();
-        }
-
-        if (unifier is not null)
-        {
-            builder.EnableLookupModule();
-            unifier.Refresh(builder);
         }
     }
 
@@ -74,6 +64,8 @@ public static class ScheduleSerializer
         options.Converters.Add(new JsonStringEnumConverter<LessonType>());
         options.Converters.Add(new JsonStringEnumConverter<DayOfWeek>());
         options.Converters.Add(new JsonStringEnumConverter<Parity>());
+        options.Converters.Add(new JsonStringEnumConverter<QualificationType>());
+        options.Converters.Add(new JsonStringEnumConverter<AttendanceMode>());
         options.Converters.Add(new OnlySerializeSettersForUserDefinedTypesConverterFactory());
         var textEncoder = new TextEncoderSettings();
         textEncoder.AllowRanges(
@@ -136,16 +128,100 @@ public static class SerializationModels
         public required PeriodId Period { get; set; }
     }
 
+    /// <summary>Every field of a built group, so restoring it never parses or remaps the name.</summary>
     public sealed class GroupModel
     {
         public required string Name { get; set; }
         public required Language Language { get; set; }
+        public required Grade Grade { get; set; }
+        public required int GroupNumber { get; set; }
+        public required QualificationType QualificationType { get; set; }
+        public required Faculty Faculty { get; set; }
+        public required AttendanceMode AttendanceMode { get; set; }
+        public required Specialty Specialty { get; set; }
+
+        public static GroupModel From(Group group)
+        {
+            return new()
+            {
+                Name = group.Name,
+                Language = group.Language,
+                Grade = group.Grade,
+                GroupNumber = group.GroupNumber,
+                QualificationType = group.QualificationType,
+                Faculty = group.Faculty,
+                AttendanceMode = group.AttendanceMode,
+                Specialty = group.Specialty,
+            };
+        }
+
+        public GroupBuilderModel ToBuilderModel()
+        {
+            return new()
+            {
+                Name = Name,
+                Language = Language,
+                Grade = Grade,
+                GroupNumber = GroupNumber,
+                QualificationType = QualificationType,
+                Faculty = Faculty,
+                AttendanceMode = AttendanceMode,
+                Specialty = Specialty,
+            };
+        }
     }
 
+    /// <summary>A teacher as built, so restoring it never remaps or merges the name.</summary>
     public sealed class PersonModel
     {
         public required NameParts<OptionalNamePart> FirstName { get; set; }
         public required NameParts<string?> LastName { get; set; }
+        public required ContactsModel Contacts { get; set; }
+
+        public static PersonModel From(Teacher teacher)
+        {
+            return new()
+            {
+                FirstName = teacher.PersonName.FirstName,
+                LastName = teacher.PersonName.LastName.Parts,
+                Contacts = ContactsModel.From(teacher.Contacts),
+            };
+        }
+    }
+
+    public sealed class ContactsModel
+    {
+        public required string? PersonalEmail { get; set; }
+        public required string? CorporateEmail { get; set; }
+        public required string? PhoneNumber { get; set; }
+
+        public static ContactsModel From(PersonContacts contacts)
+        {
+            return new()
+            {
+                PersonalEmail = contacts.PersonalEmail,
+                CorporateEmail = contacts.CorporateEmail,
+                PhoneNumber = contacts.PhoneNumber,
+            };
+        }
+
+        public PersonContacts ToPersonContacts()
+        {
+            return new(
+                personalEmail: PersonalEmail,
+                corporateEmail: CorporateEmail,
+                phoneNumber: PhoneNumber);
+        }
+
+        public TeacherBuilderModel.ContactsModel ToBuilderModel()
+        {
+            return new()
+            {
+                PersonalEmail = PersonalEmail,
+                CorporateEmail = CorporateEmail,
+                PhoneNumber = PhoneNumber,
+            };
+        }
     }
 
     public sealed class CourseModel
@@ -201,18 +277,9 @@ public static class SerializationModels
             })
             .ToImmutableArray();
 
-        var groups = schedule.Groups.Select(g => new GroupModel
-        {
-            Name = g.Name,
-            Language = g.Language,
-        })
+        var groups = schedule.Groups.Select(GroupModel.From)
             .ToImmutableArray();
-
-        var teachers = schedule.Teachers.Select(t => new PersonModel
-        {
-            FirstName = t.PersonName.FirstName,
-            LastName = t.PersonName.LastName,
-        })
+        var teachers = schedule.Teachers.Select(PersonModel.From)
             .ToImmutableArray();
 
         var courses = schedule.Courses.Select(c => new CourseModel
@@ -241,8 +308,87 @@ public static class SerializationModels
         return model;
     }
 
+    /// <summary>Every value is restored as saved: names are not parsed, remapped or merged again.</summary>
+    public static Schedule ConvertToSchedule(ScheduleModel schedule)
+    {
+        ImmutableArray<WeeklyLesson> weeklyLessons = [.. schedule.RegularLessons.Select(ToWeeklyLesson)];
+        ImmutableArray<OneTimeLesson> oneTimeLessons = [.. schedule.OneTimeLessons.Select(ToOneTimeLesson)];
+        ImmutableArray<Group> groups = [.. schedule.Groups.Select(ToGroup)];
+        ImmutableArray<Teacher> teachers = [.. schedule.Teachers.Select(ToTeacher)];
+        ImmutableArray<Course> courses = [.. schedule.Courses.Select(ToCourse)];
+        ImmutableArray<Period> periods = [.. schedule.Periods.Select(ToPeriod)];
+        return new Schedule(
+            weeklyLessons: weeklyLessons,
+            oneTimeLessons: oneTimeLessons,
+            groups: groups,
+            teachers: teachers,
+            courses: courses,
+            periods: periods);
+
+        static Group ToGroup(GroupModel model)
+        {
+            return model.ToBuilderModel()
+                .Build();
+        }
+
+        static WeeklyLesson ToWeeklyLesson(WeeklyLessonModel model)
+        {
+            var lessonBase = ToLessonBase(model);
+            var date = new WeeklyLessonDate(
+                dayOfWeek: model.DayOfWeek,
+                timeSlot: model.TimeSlot,
+                period: model.Period,
+                parity: model.Parity);
+            return new(lessonBase, date);
+        }
+
+        static OneTimeLesson ToOneTimeLesson(OneTimeLessonModel model)
+        {
+            var lessonBase = ToLessonBase(model);
+            var date = new OneTimeLessonDate(model.Date, model.TimeSlot);
+            return new(lessonBase, date);
+        }
+
+        static LessonBase ToLessonBase(LessonBaseModel model)
+        {
+            LessonGroups groups = [.. model.Groups];
+            var data = new LessonData(
+                groups: groups,
+                course: model.Course,
+                teachers: model.Teachers,
+                room: model.Room,
+                type: model.Type,
+                subGroup: model.SubGroup,
+                specialization: model.Specialization,
+                alternative: model.Alternative);
+            return new(data);
+        }
+
+        static Teacher ToTeacher(PersonModel model)
+        {
+            LastName lastName = new(model.LastName);
+            var personName = new PersonName(model.FirstName, lastName);
+            var contacts = model.Contacts.ToPersonContacts();
+            return new(personName, contacts);
+        }
+
+        static Course ToCourse(CourseModel model)
+        {
+            return new(model.Names);
+        }
+
+        static Period ToPeriod(PeriodModel model)
+        {
+            return new(start: model.Start, end: model.End ?? default);
+        }
+    }
+
     // NOTE: the issue is that multiple serialized things can't be merged easily.
     // need to do some id remaps and value merges for this to work.
+    /// <summary>
+    /// Courses, groups and teachers are added as saved, without parsing, remapping or merging their
+    /// names, so ids stay positions.
+    /// </summary>
     public static void ConvertToScheduleBuilder(
         ScheduleBuilder builder,
         ScheduleModel schedule)
@@ -250,17 +396,13 @@ public static class SerializationModels
         Debug.Assert(builder.Courses.Count == 0);
         foreach (var s in schedule.Courses)
         {
-            builder.Courses.List.Add(new()
-            {
-                Names = s.Names,
-            });
+            builder.Courses.List.Add(new(s.Names));
         }
 
         Debug.Assert(builder.Groups.Count == 0);
         foreach (var s in schedule.Groups)
         {
-            var g = builder.Group(s.Name);
-            g.Ref.Language = s.Language;
+            builder.Groups.List.Add(s.ToBuilderModel());
         }
 
         Debug.Assert(builder.Periods.Count == 0);
@@ -281,12 +423,15 @@ public static class SerializationModels
         Debug.Assert(builder.Teachers.Count == 0);
         foreach (var t in schedule.Teachers)
         {
-            var teacher = builder.Teacher(new TeacherBuilderModel.NameModel
+            builder.Teachers.List.Add(new()
             {
-                FirstName = t.FirstName,
-                LastName = new(t.LastName),
+                Name = new()
+                {
+                    FirstName = t.FirstName,
+                    LastName = new(t.LastName),
+                },
+                Contacts = t.Contacts.ToBuilderModel(),
             });
-            _ = teacher;
         }
 
         Debug.Assert(builder.WeeklyLessons.Count == 0);

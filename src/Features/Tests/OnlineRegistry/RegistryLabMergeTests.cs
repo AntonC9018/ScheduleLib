@@ -2,9 +2,9 @@ using ClosedXML.Excel;
 using OnlineRegistry.AttendanceExcel;
 using ScheduleLib.Builders;
 using ScheduleLib.Parsing.GroupParser;
-using ScheduleLib.Parsing.CourseName;
 using ScheduleLib.Parsing.Lesson;
 using ScheduleLib.ScheduleDefaults;
+using Tests.ScheduleCommon;
 
 namespace ScheduleLib.OnlineRegistry.Tests;
 
@@ -97,7 +97,7 @@ public sealed class RegistryLabMergeTests
         var groupParser = fixture.Builder.GroupParseContext!;
         var lookup = fixture.Lookup;
         var lessonTypeParser = LessonTypeParser.Instance;
-        var subGroupRemapper = new SubGroupNameRemapper(fixture.Builder);
+        var subGroupRemapper = new SubGroupNameRemapper(fixture.Builder.Remappings);
         var specializationRegistry = SpecializationRegistry.Empty;
         var parser = new AttendanceListsExcelParser(
             groupParser,
@@ -435,11 +435,9 @@ public sealed class RegistryLabMergeTests
                     lesson.TimeSlot(TimeSlot.First);
                 });
             }
-            var unifier = new CourseNameUnifierModule(Config.CourseNameUnifier);
-            unifier.Refresh(Builder);
             Builder.RefreshLookup();
-            Lookup = Builder.Lookup(unifier);
             Schedule = Builder.Build();
+            Lookup = Builder.CreateLookup(Schedule, Config.CourseNameUnifier);
         }
 
         private void Add(string subgroup, DayOfWeek day)
@@ -471,7 +469,7 @@ public sealed class RegistryLabMergeTests
                             IsWildcard = false,
                         },
                         GroupPartitionKey.All),
-                    Builder.LookupModule!.LessonsByCourse,
+                    Schedule.CreateScheduleLookup(),
                     Schedule));
         }
     }

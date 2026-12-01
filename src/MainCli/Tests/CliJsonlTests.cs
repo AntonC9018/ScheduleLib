@@ -14,7 +14,6 @@ using Event = Google.Apis.Calendar.v3.Data.Event;
 
 public sealed class CliJsonlTests
 {
-    /// <summary>A command invocation that must reject combined JSON and JSONL output.</summary>
     private readonly record struct Case(string Name, Func<Task<int>> Run);
 
     private static JsonSerializerOptions JsonOptions
@@ -64,7 +63,6 @@ public sealed class CliJsonlTests
             Console.SetError(originalError);
         }
 
-        // CliHost routing also rejects the pair.
         Assert.Equal(expected: 2, actual: await CliHost.Run(["query", "lessons", "--json", "--jsonl"]));
     }
 
@@ -149,7 +147,6 @@ public sealed class CliJsonlTests
                 actual: final.GetProperty("status")
                     .GetString());
 
-            // Final must not repeat the full outcomes array.
             var hasOutcomes = final.TryGetProperty("outcomes", out _);
             Assert.False(hasOutcomes, "Final JSONL must not repeat emitted items.");
         }
@@ -221,7 +218,6 @@ public sealed class CliJsonlTests
             expected: "final",
             actual: finalRecord.GetProperty("event")
                 .GetString());
-        // Stable identity: each action id appears, preview emits planned once.
         var ids = lines.Skip(1)
             .Take(lines.Length - 2)
             .Select(l => JsonDocument.Parse(l).RootElement
@@ -236,7 +232,6 @@ public sealed class CliJsonlTests
                 "2",
             },
             actual: ids);
-        // Stderr warnings are JSONL with independent seq starting at 0 and same runId.
         var errLines = stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEmpty(errLines);
         for (var i = 0; i < errLines.Length; i++)
@@ -256,7 +251,6 @@ public sealed class CliJsonlTests
                 actual: root.GetProperty("runId")
                     .GetString());
         }
-        // Stdout contains no human text.
         foreach (var line in lines)
         {
             Assert.StartsWith(expectedStartString: "{", actualString: line.TrimStart());
@@ -279,8 +273,8 @@ public sealed class CliJsonlTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            using var provider = new CliJsonlLoggerProvider(output);
-            var logger = provider.CreateLogger("synthetic");
+            using var routing = CliLogging.Use(output);
+            var logger = CliLogging.CreateLogger("synthetic");
             logger.LogInformation("Synthetic information {Value}", 42);
             logger.LogWarning("Synthetic warning");
 
@@ -320,6 +314,125 @@ public sealed class CliJsonlTests
     }
 
     [Fact]
+    public void JsonlSequenceStaysMonotonicAcrossReentrantAndFailedFormatting()
+    {
+        var output = new CliOutput(
+            command: "synthetic command",
+            runId: "synthetic-run",
+            json: false,
+            jsonl: true);
+        var originalOut = Console.Out;
+        var originalError = Console.Error;
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        try
+        {
+            Console.SetOut(stdout);
+            Console.SetError(stderr);
+
+            var reentrantStdoutPayload = new ReentrantPayload(() =>
+            {
+                output.EmitItem(id: "nested", status: ActionState.Completed, item: "ok");
+                return "outer-ok";
+            });
+            output.EmitItem(id: "outer", status: ActionState.Completed, item: reentrantStdoutPayload);
+            output.EmitItem(id: "after-reentrant", status: ActionState.Completed, item: "ok");
+
+            var simpleFailPayload = new ReentrantPayload(() => throw new InvalidOperationException("boom"));
+            Assert.Throws<InvalidOperationException>(() =>
+                output.EmitItem(id: "fail-simple", status: ActionState.Failed, item: simpleFailPayload));
+            output.EmitItem(id: "after-simple-fail", status: ActionState.Completed, item: "ok");
+
+            var failAfterNestedPayload = new ReentrantPayload(() =>
+            {
+                output.EmitItem(id: "nested-before-fail", status: ActionState.Completed, item: "ok");
+                throw new InvalidOperationException("boom-after-nested");
+            });
+            Assert.Throws<InvalidOperationException>(() =>
+                output.EmitItem(id: "fail-after-nested", status: ActionState.Failed, item: failAfterNestedPayload));
+            output.EmitItem(id: "after-nested-fail", status: ActionState.Completed, item: "ok");
+
+            var reentrantStderrProps = new Dictionary<string, object?>
+            {
+                ["nested"] = new ReentrantPayload(() =>
+                {
+                    output.WriteWarning("nested-log");
+                    return "outer-log-ok";
+                }),
+            };
+            output.WriteStructuredLog(
+                LogLevel.Information,
+                message: "outer-log",
+                exception: null,
+                properties: reentrantStderrProps,
+                scopes: null,
+                category: "synthetic",
+                timestamp: DateTimeOffset.UnixEpoch);
+            output.WriteWarning("after-reentrant-log");
+
+            var failingStderrProps = new Dictionary<string, object?>
+            {
+                ["bad"] = new ReentrantPayload(() => throw new InvalidOperationException("stderr-boom")),
+            };
+            Assert.Throws<InvalidOperationException>(() => output.WriteStructuredLog(
+                LogLevel.Error,
+                message: "fail-log",
+                exception: null,
+                properties: failingStderrProps,
+                scopes: null,
+                category: "synthetic",
+                timestamp: DateTimeOffset.UnixEpoch));
+            output.WriteWarning("after-failed-log");
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            Console.SetError(originalError);
+        }
+
+        static int ReadSeq(string line)
+        {
+            using var document = JsonDocument.Parse(line);
+            return document.RootElement.GetProperty("seq").GetInt32();
+        }
+
+        var stdoutSeqs = stdout.ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(ReadSeq)
+            .ToArray();
+        Assert.Equal(
+            expected: new[]
+            {
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+            },
+            actual: stdoutSeqs);
+
+        var stderrSeqs = stderr.ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(ReadSeq)
+            .ToArray();
+        Assert.Equal(
+            expected: new[]
+            {
+                0,
+                1,
+                2,
+                3,
+            },
+            actual: stderrSeqs);
+    }
+
+    private sealed class ReentrantPayload(Func<string> getValue)
+    {
+        public string Value => getValue();
+    }
+
+    [Fact]
     public async Task PlanLogsMatchUnderPreviewAndApply()
     {
         var previewLogs = await PlanLogs(explicitApply: false);
@@ -329,22 +442,21 @@ public sealed class CliJsonlTests
 
         static async Task<string[]> PlanLogs(bool explicitApply)
         {
-            using var settings = await CliSettings.Load(new()
+            var settings = await CliSettings.Load(new()
             {
                 Profile = TestProfiles.Owner,
             });
-            var services = CliRuntime.CreateServices(
-                new()
-                {
-                    NoCache = true,
-                    DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-                },
-                AppConfiguration.ConfigureServices);
-            settings.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            var scheduleSource = CliRuntime.ResolveSource(new()
             {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                NoCache = true,
+                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
+            });
+            var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
+            settings.ConfigureServices(services);
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
+            {
+                var loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             services.Configure<StudyYearOptions>(x =>
             {
@@ -358,8 +470,7 @@ public sealed class CliJsonlTests
                 b.AddProvider(capture);
             });
             await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await provider.InitializeSchedule(default);
-            await using var scope = provider.CreateAsyncScope();
+            await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
             var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
             var lesson = schedule.EnumerateWeeklyLessons()
                 .First();
@@ -394,7 +505,6 @@ public sealed class CliJsonlTests
     [Fact]
     public async Task EarlyArgumentFailuresEmitJsonlStartAndFinal()
     {
-        // Missing profile fails before any provider work.
         var (exit, stdout, stderr) = await CaptureJsonl(() => new TestCommands(new FakeProvider()).Sync(
             new(),
             new(),
@@ -432,7 +542,6 @@ public sealed class CliJsonlTests
             actual: err.RootElement.GetProperty("event")
                 .GetString());
 
-        // Invalid quiz id is an argument error before planning.
         var (gradeExit, gradeStdout, _) = await CaptureJsonl(() =>
             new TestGradeCommands(new FakeGradeProvider()).ImportGrades(
                 new()
@@ -635,9 +744,9 @@ public sealed class CliJsonlTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            var exit = await CliHost.RunCore(
+            var exit = await CliTestHost.Run(
                 ["config", "get", "--project", "--json", "example"],
-                runner =>
+                runner: runner =>
                 {
                     runner.Configure(builder =>
                     {
@@ -670,9 +779,9 @@ public sealed class CliJsonlTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            var exit = await CliHost.RunCore(
+            var exit = await CliTestHost.Run(
                 ["query", "lessons", "--jsonl"],
-                runner =>
+                runner: runner =>
                 {
                     runner.Configure(builder =>
                     {
@@ -706,7 +815,7 @@ public sealed class CliJsonlTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            var exit = await CliHost.RunCore(args, configure);
+            var exit = await CliTestHost.Run(args, runner: configure);
             return (exit, stdout.ToString(), stderr.ToString());
         }
         finally
@@ -849,7 +958,6 @@ public sealed class CliJsonlTests
                 actual: doc.RootElement.GetProperty("data")
                     .GetProperty("outcomes")
                     .GetArrayLength());
-            // Plain --json keeps existing stderr format (human warning text, not JSONL).
             Assert.Contains(expectedSubstring: "positional", actualString: stderr.ToString());
             Assert.DoesNotContain(expectedSubstring: "\"event\":\"log\"", actualString: stderr.ToString());
         }
@@ -969,8 +1077,8 @@ public sealed class CliJsonlTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            using var provider = new CliJsonlLoggerProvider(output);
-            var logger = provider.CreateLogger("synthetic");
+            using var routing = CliLogging.Use(output);
+            var logger = CliLogging.CreateLogger("synthetic");
             logger.LogDebug("Synthetic debug {Value}", 1);
             using (logger.BeginScope("synthetic-scope"))
             {
@@ -1032,6 +1140,42 @@ public sealed class CliJsonlTests
     }
 
     [Fact]
+    public void StructuredLogMessagesRenderStringArgumentsWithoutQuotes()
+    {
+        var output = new CliOutput(
+            command: "synthetic command",
+            runId: "synthetic-run",
+            json: false,
+            jsonl: true);
+        var originalError = Console.Error;
+        using var stderr = new StringWriter();
+        try
+        {
+            Console.SetError(stderr);
+            using var routing = CliLogging.Use(output);
+            var logger = CliLogging.CreateLogger("synthetic");
+            logger.LogInformation("Importing {Course}", "Databases");
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+
+        var line = Assert.Single(stderr.ToString()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        using var record = JsonDocument.Parse(line);
+        Assert.Equal(
+            expected: "Importing Databases",
+            actual: record.RootElement.GetProperty("message")
+                .GetString());
+        Assert.Equal(
+            expected: "Databases",
+            actual: record.RootElement.GetProperty("properties")
+                .GetProperty("Course")
+                .GetString());
+    }
+
+    [Fact]
     public async Task ConcurrentLogScopesStayWithinTheirAsyncExecution()
     {
         using var stderr = new SyncCapture();
@@ -1039,13 +1183,13 @@ public sealed class CliJsonlTests
         Console.SetError(stderr);
         try
         {
-            using var provider = new CliJsonlLoggerProvider(
-                new CliOutput(
-                    command: "synthetic",
-                    runId: "scope-run",
-                    json: false,
-                    jsonl: true));
-            var logger = provider.CreateLogger("synthetic");
+            var output = new CliOutput(
+                command: "synthetic",
+                runId: "scope-run",
+                json: false,
+                jsonl: true);
+            using var routing = CliLogging.Use(output);
+            var logger = CliLogging.CreateLogger("synthetic");
             using var parent = logger.BeginScope(new Dictionary<string, object?>
             {
                 ["Parent"] = "shared",
@@ -1090,17 +1234,15 @@ public sealed class CliJsonlTests
                 .EnumerateArray()
                 .Select(scope => scope.GetString())
                 .ToArray();
-            Assert.Equal(expected: 2, actual: scopes.Length);
-            Assert.Contains(
-                "child-"
-                + properties.GetProperty("Index")
-                    .GetInt32(),
-                scopes);
+            // Dictionary scopes contribute properties only; message scopes are listed.
+            var index = properties.GetProperty("Index")
+                .GetInt32();
+            string[] expectedScopes = ["child-" + index];
+            Assert.Equal(expected: expectedScopes, actual: scopes);
         }
         using var last = JsonDocument.Parse(lines[^1]);
-        var finalScopes = last.RootElement.GetProperty("scopes")
-            .EnumerateArray();
-        Assert.Single(finalScopes);
+        var finalScopes = last.RootElement.GetProperty("scopes");
+        Assert.Equal(expected: JsonValueKind.Null, actual: finalScopes.ValueKind);
     }
 
     [Fact]
@@ -1141,17 +1283,9 @@ public sealed class CliJsonlTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            exit = await new FixtureQuery().Lessons(
-                new(),
-                new()
-                {
-                    NoCache = true,
-                    DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-                },
-                new()
-                {
-                    Jsonl = true,
-                },
+            exit = await CliTestHost.Run(
+                ["query", "lessons", "--jsonl", .. CliTestHost.UncachedSource()],
+                CliTestHost.FixtureSchedule,
                 cancelled.Token);
         }
         finally
@@ -1255,8 +1389,6 @@ public sealed class CliJsonlTests
             onOutcome: (update) => previewUpdates.Add(update));
         Assert.Empty(preview.Outcomes);
         Assert.Empty(previewProvider.Writes);
-        // Planned action ids are plan-order indexes; the read selection
-        // streams as items with the deleted/desired payloads.
         Assert.Equal(
             expected: ["0", "1", "2", "3"],
             actual: previewUpdates.Where((update) => update.Status.ToWire() == "planned")
@@ -1300,7 +1432,6 @@ public sealed class CliJsonlTests
         Assert.Equal(expected: 0, actual: applied.ExitCode);
         Assert.Equal(expected: ["delete old", "calendar", "event new", "event new"], actual: applyProvider.Writes);
         Assert.All(applied.Outcomes, (outcome) => Assert.Equal(expected: "completed", actual: outcome.State.ToWire()));
-        // Each action id transitions from planned to completed with the same id.
         foreach (var id in new[]
                  {
                      "0",
@@ -1354,7 +1485,6 @@ public sealed class CliJsonlTests
                 .GetResult();
         });
         Assert.IsAssignableFrom<CliOutputStreamingException>(failure);
-        // Rendering stopped further mutations without retrying or reclassifying.
         Assert.Equal(expected: ["delete old"], actual: provider.Writes);
         var outcome = Assert.Single(failure.PartialResult.Outcomes);
         Assert.Equal(expected: "completed", actual: outcome.State.ToWire());
@@ -1562,18 +1692,9 @@ public sealed class CliJsonlTests
                 .GetInt32());
         Assert.DoesNotContain(expectedSubstring: "\"outcomes\"", actualString: finalLine);
 
-        var (queryExit, queryStdout, _) = await CaptureJsonl(() => new FixtureQuery().Lessons(
-            new(),
-            new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            },
-            new()
-            {
-                Jsonl = true,
-            },
-            default));
+        var (queryExit, queryStdout, _) = await CaptureJsonl(() => CliTestHost.Run(
+            ["query", "lessons", "--jsonl", .. CliTestHost.UncachedSource()],
+            CliTestHost.FixtureSchedule));
         Assert.Equal(expected: 0, actual: queryExit);
         var queryLines = queryStdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var queryFinal = JsonDocument.Parse(queryLines[^1]).RootElement;
@@ -1934,18 +2055,10 @@ public sealed class CliJsonlTests
         {
             new(
                 "query lessons",
-                () => new QueryCommands().Lessons(
-                    new(),
-                    new(),
-                    both,
-                    default)),
+                () => CliTestHost.Run(["query", "lessons", "--json", "--jsonl"])),
             new(
                 "query free-hours",
-                () => new QueryCommands().FreeHours(
-                    new(),
-                    new(),
-                    both,
-                    default)),
+                () => CliTestHost.Run(["query", "free-hours", "--json", "--jsonl"])),
             new(
                 "export teachers-excel",
                 () => new ExportCommands().TeachersExcel(
@@ -2206,33 +2319,15 @@ public sealed class CliJsonlTests
     private static TestTempDirectory NewHistoryDirectory() => new("registry-history-tests");
 
 
-    private sealed class FixtureQuery : QueryCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
-            {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
-    }
-
     private sealed class FixtureCalendar(CalendarFake provider) : CalendarCommands
     {
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                var loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             services.Configure<StudyYearOptions>(x =>
             {
@@ -2253,10 +2348,10 @@ public sealed class CliJsonlTests
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                var loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             services.Configure<StudyYearOptions>(x =>
             {

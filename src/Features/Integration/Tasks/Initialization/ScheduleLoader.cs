@@ -4,16 +4,13 @@ using System.Security.Cryptography;
 using System.Text;
 using ClosedXML.Excel;
 using FmiWebsiteInterop.Teachers;
-using FmiScheduleImport;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Builders;
 using ScheduleLib.Excel.Helper;
-using ScheduleLib.Helper;
 using ScheduleLib.Helper.Excel;
 using ScheduleLib.Helper.Parsing;
 using ScheduleLib.Parsing;
 using ScheduleLib.Parsing.Excel;
-using ScheduleLib.Parsing.WordDoc;
 using ScheduleLib.Theses.Parsing;
 using TruePath;
 
@@ -25,7 +22,7 @@ public sealed class ScheduleLoader
     public string ConfigurationIdentity { get; set; } = "";
     public List<IScheduleLoaderComponent> Components { get; set; } = new();
 
-    public async ValueTask Load(
+    public async ValueTask<Schedule> Load(
         ScheduleImportContext context,
         CancellationToken cancellationToken,
         bool bypassCache = false)
@@ -39,66 +36,16 @@ public sealed class ScheduleLoader
                 wait: true)
             : null;
         string? hashHex = null;
+        if (CachedPath != null)
         {
-            bool shouldComputeHash = CachedPath != null;
-            if (shouldComputeHash)
-            {
-                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                hasher.AppendFileName(ConfigurationIdentity);
-                foreach (var loader in Components)
-                {
-                    hasher.AppendFileName(loader.GetType().FullName!);
-                    await loader.Hash(hasher, cancellationToken);
-                }
-                // The implicit split configuration participates in the hash: editing it
-                // invalidates the cache instead of silently reusing one built without
-                // the assignments.
-                hasher.AppendImplicitSplitConfig(context.Schedule.ImplicitSplitConfig);
-                hashHex = hasher.ToHexString();
-            }
+            hashHex = await ComputeHash(context, cancellationToken);
         }
 
         if (!bypassCache)
         {
-            if (CachedPath is { } existingPath)
+            if (await TryReadCache(hashHex, cancellationToken) is { } cached)
             {
-                if (File.Exists(existingPath))
-                {
-                    SerializationModels.ScheduleModel? model = null;
-                    try
-                    {
-                        await using var input = new FileStream(
-                            existingPath,
-                            FileMode.Open,
-                            FileAccess.Read,
-                            FileShare.Read | FileShare.Delete);
-                        model = await ScheduleSerializer.Deserialize(input, cancellationToken);
-                    }
-                    catch (System.Text.Json.JsonException) { }
-                    catch (InvalidDataException) { }
-                    if (model is not null && model.Hash == hashHex)
-                    {
-                        ScheduleSerializer.AddToBuilder(
-                            context.Schedule,
-                            model,
-                            context.CourseNameUnifierModule);
-                        // Cache models already contain the explicit PDF cohort assignments;
-                        // reuse the same import policy before the builder validates them.
-                        if (Components.OfType<DirectoryScheduleLoaderComponent>()
-                            .Any(component =>
-                                Directory.EnumerateFiles(
-                                        path: component.DirectoryPath.Value,
-                                        searchPattern: "*.pdf",
-                                        SearchOption.AllDirectories)
-                                    .Any()))
-                        {
-                            context.Schedule.ImplicitSplitConfig = ElectiveCohorts.CreateSplitConfig(
-                                context.Schedule.ImplicitSplitConfig ?? ScheduleDefaults.Config.ImplicitSplitConfig);
-                        }
-
-                        return;
-                    }
-                }
+                return cached;
             }
         }
 
@@ -107,15 +54,72 @@ public sealed class ScheduleLoader
             await loader.Apply(context, cancellationToken);
         }
 
+        var schedule = context.Schedule.Build();
         if (CachedPath is { } destination)
         {
-            var schedule = context.Schedule.Build();
             await ScheduleSerializer.Serialize()
                 .Input(schedule)
                 .Output(destination)
                 .Hash(hashHex!)
                 .ExecuteAsync(cancellationToken);
         }
+        return schedule;
+    }
+
+    private async ValueTask<string> ComputeHash(ScheduleImportContext context, CancellationToken cancellationToken)
+    {
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hasher.AppendFileName(ConfigurationIdentity);
+        foreach (var loader in Components)
+        {
+            hasher.AppendFileName(loader.GetType().FullName!);
+            await loader.Hash(hasher, cancellationToken);
+        }
+        // The implicit split configuration participates in the hash: editing it
+        // invalidates the cache instead of silently reusing one built without
+        // the assignments.
+        hasher.AppendImplicitSplitConfig(context.Schedule.ImplicitSplitConfig);
+        return hasher.ToHexString();
+    }
+
+    private async ValueTask<Schedule?> TryReadCache(
+        string? hashHex,
+        CancellationToken cancellationToken)
+    {
+        if (CachedPath is not { } existingPath)
+        {
+            return null;
+        }
+        if (!File.Exists(existingPath))
+        {
+            return null;
+        }
+
+        SerializationModels.ScheduleModel model;
+        try
+        {
+            await using var input = new FileStream(
+                existingPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete);
+            model = await ScheduleSerializer.Deserialize(input, cancellationToken);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+
+        if (model.Hash != hashHex)
+        {
+            return null;
+        }
+
+        return SerializationModels.ConvertToSchedule(model);
     }
 }
 
@@ -264,13 +268,22 @@ public sealed class ConsultationsLoaderComponent(
     {
         if (_docStream is null)
         {
-            _docStream = new();
-            var progress = await _driveFileLoader.Load(
-                _docStream,
-                fileId,
-                DriveFileType.Excel,
-                cancellationToken);
-            progress.ThrowIfNotComplete();
+            var downloaded = new MemoryStream();
+            try
+            {
+                var progress = await _driveFileLoader.Load(
+                    downloaded,
+                    fileId,
+                    DriveFileType.Excel,
+                    cancellationToken);
+                progress.ThrowIfNotComplete();
+                _docStream = downloaded;
+            }
+            catch
+            {
+                downloaded.Dispose();
+                throw;
+            }
         }
         _docStream.Seek(0, SeekOrigin.Begin);
         return _docStream;
@@ -480,13 +493,8 @@ public static class HashHelper
             return Convert.ToHexStringLower(hash.Span);
         }
 
-        /// <summary>
-        /// Feeds an <see cref="ImplicitSplitConfig"/> into the schedule cache hash
-        /// member by member, without a string round-trip. Scope and course order
-        /// carry no meaning, so both are normalized: the same configuration
-        /// produces the same hash regardless of how it was written down.
-        /// A null config hashes distinctly from an empty one.
-        /// </summary>
+        // Scope and course order carry no meaning, so both are normalized: the same configuration
+        // hashes the same however it was written down. A null config hashes distinctly from an empty one.
         public void AppendImplicitSplitConfig(ImplicitSplitConfig? config)
         {
             if (config is null)
@@ -579,7 +587,6 @@ public static class HashHelper
                         static a => a.Value));
             }
 
-            // Evaluates comparisons in order and stops at the first that tells the operands apart.
             static int FirstDifference(params ReadOnlySpan<Func<int>> comparisons)
             {
                 foreach (var compare in comparisons)

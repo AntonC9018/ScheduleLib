@@ -3,67 +3,40 @@ using ScheduleLib.Application.Core;
 
 namespace ScheduleLib.Cli;
 
-/// <summary>Shared source/cache setup for query and export slices. Project settings
-/// can supply their resolved root; CLI paths resolve from the invocation directory.</summary>
 public static class CliRuntime
 {
-    public static string ResolvePath(string path)
+    public static string ResolvePath(string path) => ResolvePath(path: path, basePath: Environment.CurrentDirectory);
+
+    public static string ResolvePath(string path, string basePath)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
             throw new EmptyDirectoryPathException(path);
         }
 
-        return Path.GetFullPath(path);
+        return Path.GetFullPath(path: path, basePath: basePath);
     }
 
-    public static IServiceCollection CreateServices(
-        SourceArguments source,
-        Action<IServiceCollection> configure,
-        string? projectDirectory = null)
+    // Relative paths resolve from the invocation directory now, so later directory changes do not move them.
+    public static ScheduleSource ResolveSource(SourceArguments source)
     {
-        string ResolveDataDirectory()
-        {
-            if (source.DataDirectory is { } path)
-            {
-                return ResolvePath(path);
-            }
+        return ScheduleSourceSelection.From(source)
+            .Resolve();
+    }
 
-            return Path.Combine(AppContext.BaseDirectory, "data");
-        }
-
-        string ResolveCacheDirectory()
-        {
-            if (source.CacheDirectory is { } path)
-            {
-                return ResolvePath(path);
-            }
-
-            var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return Path.Combine(
-                localApplicationData,
-                "ScheduleLib",
-                "cache");
-        }
-
-        var dataDirectory = ResolveDataDirectory();
-        var cacheDirectory = ResolveCacheDirectory();
-
-        if (!Directory.Exists(dataDirectory))
-        {
-            throw new ScheduleSourceDirectoryNotFoundException(dataDirectory);
-        }
-
+    /// <summary>A container of its own, for commands that do not run through the root container yet.</summary>
+    public static IServiceCollection CreateServices(Action<IServiceCollection> configure)
+    {
         var services = new ServiceCollection();
         configure(services);
-        GoogleAuthentication.Register(services);
-        services.Configure<ScheduleBuilderInitializerOptions>(x =>
-        {
-            x.DataDirectory = dataDirectory;
-            x.CacheDirectory = cacheDirectory;
-            x.UseCache = !source.NoCache;
-        });
+        AddCliServices(services);
         return services;
+    }
+
+    public static void AddCliServices(IServiceCollection services)
+    {
+        CliLogging.Register(services);
+        GoogleAuthentication.Register(services);
     }
 
     internal sealed class EmptyDirectoryPathException : ArgumentException

@@ -287,10 +287,6 @@ public static class LessonBuilderHelper
     {
         public void Date(DateOnly date)
         {
-            // if (date == default)
-            // {
-            //     throw new ArgumentException("Date must not be default", nameof(date));
-            // }
             b.Model.Date.Date = date;
         }
 
@@ -474,7 +470,7 @@ public static class LessonBuilderHelper
                     }
                 }
 
-                Group Group1(in LessonBuilderModelDataBase lesson, int i)
+                GroupBuilderModel Group1(in LessonBuilderModelDataBase lesson, int i)
                 {
                     return s.Groups.Ref(lesson.Group.Groups[i].Value);
                 }
@@ -555,7 +551,7 @@ public static class LessonBuilderHelper
         ret.Model.Data = modelData;
 
         ref var subGroup = ref ret.Model.Group.SubGroup;
-        subGroup = s.RemapSubGroup(subGroup);
+        subGroup = s.Remappings.RemapSubGroup(subGroup);
 
         ret.InitLookup();
         return ret;

@@ -15,34 +15,34 @@ public sealed class SettingsTests
     public async Task LabSubGroupMergeSettingIsOptInGlobalAndUsesUserProjectLayering()
     {
         using var files = new SettingsFixture();
-        using (var defaults = await files.Load(new()))
-        {
-            var global = defaults.GetGlobal(ScheduleDerivationConfig.Key);
-            bool? condition = global!.AutoMergeLabSubGroups;
-            Assert.False(condition);
-        }
+        var defaults = await files.Load(new());
+        var global = defaults.GetGlobal(ScheduleDerivationConfig.Key);
+        bool? condition = global!.AutoMergeLabSubGroups;
+        Assert.False(condition);
 
         await files.User(
             """{"schemaVersion":1,"defaults":{"ScheduleDerivationConfig":{"autoMergeLabSubGroups":true}}}""");
         await files.Project(
             """{"schemaVersion":1,"defaults":{"ScheduleDerivationConfig":{"autoMergeLabSubGroups":null}}}""");
-        using (var settings = await files.Load(new()
+        var settings = await files.Load(new()
         {
             Profile = TestProfiles.Owner,
-        }))
+        });
+        var global2 = settings.GetGlobal(ScheduleDerivationConfig.Key);
+        bool? condition2 = global2!.AutoMergeLabSubGroups;
+        Assert.True(condition2);
+        var services = new ServiceCollection();
+        services.AddConfigsServices();
+        settings.ConfigureServices(services);
+        await using (var provider = services.BuildServiceProvider())
         {
-            var global2 = settings.GetGlobal(ScheduleDerivationConfig.Key);
-            bool? condition2 = global2!.AutoMergeLabSubGroups;
-            Assert.True(condition2);
-            var services = new ServiceCollection();
-            services.AddConfigsServices();
-            settings.ConfigureServices(services);
-            using var provider = services.BuildServiceProvider();
-            Assert.True(provider.GetRequiredService<IOptions<ScheduleDerivationOptions>>().Value.AutoMergeLabSubGroups);
+            await using var scope = provider.CreateAsyncScope();
+            var derivation = scope.ServiceProvider.GetRequiredService<ScheduleDerivationOptions>();
+            Assert.True(derivation.AutoMergeLabSubGroups);
         }
         await files.Project(
             """{"schemaVersion":1,"defaults":{"ScheduleDerivationConfig":{"autoMergeLabSubGroups":false}}}""");
-        using var overridden = await files.Load(new()
+        var overridden = await files.Load(new()
         {
             Profile = TestProfiles.OtherTeacher,
         });
@@ -68,20 +68,18 @@ public sealed class SettingsTests
     public async Task AttendanceWorkbookComesFromProfileInsteadOfPersonalCodedPath()
     {
         using var files = new SettingsFixture();
-        using (var defaults = await files.Load(new()
+        var defaults = await files.Load(new()
         {
             Profile = TestProfiles.Owner,
-        }))
-        {
-            Assert.Empty(defaults.Get(LessonAttendanceConfig.Key)?.Sources ?? []);
-        }
+        });
+        Assert.Empty(defaults.Get(LessonAttendanceConfig.Key)?.Sources ?? []);
 
         await files.Project(
             """
             {"schemaVersion":1,"profiles":{"Curmanschii Anton":{"LessonAttendanceConfig":{
             "sources":[{"filePath":"private-attendance.xlsx","repeatedCourseBehavior":"Error","cellValueFormat":"IgnoreGrade"}]}}}}
             """);
-        using var settings = await files.Load(new()
+        var settings = await files.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
@@ -105,7 +103,7 @@ public sealed class SettingsTests
     public async Task RegistryAnalysisTeachersHaveSeparateSelectableProfiles(string teacher)
     {
         using var files = new SettingsFixture();
-        using var settings = await files.Load(new()
+        var settings = await files.Load(new()
         {
             Profile = teacher,
         });
@@ -140,7 +138,7 @@ public sealed class SettingsTests
             {"schemaVersion":1,"defaults":{"GoogleCalendarConfig":{"calendarName":"project"}},
             "profiles":{"Curmanschii Anton":{"GoogleCalendarConfig":{"calendarName":"project-profile"}}}}
             """);
-        using var global = await files.Load(new());
+        var global = await files.Load(new());
         string expected4 = "project";
         var get = global.Get(GoogleCalendarConfig.Key);
         string? actual3 = get!.CalendarName;
@@ -155,7 +153,7 @@ public sealed class SettingsTests
         Assert.Equal(
             expected: expected5,
             actual: actual4);
-        using var teacher = await files.Load(new()
+        var teacher = await files.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
@@ -163,7 +161,7 @@ public sealed class SettingsTests
         var get3 = teacher.Get(GoogleCalendarConfig.Key);
         string? actual5 = get3!.CalendarName;
         Assert.Equal(expected: expected6, actual: actual5);
-        using var cli = await files.Load(
+        var cli = await files.Load(
             new()
             {
                 Profile = TestProfiles.Owner,
@@ -193,11 +191,16 @@ public sealed class SettingsTests
         Assert.Equal(
             expected: expected3,
             actual: actual2);
-        var services = new ServiceCollection();
-        services.AddConfigsServices();
-        services.AddOnlineRegistry();
-        teacher.ConfigureServices(services);
-        using var provider = services.BuildServiceProvider();
+        static ServiceProvider BuildProvider(ResolvedSettings settings)
+        {
+            var services = new ServiceCollection();
+            services.AddConfigsServices();
+            services.AddOnlineRegistry();
+            settings.ConfigureServices(services);
+            return services.BuildServiceProvider();
+        }
+
+        using var provider = BuildProvider(teacher);
         using var scope = provider.CreateScope();
         string expected8 = "project-profile";
         var get5 = scope.ServiceProvider.GetRequiredService<DataProvider>()
@@ -214,13 +217,13 @@ public sealed class SettingsTests
             expected: TestProfiles.Owner,
             actual: scope.ServiceProvider.GetRequiredService<TeacherLayerConfig>().TeacherName
                 .ToString());
-        // Switching teacher scopes uses that teacher's path, rather than reusing the selected teacher's settings.
-        await using var other = provider.CreateMarkerScope(x =>
+        // Selecting another teacher uses that teacher's path, rather than reusing the first teacher's settings.
+        var otherTeacher = await files.Load(new()
         {
-            var teacherLayerConfig = x;
-            var parse = ScheduleLib.Parsing.NameHelper.Parse(TestProfiles.OtherTeacher);
-            teacherLayerConfig.TeacherName = parse;
+            Profile = TestProfiles.OtherTeacher,
         });
+        using var otherProvider = BuildProvider(otherTeacher);
+        using var other = otherProvider.CreateScope();
 
         Assert.Null(other.ServiceProvider
             .GetRequiredService<DataProvider>()
@@ -249,7 +252,7 @@ public sealed class SettingsTests
             "LessonAttendanceConfig":{"sources":[{"filePath":"../user/shared.xlsx","repeatedCourseBehavior":"Error"},{"filePath":"new.xlsx"}]},
             "LessonTopicsConfig":{"sources":[{"$type":"ManifestLessonTopicSourceDefinition","path":"topics"}]}}}
             """);
-        using var settings = await files.Load(new());
+        var settings = await files.Load(new());
         string expected2 = "user";
         var get = settings.Get(GoogleCalendarConfig.Key);
         string? actual2 = get!.CalendarName;
@@ -307,12 +310,12 @@ public sealed class SettingsTests
             path: Path.Combine(nested, CliSettings.FileName),
             contents: """{"schemaVersion":1}""");
         var cwd = Environment.CurrentDirectory;
-        using var nearest = await CliSettings.Load(
+        var nearest = await CliSettings.Load(
             new(),
             invocationDirectory: Path.Combine(nested, "child"),
             userFile: files.UserFile);
         Assert.Equal(expected: nested, actual: nearest.ProjectDirectory);
-        using var explicitRoot = await CliSettings.Load(
+        var explicitRoot = await CliSettings.Load(
             new()
             {
                 Project = "../../user",
@@ -370,12 +373,12 @@ public sealed class SettingsTests
         using var files = new SettingsFixture();
         await files.Project(
             """{"schemaVersion":1,"defaults":{"RegistryLessonFilterConfig":{"skipAttendance":"Zi"}}}""");
-        using var global = await files.Load(new());
+        var global = await files.Load(new());
         Assert.Equal(
             expected: "Zi",
             actual: global.Get(RegistryLessonFilterConfig.Key)!.SkipAttendance
                 .ToString());
-        using var teacher = await files.Load(new()
+        var teacher = await files.Load(new()
         {
             Profile = "Iatasina Tamara",
         });
@@ -386,10 +389,39 @@ public sealed class SettingsTests
     }
 
     [Fact]
+    public async Task RootLoadsReadTheRootTreeWithoutChangingIt()
+    {
+        static int CountNodes(MutableNode node) => 1 + node.ChildNodes.Sum(CountNodes);
+
+        using var files = new SettingsFixture();
+        await files.Project(
+            """{"schemaVersion":1,"defaults":{"GoogleCalendarConfig":{"calendarName":"project"}}}""");
+        using var run = new CliRun();
+        await using var services = new CliRootServices(run, overrides: null);
+        var tree = services.Root.GetRequiredService<TreeBuilder>();
+        var nodes = CountNodes(tree.BaseNode);
+        var loader = services.Root.GetRequiredService<SettingsLoader>();
+        var project = Path.Combine(files.Root, "project");
+
+        var defaults = await loader.Load(new(ProjectPath: project), CancellationToken.None);
+        var teacher = await loader.Load(
+            new(ProjectPath: project, Profile: "Iatasina Tamara", CalendarName: "cli"),
+            CancellationToken.None);
+
+        Assert.Same(expected: tree, actual: defaults.Tree);
+        Assert.Same(expected: tree, actual: teacher.Tree);
+        Assert.Equal(expected: nodes, actual: CountNodes(tree.BaseNode));
+        var defaultCalendar = defaults.Get(GoogleCalendarConfig.Key)!.CalendarName;
+        var teacherCalendar = teacher.Get(GoogleCalendarConfig.Key)!.CalendarName;
+        Assert.Equal(expected: "project", actual: defaultCalendar);
+        Assert.Equal(expected: "cli", actual: teacherCalendar);
+    }
+
+    [Fact]
     public async Task InspectionRedactsExistingCodeSecrets()
     {
         using var files = new SettingsFixture();
-        using var settings = await files.Load(new());
+        var settings = await files.Load(new());
         settings.Tree.Defaults.Moodle()
             .ConfigureValue(x =>
                 x.Credentials = new ScheduleLib.Scraping.Common.Config.ValueCredentialsSource
@@ -410,7 +442,7 @@ public sealed class SettingsTests
     public async Task DesktopSerializerContractRemainsUnchanged()
     {
         using var files = new SettingsFixture();
-        using var settings = await files.Load(new());
+        var settings = await files.Load(new());
         var services = new ServiceCollection();
         services.AddConfigsServices();
         services.AddOnlineRegistry();
@@ -545,9 +577,9 @@ public sealed class SettingsTests
             Console.SetOut(output);
             Assert.Equal(
                 expected: 1,
-                actual: await CliHost.RunCore(
+                actual: await CliTestHost.Run(
                     ["config", "profiles", "--json"],
-                    runner =>
+                    runner: runner =>
                     {
                         runner.Configure(builder =>
                         {
@@ -646,7 +678,7 @@ public sealed class SettingsTests
         {
             for (var i = 0; i < 8; i++)
             {
-                using var settings = await CliSettings.Load(
+                var settings = await CliSettings.Load(
                     new(),
                     invocationDirectory: Path.Combine(files.Root, "project"),
                     userFile: files.UserFile,
@@ -684,11 +716,11 @@ public sealed class SettingsTests
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var
-                    scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                    loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             services.Configure<ScheduleLib.Dates.StudyYearOptions>(x =>
             {

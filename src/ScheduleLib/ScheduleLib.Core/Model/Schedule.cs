@@ -12,15 +12,37 @@ namespace ScheduleLib;
 
 public sealed class Schedule
 {
-    public required ImmutableArray<WeeklyLesson> WeeklyLessons { get; init; }
-    public required ImmutableArray<OneTimeLesson> OneTimeLessons { get; init; }
-    public required ImmutableArray<Group> Groups { get; init; }
-    public required ImmutableArray<Teacher> Teachers { get; init; }
-    public required ImmutableArray<Course> Courses { get; init; }
-    public required ImmutableArray<Period> Periods { get; init; }
-    public ImmutableArray<DetectedLabSubGroupMerge> AutomaticLabSubGroupMerges { get; init; } = [];
-    public ImmutableArray<LabSubGroupMergeDiagnostic> LabSubGroupMergeDiagnostics { get; init; } = [];
-    public ImmutableHashSet<WeeklyLessonId> SuppressedWeeklyLessons { get; init; } = [];
+    public readonly ImmutableArray<WeeklyLesson> WeeklyLessons;
+    public readonly ImmutableArray<OneTimeLesson> OneTimeLessons;
+    public readonly ImmutableArray<Group> Groups;
+    public readonly ImmutableArray<Teacher> Teachers;
+    public readonly ImmutableArray<Course> Courses;
+    public readonly ImmutableArray<Period> Periods;
+    public readonly ImmutableArray<DetectedLabSubGroupMerge> AutomaticLabSubGroupMerges;
+    public readonly ImmutableArray<LabSubGroupMergeDiagnostic> LabSubGroupMergeDiagnostics;
+    public readonly ImmutableHashSet<WeeklyLessonId> SuppressedWeeklyLessons;
+
+    public Schedule(
+        ImmutableArray<WeeklyLesson> weeklyLessons,
+        ImmutableArray<OneTimeLesson> oneTimeLessons,
+        ImmutableArray<Group> groups,
+        ImmutableArray<Teacher> teachers,
+        ImmutableArray<Course> courses,
+        ImmutableArray<Period> periods,
+        ImmutableArray<DetectedLabSubGroupMerge>? automaticLabSubGroupMerges = null,
+        ImmutableArray<LabSubGroupMergeDiagnostic>? labSubGroupMergeDiagnostics = null,
+        ImmutableHashSet<WeeklyLessonId>? suppressedWeeklyLessons = null)
+    {
+        WeeklyLessons = weeklyLessons;
+        OneTimeLessons = oneTimeLessons;
+        Groups = groups;
+        Teachers = teachers;
+        Courses = courses;
+        Periods = periods;
+        AutomaticLabSubGroupMerges = automaticLabSubGroupMerges ?? [];
+        LabSubGroupMergeDiagnostics = labSubGroupMergeDiagnostics ?? [];
+        SuppressedWeeklyLessons = suppressedWeeklyLessons ?? [];
+    }
 
     public bool IsLessonActive(AnyLessonId id)
     {
@@ -38,15 +60,13 @@ public sealed class Schedule
         return true;
     }
 
-    public static readonly Schedule Empty = new()
-    {
-        WeeklyLessons = [],
-        OneTimeLessons = [],
-        Groups = [],
-        Teachers = [],
-        Courses = [],
-        Periods = [],
-    };
+    public static readonly Schedule Empty = new(
+        weeklyLessons: [],
+        oneTimeLessons: [],
+        groups: [],
+        teachers: [],
+        courses: [],
+        periods: []);
 }
 
 public readonly struct Accessor<T, TId> : IAccessor<Accessor<T, TId>, T>
@@ -367,18 +387,36 @@ public readonly record struct AllLessonsEnumerable
     }
 }
 
-public record struct WeeklyLessonDate()
+public readonly record struct WeeklyLessonDate
 {
-    public Parity Parity = Parity.EveryWeek;
-    public required DayOfWeek DayOfWeek;
-    public required TimeSlot TimeSlot;
-    public required PeriodId Period;
+    public readonly Parity Parity;
+    public readonly DayOfWeek DayOfWeek;
+    public readonly TimeSlot TimeSlot;
+    public readonly PeriodId Period;
+
+    public WeeklyLessonDate(
+        DayOfWeek dayOfWeek,
+        TimeSlot timeSlot,
+        PeriodId period,
+        Parity parity = Parity.EveryWeek)
+    {
+        Parity = parity;
+        DayOfWeek = dayOfWeek;
+        TimeSlot = timeSlot;
+        Period = period;
+    }
 }
 
-public record struct OneTimeLessonDate
+public readonly record struct OneTimeLessonDate
 {
-    public required DateOnly Date;
-    public required TimeSlot TimeSlot;
+    public readonly DateOnly Date;
+    public readonly TimeSlot TimeSlot;
+
+    public OneTimeLessonDate(DateOnly date, TimeSlot timeSlot)
+    {
+        Date = date;
+        TimeSlot = timeSlot;
+    }
 }
 
 [InlineArray(_Capacity)]
@@ -388,12 +426,10 @@ internal struct LessonGroupsImpl
     public GroupId _value;
 }
 
-// [StructLayout(LayoutKind.Sequential)]
 public struct LessonGroups : IEnumerable<GroupId>, IEquatable<LessonGroups>
 {
     private LessonGroupsImpl _impl;
 
-    // indexer
     public GroupId this[int index]
     {
         readonly get => _impl[index];
@@ -593,41 +629,74 @@ public readonly record struct CourseId(int Id)
     public bool IsInvalid => this == Invalid;
 }
 
-public record struct Course
+public readonly record struct Course
 {
     public string FullName => Names[0];
 
     /// <summary>
     /// Sorted from longest to least long.
     /// </summary>
-    public required ImmutableArray<string> Names;
+    public readonly ImmutableArray<string> Names;
+
+    public Course(ImmutableArray<string> names)
+    {
+        Names = names;
+    }
 }
 
-public record struct LessonData()
+public readonly record struct LessonData
 {
     // Always ordered with .Ordered()
-    public required LessonGroups Groups;
-    public required CourseId Course;
+    public readonly LessonGroups Groups;
+    public readonly CourseId Course;
 
+    // Compared by sequence, so that equal lessons with distinct arrays are equal.
     private readonly SequenceComparableImmutableArray<TeacherId> _teachers;
 
-    public required ImmutableArray<TeacherId> Teachers
+    public readonly RoomId Room;
+    public readonly LessonType Type;
+    public readonly SubGroup SubGroup;
+    public readonly Specialization Specialization;
+    public readonly Alternative Alternative;
+
+    public LessonData(
+        LessonGroups groups,
+        CourseId course,
+        ImmutableArray<TeacherId> teachers,
+        RoomId room,
+        LessonType type,
+        SubGroup subGroup = default,
+        Specialization specialization = default,
+        Alternative alternative = default)
     {
-        get => _teachers.Array;
-        init => _teachers = new(value);
+        Groups = groups;
+        Course = course;
+        _teachers = new(teachers);
+        Room = room;
+        Type = type;
+        SubGroup = subGroup;
+        Specialization = specialization;
+        Alternative = alternative;
     }
 
-    public required RoomId Room;
-    public required LessonType Type;
+    public ImmutableArray<TeacherId> Teachers => _teachers.Array;
+    public GroupId Group => Groups.Group0;
 
-    public SubGroup SubGroup = SubGroup.All;
-    public Specialization Specialization = Specialization.All;
-    public Alternative Alternative = Alternative.All;
-    public readonly GroupId Group => Groups.Group0;
+    public LessonData WithGroupsAndSubGroup(LessonGroups groups, SubGroup subGroup)
+    {
+        return new(
+            groups: groups,
+            course: Course,
+            teachers: Teachers,
+            room: Room,
+            type: Type,
+            subGroup: subGroup,
+            specialization: Specialization,
+            alternative: Alternative);
+    }
 }
 
 /// <summary>
-/// One student-partition axis of a <see cref="GroupPartitionKey"/>.
 /// Closed set on purpose: no extensible-dimension support, just an abstraction
 /// so the per-site dimension loops stay unified.
 /// </summary>
@@ -639,8 +708,8 @@ public enum PartitionDimension
 }
 
 /// <summary>
-/// The value on one <see cref="PartitionDimension"/>. Wraps a string for now;
-/// every dimension type converts implicitly. A null value means "all".
+/// Wraps a string for now; every dimension type converts implicitly.
+/// A null value means "all".
 /// </summary>
 public readonly record struct PartitionKey
 {
@@ -659,9 +728,6 @@ public readonly record struct PartitionKey
 
 public static class PartitionDimensions
 {
-    /// <summary>
-    /// Every dimension in storage order.
-    /// </summary>
     public static ReadOnlySpan<PartitionDimension> All
     {
         get
@@ -675,9 +741,6 @@ public static class PartitionDimensions
         }
     }
 
-    /// <summary>
-    /// Alternative first, then specialization, then subgroup.
-    /// </summary>
     public static ReadOnlySpan<PartitionDimension> DisplayOrder
     {
         get
@@ -693,9 +756,7 @@ public static class PartitionDimensions
 }
 
 /// <summary>
-/// Combines the subgroup, specialization and alternative values a lesson targets
-/// into one identity. Used wherever equality or grouping must consider all fields.
-/// Not serialized.
+/// Used wherever equality or grouping must consider all fields. Not serialized.
 /// </summary>
 public readonly record struct GroupPartitionKey(
     SubGroup SubGroup,
@@ -732,9 +793,6 @@ public static class LessonDataExtensions
 
     extension(in GroupPartitionKey key)
     {
-        /// <summary>
-        /// The key's value on one partition dimension.
-        /// </summary>
         public PartitionKey GetPartitionDimension(PartitionDimension dimension)
         {
             return dimension switch
@@ -746,10 +804,7 @@ public static class LessonDataExtensions
             };
         }
 
-        /// <summary>
-        /// Alternative first, then the specialization, then the subgroup.
-        /// Null when the key targets everything.
-        /// </summary>
+        /// <summary>Null when the key targets everything.</summary>
         public string? ToDisplayString(string separator = ", ")
         {
             var parts = new List<string>(3);
@@ -817,21 +872,38 @@ public readonly record struct OneTimeLessonId(int Id)
     public AnyLessonId AsAny() => new(LessonRegularity.OneTime, Id);
 }
 
-public record struct LessonBase
+public readonly record struct LessonBase
 {
-    public required LessonData Data;
+    public readonly LessonData Data;
+
+    public LessonBase(LessonData data)
+    {
+        Data = data;
+    }
 }
 
-public record struct WeeklyLesson
+public readonly record struct WeeklyLesson
 {
-    public required LessonBase Base;
-    public required WeeklyLessonDate Date;
+    public readonly LessonBase Base;
+    public readonly WeeklyLessonDate Date;
+
+    public WeeklyLesson(LessonBase @base, WeeklyLessonDate date)
+    {
+        Base = @base;
+        Date = date;
+    }
 }
 
-public record struct OneTimeLesson
+public readonly record struct OneTimeLesson
 {
-    public required LessonBase Base;
-    public required OneTimeLessonDate Date;
+    public readonly LessonBase Base;
+    public readonly OneTimeLessonDate Date;
+
+    public OneTimeLesson(LessonBase @base, OneTimeLessonDate date)
+    {
+        Base = @base;
+        Date = date;
+    }
 }
 
 public interface ILessonRef<TSelf, T>
@@ -904,7 +976,6 @@ public readonly record struct SubGroup
 }
 
 /// <summary>
-/// A restriction of a lesson to one specialization of study.
 /// <see cref="All"/> means the lesson carries no specialization restriction.
 /// Backed by a string, because schedule sources may add new names over time.
 /// Known values live as extension properties on this type in ScheduleDefaults;
@@ -990,9 +1061,7 @@ public static class Specializations
     }
 
     /// <summary>
-    /// Resolves a raw label against the built-in values, falling back to the
-    /// configured registry (which may be null). Chained built-in
-    /// <c>||</c> registry <c>TryFromValue</c> checks stay here so call sites
+    /// Chained built-in <c>||</c> registry <c>TryFromValue</c> checks stay here so call sites
     /// don't inline the double disjunction.
     /// </summary>
     public static bool TryResolveSpecialization(
@@ -1183,30 +1252,84 @@ public sealed class Group
     /// <summary>
     /// Does not contain the language
     /// </summary>
-    public required string Name;
+    public readonly string Name;
 
-    public required Grade Grade;
-    public required int GroupNumber;
-    public required QualificationType QualificationType;
-    public required Faculty Faculty;
-    public required AttendanceMode AttendanceMode;
-    public Specialty Specialty = default;
-    public required Language Language;
+    public readonly Grade Grade;
+    public readonly int GroupNumber;
+    public readonly QualificationType QualificationType;
+    public readonly Faculty Faculty;
+    public readonly AttendanceMode AttendanceMode;
+    public readonly Specialty Specialty;
+    public readonly Language Language;
+
+    public Group(
+        string name,
+        Grade grade,
+        int groupNumber,
+        QualificationType qualificationType,
+        Faculty faculty,
+        AttendanceMode attendanceMode,
+        Language language,
+        Specialty specialty = default)
+    {
+        Name = name;
+        Grade = grade;
+        GroupNumber = groupNumber;
+        QualificationType = qualificationType;
+        Faculty = faculty;
+        AttendanceMode = attendanceMode;
+        Language = language;
+        Specialty = specialty;
+    }
+
+    public GroupCategory Category => new(Grade, Faculty, AttendanceMode, QualificationType);
+}
+
+public readonly record struct GroupCategory
+{
+    public readonly Grade Grade;
+    public readonly Faculty Faculty;
+    public readonly AttendanceMode AttendanceMode;
+    public readonly QualificationType QualificationType;
+
+    public GroupCategory(
+        Grade grade,
+        Faculty faculty,
+        AttendanceMode attendanceMode,
+        QualificationType qualificationType)
+    {
+        Grade = grade;
+        Faculty = faculty;
+        AttendanceMode = attendanceMode;
+        QualificationType = qualificationType;
+    }
 }
 
 public sealed class Teacher
 {
     // As an idea: save the origin of the value (stack trace + way to see it)
-    public required PersonName PersonName;
-    public required PersonContacts Contacts;
+    public readonly PersonName PersonName;
+    public readonly PersonContacts Contacts;
+
+    public Teacher(PersonName personName, PersonContacts contacts)
+    {
+        PersonName = personName;
+        Contacts = contacts;
+    }
 }
 
-public struct PersonName
+public readonly struct PersonName
 {
-    public required NameParts<OptionalNamePart> FirstName;
+    public readonly NameParts<OptionalNamePart> FirstName;
 
     // One is required
-    public required LastName LastName;
+    public readonly LastName LastName;
+
+    public PersonName(NameParts<OptionalNamePart> firstName, LastName lastName)
+    {
+        FirstName = firstName;
+        LastName = lastName;
+    }
 
     public NameFields AsNameFields()
     {
@@ -1225,11 +1348,21 @@ public struct PersonName
     }
 }
 
-public struct PersonContacts
+public readonly struct PersonContacts
 {
-    public string? PersonalEmail;
-    public string? CorporateEmail;
-    public string? PhoneNumber;
+    public readonly string? PersonalEmail;
+    public readonly string? CorporateEmail;
+    public readonly string? PhoneNumber;
+
+    public PersonContacts(
+        string? personalEmail = null,
+        string? corporateEmail = null,
+        string? phoneNumber = null)
+    {
+        PersonalEmail = personalEmail;
+        CorporateEmail = corporateEmail;
+        PhoneNumber = phoneNumber;
+    }
 }
 
 public static class ScheduleAccessorHelper

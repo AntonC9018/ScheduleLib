@@ -2,10 +2,10 @@ using Anton.LayeredData;
 using Anton.LayeredData.Retrieval;
 using Anton.LayeredData.TreeEnumeration;
 using Microsoft.Extensions.DependencyInjection;
+using ScheduleLib.DependencyInjection.ScopePlans;
 
 namespace ScheduleLib.Application.Config;
 
-/// <summary>Global derivation settings shared by every teacher and output.</summary>
 public sealed class ScheduleDerivationConfig : INodeData<ScheduleDerivationConfig>
 {
     public static NodeDataKey<ScheduleDerivationConfig> Key { get; } =
@@ -17,17 +17,24 @@ public sealed class ScheduleDerivationConfig : INodeData<ScheduleDerivationConfi
     {
         services.AddConfigProvider(Key);
         services.RegisterBasicOperationsAndMergers<ScheduleDerivationConfig>();
-        services.AddOptions<ScheduleDerivationOptions>()
-            .Configure<TreeBuilder, IServiceProvider>((
-                    options, tree,
-                    provider) =>
-                options.AutoMergeLabSubGroups = new NodePath([tree.BaseNode])
-                        .ConstructValue(Key, provider)?.AutoMergeLabSubGroups
-                    ?? false);
+        services.AddDerived<ScheduleDerivationOptions, CodeScheduleDerivationFactory>();
+    }
+}
+
+public sealed class CodeScheduleDerivationFactory(TreeBuilder tree) : IFactory<ScheduleDerivationOptions>
+{
+    public ScheduleDerivationOptions Create()
+    {
+        var defaults = new NodePath([tree.BaseNode]);
+        var config = defaults.ConstructValue(ScheduleDerivationConfig.Key, tree.SingletonServiceProvider);
+        return new()
+        {
+            AutoMergeLabSubGroups = config?.AutoMergeLabSubGroups ?? false,
+        };
     }
 }
 
 public sealed class ScheduleDerivationOptions
 {
-    public bool AutoMergeLabSubGroups { get; set; }
+    public bool AutoMergeLabSubGroups { get; init; }
 }

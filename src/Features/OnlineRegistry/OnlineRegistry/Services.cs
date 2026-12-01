@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using AutoConstructor.Attributes;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Parsing;
 
@@ -7,7 +6,6 @@ namespace ScheduleLib.OnlineRegistry;
 
 public interface IRegistryLessonParserErrorHandler
 {
-    // May want to pull this out.
     void CustomLessonType(ReadOnlySpan<char> ch);
 }
 

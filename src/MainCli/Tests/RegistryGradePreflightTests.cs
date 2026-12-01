@@ -140,22 +140,21 @@ public sealed class RegistryGradePreflightTests
         int posts,
         string[] statuses)
     {
-        using var settings = await CliSettings.Load(new()
+        var settings = await CliSettings.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
-        var collection = CliRuntime.CreateServices(
-            new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            },
-            AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(collection);
-        collection.Configure<ScheduleBuilderInitializerOptions>(x =>
+        var scheduleSource = CliRuntime.ResolveSource(new()
         {
-            var scheduleBuilderInitializerOptions = x;
-            scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+            NoCache = true,
+            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
+        });
+        var collection = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
+        settings.ConfigureServices(collection);
+        collection.Configure<ScheduleSourceLoaderOptions>(x =>
+        {
+            var loaderOptions = x;
+            loaderOptions.EnrichWithFullNames = false;
         });
         collection.Configure<StudyYearOptions>(x =>
         {
@@ -163,8 +162,7 @@ public sealed class RegistryGradePreflightTests
             x.Semester = Semester.Sem2;
         });
         await using var services = AppConfiguration.BuildServiceProvider(collection);
-        await services.InitializeSchedule(default);
-        await using var scope = services.CreateAsyncScope();
+        await using var scope = await services.OpenScheduleScope(scheduleSource, default);
         var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
         var lesson = schedule.EnumerateWeeklyLessons()
             .First(x =>

@@ -8,11 +8,9 @@ using ScheduleLib.Builders;
 using ScheduleLib.Excel.Helper;
 using ScheduleLib.Helper;
 using ScheduleLib.OnlineRegistry;
-using ScheduleLib.Parsing;
 using ScheduleLib.Helper.Parsing;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.Parsing.Lesson;
-using Group = ScheduleLib.Group;
 using SequencePosition = ScheduleLib.Helper.Parsing.SequencePosition;
 
 namespace OnlineRegistry.AttendanceExcel;
@@ -31,7 +29,7 @@ public sealed partial class AttendanceListsExcelParser
 {
     public static void Register(IServiceCollection services)
     {
-        services.AddSingleton<AttendanceListsExcelParser>();
+        services.AddScoped<AttendanceListsExcelParser>();
     }
 
     private readonly GroupParseContext _groupParser;
@@ -119,7 +117,7 @@ public sealed partial class AttendanceListsExcelParser
                 throw new AttendanceLessonNotFoundException(sheet.Name);
             }
 
-            ref readonly var g = ref lesson.Groups;
+            var g = lesson.Groups;
             if (!g.IsSingleGroup)
             {
                 Add(g);
@@ -264,7 +262,7 @@ public sealed partial class AttendanceListsExcelParser
         public required (SequencePosition Start, SequencePosition End)? NameRange;
         public required LessonType LessonType;
         public required GroupPartitionKey GroupPartition;
-        public required Group? Group;
+        public required string? GroupName;
     }
 
     private static ParsedName ParseName(
@@ -278,7 +276,7 @@ public sealed partial class AttendanceListsExcelParser
         bool isInParens = false;
         var lessonType = LessonType.None;
         var groupPartition = GroupPartitionKey.All;
-        Group? group = null;
+        string? groupName = null;
 
         while (!lexer.IsEmpty)
         {
@@ -354,7 +352,7 @@ public sealed partial class AttendanceListsExcelParser
             {
                 if (groupParser.TryParse(token.Value) is { } x)
                 {
-                    group = x;
+                    groupName = x.Name;
                     return true;
                 }
                 return false;
@@ -363,7 +361,7 @@ public sealed partial class AttendanceListsExcelParser
 
         return new()
         {
-            Group = group,
+            GroupName = groupName,
             LessonType = lessonType,
             NameRange = nameStart is null ? null : (nameStart.Value, nameEnd!.Value),
             GroupPartition = groupPartition,
@@ -436,11 +434,11 @@ public sealed partial class AttendanceListsExcelParser
             }
 
             var groups = new LessonGroups();
-            if (parsedName.Group is { } group)
+            if (parsedName.GroupName is { } groupName)
             {
-                if (_lookup.Group(group.Name) is not { } x)
+                if (_lookup.Group(groupName) is not { } x)
                 {
-                    throw new AttendanceGroupNotFoundException(group.Name);
+                    throw new AttendanceGroupNotFoundException(groupName);
                 }
                 groups.Add(x);
             }
@@ -585,10 +583,9 @@ public sealed partial class AttendanceListsExcelParser
                 return null;
             }
             var l = r.Lesson;
-            if (additionallyIgnoredFields.LessonType)
-            {
-                l.Type = LessonType.None;
-            }
+            var effectiveLessonType = additionallyIgnoredFields.LessonType
+                ? LessonType.None
+                : l.Type;
 
             GroupPartitionKey AttendancePartition()
             {
@@ -600,7 +597,7 @@ public sealed partial class AttendanceListsExcelParser
             }
 
             return new(
-                l.Type,
+                effectiveLessonType,
                 l.Groups,
                 AttendancePartition(),
                 l.Course);
@@ -612,33 +609,33 @@ public sealed partial class AttendanceListsExcelParser
             LessonModelDiffMask additionallyIgnoredFields,
             GroupPartitionKey? requiredPartition = null)
         {
-            var diffLesson = default(LessonData);
             var diffMask = new LessonModelDiffMask();
+            if (!key.CourseId.IsInvalid)
             {
-                if (!key.CourseId.IsInvalid)
-                {
-                    diffLesson.Course = key.CourseId;
-                    diffMask.Course = true;
-                }
+                diffMask.Course = true;
             }
+            if (key.Groups.Count > 0)
             {
-                if (key.Groups.Count > 0)
-                {
-                    diffLesson.Groups = key.Groups;
-                    diffMask.AllGroups = true;
-                }
+                diffMask.AllGroups = true;
             }
-            {
-                diffLesson.SubGroup = key.GroupPartition.SubGroup;
-                diffLesson.Specialization = key.GroupPartition.Specialization;
-                diffMask.SubGroup = true;
-            }
+            diffMask.SubGroup = true;
             if (key.LessonType != LessonType.None)
             {
-                diffLesson.Type = key.LessonType;
                 diffMask.LessonType = true;
             }
             diffMask = diffMask.Remove(additionallyIgnoredFields);
+
+            var diffCourse = !key.CourseId.IsInvalid ? key.CourseId : default;
+            var diffGroups = key.Groups.Count > 0 ? key.Groups : default;
+            var diffType = key.LessonType != LessonType.None ? key.LessonType : default;
+            var diffLesson = new LessonData(
+                groups: diffGroups,
+                course: diffCourse,
+                teachers: default,
+                room: default,
+                type: diffType,
+                subGroup: key.GroupPartition.SubGroup,
+                specialization: key.GroupPartition.Specialization);
 
             LessonData result = default;
             AnyLessonId? lessonId = null;
@@ -970,7 +967,6 @@ public sealed partial class AttendanceListsExcelParser
                     {
                         if (TryLessonType())
                         {
-                            // Select the type
                             context.Format = HeaderFormatType.LessonType;
                             continue;
                         }
@@ -1309,7 +1305,6 @@ public sealed partial class AttendanceListsExcelParser
         int maxLen = 0;
         while (!rowE.IsDone)
         {
-            // find the last cell that has any value.
             var c = rowE.Current;
             var lastNonEmpty = c.Cells()
                 .WithIndex()
@@ -1365,7 +1360,6 @@ public sealed partial class AttendanceListsExcelParser
 
         var value = cell.Value;
         var isBlank = IsEmptyCell(cell);
-        // Handle empty cells
         if (c.FirstOffset is null)
         {
             var columnNumber = cell.AsRange()
@@ -1412,7 +1406,6 @@ public sealed partial class AttendanceListsExcelParser
         }
 
         {
-            // Some sanity checks.
             Debug.Assert(!c.IsInEmptyStreak);
             Debug.Assert(c.FirstOffset.HasValue);
             var colNumber = range.FirstColumn()
@@ -1637,7 +1630,6 @@ public readonly struct ParseAttendanceListsExcelParams
     public FilteredSchedule Schedule { get; }
     public XLWorkbook Workbook { get; }
 
-    // Like this is nonsense honestly. Why do I have to care about this so much?
     public readonly /* ref readonly */ WorksheetParseParameters ParseParameters;
 
     public ParseAttendanceListsExcelParams(

@@ -60,7 +60,7 @@ public sealed class ScheduleExportTests
             .ToArray();
         Assert.True(names.Length > 5);
         Assert.Contains(names, x => x!.Contains('_')); // Existing partition artifacts.
-        Assert.Contains(names, x => x!.StartsWith("IA"));
+        Assert.Contains(names, x => x!.StartsWith("IA", StringComparison.Ordinal));
         var calendarNames = Directory.GetFiles(path: calendars, searchPattern: "*.ics")
             .Select(Path.GetFileNameWithoutExtension)
             .Order()
@@ -69,7 +69,7 @@ public sealed class ScheduleExportTests
         var skipped = calendarResult.GetProperty("warnings")
             .EnumerateArray()
             .Select(x => x.GetString()!)
-            .Where(x => x.StartsWith("Skipping calendar "))
+            .Where(x => x.StartsWith("Skipping calendar ", StringComparison.Ordinal))
             .Select(x => x["Skipping calendar ".Length..x.IndexOf(".ics:")])
             .ToArray();
         Assert.Equal(
@@ -77,10 +77,10 @@ public sealed class ScheduleExportTests
                 .Order(),
             actual: calendarNames);
         Assert.Contains(calendarNames, x => x!.Contains('_'));
-        Assert.Contains(calendarNames, x => x!.StartsWith("IA"));
+        Assert.Contains(calendarNames, x => x!.StartsWith("IA", StringComparison.Ordinal));
         var pdf = Directory.GetFiles(path: pdfs, searchPattern: "*.pdf")
             .First(x => Path.GetFileName(x)
-                .StartsWith("IA"));
+                .StartsWith("IA", StringComparison.Ordinal));
         Assert.StartsWith(
             expectedStartString: "%PDF-",
             actualString: System.Text.Encoding.ASCII.GetString(await File.ReadAllBytesAsync(pdf)));
@@ -122,15 +122,14 @@ public sealed class ScheduleExportTests
     [InlineData(true)]
     public async Task CancellationAfterFirstArtifactStopsFurtherGeneration(bool calendar)
     {
-        var services = CliRuntime.CreateServices(
-            Source(),
-            services =>
+        var scheduleSource = CliRuntime.ResolveSource(Source());
+        var services = CliRuntime.CreateServices(services =>
             {
                 AppConfiguration.ConfigureServices(services);
-                services.Configure<ScheduleBuilderInitializerOptions>(x =>
+                services.Configure<ScheduleSourceLoaderOptions>(x =>
                 {
-                    var scheduleBuilderInitializerOptions = x;
-                    scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                    var loaderOptions = x;
+                    loaderOptions.EnrichWithFullNames = false;
                 });
                 services.Configure<StudyYearOptions>(x =>
                 {
@@ -139,8 +138,7 @@ public sealed class ScheduleExportTests
                 });
             });
         await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await provider.InitializeSchedule(CancellationToken.None);
-        await using var scope = provider.CreateAsyncScope();
+        await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
         using var cancellation = new CancellationTokenSource();
         var count = 0;
 
@@ -203,7 +201,7 @@ public sealed class ScheduleExportTests
             result.GetProperty("warnings")
                 .EnumerateArray(),
             x => x.GetString()!
-                .StartsWith("Skipping calendar"));
+                .StartsWith("Skipping calendar", StringComparison.Ordinal));
 
         Assert.Empty(Directory.GetFiles(path: temp.Path, searchPattern: "*.ics"));
         Assert.Equal(expected: "caller data", actual: await File.ReadAllTextAsync(notes));
@@ -281,10 +279,10 @@ public sealed class ScheduleExportTests
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
+            services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+                var loaderOptions = x;
+                loaderOptions.EnrichWithFullNames = false;
             });
             services.Configure<StudyYearOptions>(x =>
             {

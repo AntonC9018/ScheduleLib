@@ -2,10 +2,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using ConvertDocToDocx;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.Application.Core;
-using ScheduleLib.Builders;
+using ScheduleLib;
 using ScheduleLib.Cli;
-using ScheduleLib.Dates;
+using ScheduleLib.DependencyInjection.ScopePlans;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
@@ -104,13 +103,38 @@ public sealed class QueryTests
         using var temp = new TestTempDirectory("schedulelib-tests");
         Assert.Equal(
             expected: 3,
-            actual: await new FixtureQuery().Lessons(
-                new(),
-                new()
-                {
-                    DataDirectory = temp.Path,
-                },
-                new()));
+            actual: await CliTestHost.Run(
+                ["query", "lessons", "--data-dir", temp.Path],
+                CliTestHost.FixtureSchedule));
+    }
+
+    [Theory]
+    [InlineData("lessons")]
+    [InlineData("free-hours")]
+    public async Task SettingsErrorsAreReportedBeforeSourceErrors(string command)
+    {
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        var missingProject = Path.Combine(temp.Path, "missing");
+        string[] groups = command == "free-hours" ? ["--group", "IA2301"] : [];
+        string[] invalidInputs = ["--project", missingProject, "--data-dir", " ", "--json"];
+        var original = Console.Out;
+        using var output = new StringWriter();
+        try
+        {
+            Console.SetOut(output);
+            var exit = await CliTestHost.Run(["query", command, .. groups, .. invalidInputs]);
+            using var result = JsonDocument.Parse(output.ToString());
+            Assert.Equal(expected: CliExit.InvalidConfiguration, actual: exit);
+            var error = Assert.Single(result.RootElement.GetProperty("errors")
+                .EnumerateArray());
+            Assert.Equal(
+                expected: $"Project directory does not exist: {missingProject}",
+                actual: error.GetString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
     }
 
     [Fact]
@@ -175,19 +199,6 @@ public sealed class QueryTests
         {
             Directory.Delete(directory, recursive: true);
         }
-    }
-
-    [Fact]
-    public async Task CancelledQueryReturns130BeforeLoading()
-    {
-        var cancelledExit = await new FixtureQuery().Lessons(
-            new(),
-            new(),
-            new(),
-            new CancellationToken(canceled: true));
-        Assert.Equal(
-            expected: 130,
-            actual: cancelledExit);
     }
 
     [Fact]
@@ -265,8 +276,7 @@ public sealed class QueryTests
                     beforeFailure = null;
                 }
 
-                var initializer = new FailingInitializer(failure2, beforeFailure);
-                var query = new FailingQuery(initializer);
+                var initializer = new ScheduleLoadFailure(failure2, beforeFailure);
                 var export = new FailingExport(initializer);
                 var source = new SourceArguments
                 {
@@ -284,18 +294,21 @@ public sealed class QueryTests
                 Console.SetOut(stdout);
                 var exit = command switch
                 {
-                    "lessons" => await query.Lessons(
-                        new(),
-                        source,
-                        result,
-                        caller.Token),
-                    "free-hours" => await query.FreeHours(
-                        new()
+                    "lessons" => await CliTestHost.Run(
+                        ["query", "lessons", "--json", .. CliTestHost.UncachedSource()],
+                        services =>
                         {
-                            Groups = ["IA2301"],
+                            CliTestHost.FixtureSchedule(services);
+                            initializer.Register(services);
                         },
-                        source,
-                        result,
+                        caller.Token),
+                    "free-hours" => await CliTestHost.Run(
+                        ["query", "free-hours", "--json", "--group", "IA2301", .. CliTestHost.UncachedSource()],
+                        services =>
+                        {
+                            CliTestHost.FixtureSchedule(services);
+                            initializer.Register(services);
+                        },
                         caller.Token),
                     "free-rooms" => await export.FreeRooms(
                         source,
@@ -395,33 +408,36 @@ public sealed class QueryTests
         await Execute(new());
     }
 
-    private sealed class FailingInitializer(Exception failure, Action? beforeFailure) : IScheduleInitializer
+    private sealed class ScheduleLoadFailure(Exception failure, Action? beforeFailure)
     {
         public bool Called { get; private set; }
 
-        public Task Initialize(ScheduleBuilder builder, CancellationToken cancellationToken)
+        public ValueTask<LoadedSchedule> Fail()
         {
             Called = true;
             beforeFailure?.Invoke();
-            return Task.FromException(failure);
+            return ValueTask.FromException<LoadedSchedule>(failure);
+        }
+
+        public void Register(IServiceCollection services)
+        {
+            services.AddSingleton(this);
+            services.RemoveScopeValue<LoadedSchedule>();
+            services.AddInitialized<LoadedSchedule, FailingInitializer>();
         }
     }
 
-    private sealed class FailingQuery(IScheduleInitializer initializer) : QueryCommands
+    private sealed class FailingInitializer(ScheduleLoadFailure failure) : IInitializer<LoadedSchedule>
+    {
+        public ValueTask<LoadedSchedule> InitializeAsync(CancellationToken cancellationToken) => failure.Fail();
+    }
+
+    private sealed class FailingExport(ScheduleLoadFailure failure) : ExportCommands
     {
         protected override void ConfigureServices(IServiceCollection services)
         {
             base.ConfigureServices(services);
-            services.AddSingleton(initializer);
-        }
-    }
-
-    private sealed class FailingExport(IScheduleInitializer initializer) : ExportCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.AddSingleton(initializer);
+            failure.Register(services);
         }
     }
 
@@ -433,17 +449,9 @@ public sealed class QueryTests
         try
         {
             Console.SetOut(output);
-            var exit = await new FixtureQuery().Lessons(
-                query,
-                new()
-                {
-                    NoCache = true,
-                    DataDirectory = sourceDirectory ?? Path.Combine(AppContext.BaseDirectory, "fixtures"),
-                },
-                new()
-                {
-                    Json = true,
-                });
+            var exit = await CliTestHost.Run(
+                ["query", "lessons", "--json", .. CliTestHost.UncachedSource(sourceDirectory), .. LessonOptions(query)],
+                CliTestHost.FixtureSchedule);
             Assert.Equal(expected: 0, actual: exit);
             using var document = JsonDocument.Parse(output.ToString());
             Assert.Equal(
@@ -470,21 +478,30 @@ public sealed class QueryTests
         }
     }
 
-    private sealed class FixtureQuery : QueryCommands
+    private static IEnumerable<string> LessonOptions(QueryArguments query)
     {
-        protected override void ConfigureServices(IServiceCollection services)
+        if (query.Room is { } room)
         {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleBuilderInitializerOptions>(x =>
-            {
-                var scheduleBuilderInitializerOptions = x;
-                scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
+            yield return "--room";
+            yield return room;
+        }
+
+        if (query.Day is { } day)
+        {
+            yield return "--day";
+            yield return day.ToString();
+        }
+
+        if (query.Parity is { } parity)
+        {
+            yield return "--parity";
+            yield return parity.ToString();
+        }
+
+        if (query.BeforeSlot is { } slot)
+        {
+            yield return "--before-slot";
+            yield return slot.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 }

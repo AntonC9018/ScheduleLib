@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -44,15 +45,35 @@ public readonly struct TeachersByLastName()
 
 public static class TeacherLookupHelper
 {
-    public static int FindIndexOfBestMatch(
-        ScheduleBuilder s,
-        TeacherIdList ids,
+    public static int FindIndexOfBestBuilderMatch(
+        IReadOnlyList<TeacherBuilderModel> teachers,
+        ReadOnlySpan<int> ids,
         NameParts<Word> name)
     {
-        return FindIndexOfBestMatch(
-            CollectionsMarshal.AsSpan(s.Teachers.List),
-            CollectionsMarshal.AsSpan(ids),
-            name);
+        return FindIndexOfBestMatch(new BuilderTeachers(teachers), ids, name);
+    }
+
+    public static int FindIndexOfBestMatch(
+        ImmutableArray<Teacher> teachers,
+        ReadOnlySpan<int> ids,
+        NameParts<Word> name)
+    {
+        return FindIndexOfBestMatch(new BuiltTeachers(teachers), ids, name);
+    }
+
+    private interface ITeacherFirstNames
+    {
+        NameParts<OptionalNamePart> FirstNameOf(int id);
+    }
+
+    private readonly struct BuilderTeachers(IReadOnlyList<TeacherBuilderModel> teachers) : ITeacherFirstNames
+    {
+        public NameParts<OptionalNamePart> FirstNameOf(int id) => teachers[id].Name.FirstName;
+    }
+
+    private readonly struct BuiltTeachers(ImmutableArray<Teacher> teachers) : ITeacherFirstNames
+    {
+        public NameParts<OptionalNamePart> FirstNameOf(int id) => teachers[id].PersonName.FirstName;
     }
 
     private enum FirstNameComparison
@@ -64,10 +85,11 @@ public static class TeacherLookupHelper
         Count,
     }
 
-    public static int FindIndexOfBestMatch(
-        ReadOnlySpan<TeacherBuilderModel> teachers,
+    private static int FindIndexOfBestMatch<TTeachers>(
+        TTeachers teachers,
         ReadOnlySpan<int> ids,
         NameParts<Word> name)
+        where TTeachers : ITeacherFirstNames
     {
         Debug.Assert(name[0].Value.Length > 0);
         Debug.Assert(name.All(w => w.Value != null));
@@ -83,8 +105,7 @@ public static class TeacherLookupHelper
             for (int teacherIndex = 0; teacherIndex < ids.Length; teacherIndex++)
             {
                 int id = ids[teacherIndex];
-                var teacher = teachers[id];
-                var teacherFirstName = teacher.Name.FirstName;
+                var teacherFirstName = teachers.FirstNameOf(id);
                 if (CheckEquality(teacherFirstName))
                 {
                     return teacherIndex;
@@ -146,22 +167,22 @@ public static class TeacherLookupHelper
                                 return false;
                             }
 
-                            if (teacherName.EachEquals(
-                                    name,
-                                    (existingPart, newPart) =>
-                                    {
-                                        if (existingPart.Full is not { } full)
-                                        {
-                                            return true;
-                                        }
+                            static bool FullPartsMatch(OptionalNamePart existingPart, Word newPart)
+                            {
+                                if (existingPart.Full is not { } full)
+                                {
+                                    return true;
+                                }
 
-                                        if (IgnoreDiacriticsAndCaseComparer.Instance.Equals(x: full, y: newPart.Value))
-                                        {
-                                            return true;
-                                        }
+                                if (IgnoreDiacriticsAndCaseComparer.Instance.Equals(x: full, y: newPart.Value))
+                                {
+                                    return true;
+                                }
 
-                                        return false;
-                                    }))
+                                return false;
+                            }
+
+                            if (teacherName.EachEquals(name, FullPartsMatch))
                             {
                                 return true;
                             }
@@ -201,40 +222,40 @@ public static class TeacherLookupHelper
                         }
                     case FirstNameComparison.MatchFullAgainstShort:
                         {
-                            if (teacherName.EachEquals(
-                                    name,
-                                    (existingPart, newPart) =>
+                            static bool FullPartMatchesExisting(OptionalNamePart existingPart, Word newPart)
+                            {
+                                if (existingPart.IsNull)
+                                {
+                                    return true;
+                                }
+
+                                Debug.Assert(newPart.Span.LooksFull, "The new name part must be a full name.");
+
+                                var newFull = newPart.Span.Value;
+                                if (existingPart.Full is { } full)
+                                {
+                                    if (IgnoreDiacriticsAndCaseComparer.Instance.Equals(newFull, full))
                                     {
-                                        if (existingPart.IsNull)
-                                        {
-                                            return true;
-                                        }
+                                        return true;
+                                    }
 
-                                        Debug.Assert(newPart.Span.LooksFull);
+                                    return false;
+                                }
+                                if (existingPart.Short is { } shortName)
+                                {
+                                    if (IgnoreDiacriticsAndCaseComparer.Instance.StartsWith(
+                                            x: newFull,
+                                            y: new Word(shortName).Span.Shortened.Value))
+                                    {
+                                        return true;
+                                    }
 
-                                        var newFull = newPart.Span.Value;
-                                        if (existingPart.Full is { } f)
-                                        {
-                                            if (IgnoreDiacriticsAndCaseComparer.Instance.Equals(newFull, f))
-                                            {
-                                                return true;
-                                            }
+                                    return false;
+                                }
+                                throw Unreachable();
+                            }
 
-                                            return false;
-                                        }
-                                        if (existingPart.Short is { } s)
-                                        {
-                                            if (IgnoreDiacriticsAndCaseComparer.Instance.StartsWith(
-                                                    x: newFull,
-                                                    y: new Word(s).Span.Shortened.Value))
-                                            {
-                                                return true;
-                                            }
-
-                                            return false;
-                                        }
-                                        throw Unreachable();
-                                    }))
+                            if (teacherName.EachEquals(name, FullPartMatchesExisting))
                             {
                                 return true;
                             }
@@ -310,7 +331,7 @@ public static class TeacherLookupHelper
 public sealed class TeacherBuilderModel
 {
     public NameModel Name;
-    public PersonContacts Contacts;
+    public ContactsModel Contacts;
 
     public record struct NameModel
     {
@@ -328,13 +349,28 @@ public sealed class TeacherBuilderModel
             return nameFields;
         }
     }
+
+    public record struct ContactsModel
+    {
+        public string? PersonalEmail;
+        public string? CorporateEmail;
+        public string? PhoneNumber;
+
+        public readonly PersonContacts ToPersonContacts()
+        {
+            return new(
+                personalEmail: PersonalEmail,
+                corporateEmail: CorporateEmail,
+                phoneNumber: PhoneNumber);
+        }
+    }
 }
 
 public static class TeacherBuilderHelper
 {
     public static TeacherBuilder Teacher(this ScheduleBuilder s, TeacherBuilderModel.NameModel name)
     {
-        _ = s.RemapTeacherName(ref name);
+        _ = s.Remappings.RemapTeacherName(ref name);
 
         Debug.Assert(name.FirstName.All(x =>
         {
@@ -374,7 +410,6 @@ public static class TeacherBuilderHelper
             };
             builder.FullName(name, updateLookup: false);
 
-            // Update the lookup manually.
             list?.Add(ret.Id);
 
             return builder;
@@ -397,9 +432,9 @@ public static class TeacherBuilderHelper
 
                 return lookup[0];
             }
-            int i = TeacherLookupHelper.FindIndexOfBestMatch(
-                s,
-                lookup,
+            int i = TeacherLookupHelper.FindIndexOfBestBuilderMatch(
+                s.Teachers.List,
+                CollectionsMarshal.AsSpan(lookup),
                 longer);
             if (i == -1)
             {
@@ -448,9 +483,6 @@ public readonly struct TeacherBuilder
     public ref TeacherBuilderModel Model => ref Schedule.Teachers.Ref(Id.Id);
     public static implicit operator TeacherId(TeacherBuilder r) => r.Id;
 
-    /// <summary>
-    /// Allowed syntax: <see cref="TeacherNameHelper.ParseName"/>
-    /// </summary>
     public void FullName(string fullName, bool updateLookup = true)
     {
         var name = TeacherNameHelper.ParseName(fullName);
@@ -525,8 +557,6 @@ public readonly struct TeacherBuilder
 
     private void InternalLastName(LastName lastName, bool updateLookup = true)
     {
-        // lastName = Schedule.RemapTeacherName(lastName);
-
         var prevLastName = Model.Name.LastName;
         Model.Name.LastName = lastName;
 
@@ -559,7 +589,7 @@ public readonly struct TeacherBuilder
         }
     }
 
-    public void Contacts(PersonContacts contacts)
+    public void Contacts(TeacherBuilderModel.ContactsModel contacts)
     {
         Model.Contacts = contacts;
     }
@@ -795,7 +825,7 @@ public static class TeacherNameHelper
             var firstNameBuilder = new ListStringBuilder(sb, NameConstants.DoubleNameSeparator);
             foreach (var fname in teacherName.FirstName)
             {
-                if (fname.Short is not { } s)
+                if (fname.DisplayShort is not { } s)
                 {
                     break;
                 }

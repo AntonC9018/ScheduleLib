@@ -4,44 +4,64 @@ using AngleSharp.Html.Parser;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Application.Core;
+using ScheduleLib.Builders;
 using ScheduleLib.Cli;
 using ScheduleLib.Dates;
 using ScheduleLib.OnlineRegistry;
+using ScheduleLib.Parsing;
+using ScheduleLib.Parsing.GroupParser;
+using Tests.ScheduleCommon;
 
 public sealed class RegistryTests
 {
     [Fact]
     public async Task MissingDestinationDateRangeIsReportedWithoutAbortingPlan()
     {
-        using var settings = await CliSettings.Load(new()
+        var builder = new ScheduleBuilder
+        {
+            GroupParseContext = GroupParseContext.Create(new()
+            {
+                CurrentStudyYear = new(2025),
+            }),
+        };
+        builder.EnableLookupModule();
+        var course = builder.Course("Synthetic course");
+        var group = builder.Group("DU-IAFR2501");
+        var teacher = builder.Teacher(NameHelper.Parse(TestProfiles.Owner)
+            .ToNameModel());
+        builder.RegularLesson(item =>
+        {
+            item.Course(course);
+            item.Group(group);
+            item.Teacher(teacher);
+            item.Type(LessonType.Lab);
+            item.DayOfWeek(DayOfWeek.Monday);
+            item.TimeSlot(TimeSlot.First);
+        });
+        var builtSchedule = builder.Build();
+
+        var settings = await CliSettings.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
-        var services = CliRuntime.CreateServices(
-            new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            },
-            AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleBuilderInitializerOptions>(options =>
+        var scheduleSource = CliRuntime.ResolveSource(new()
         {
-            var scheduleBuilderInitializerOptions = options;
-            scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+            NoCache = true,
+            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
         });
+        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
+        settings.ConfigureServices(services);
+        FixedSchedule.Register(services, builtSchedule);
         services.Configure<StudyYearOptions>(options =>
         {
             options.StudyYear = new(2025);
             options.Semester = Semester.Sem2;
         });
         await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await provider.InitializeSchedule(default);
-        await using var scope = provider.CreateAsyncScope();
+        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
         var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
         var lesson = schedule.EnumerateWeeklyLessons()
             .First(item => item.Lesson.Groups.IsSingleGroup);
-        schedule.Get(lesson.Lesson.Groups[0]).AttendanceMode = AttendanceMode.DualFr;
 
         var navigator = new FixtureNavigator(
             lesson.Lesson.Course,
@@ -108,22 +128,21 @@ public sealed class RegistryTests
         bool singleDestination,
         bool hasAttendanceSources)
     {
-        using var settings = await CliSettings.Load(new()
+        var settings = await CliSettings.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
-        var services = CliRuntime.CreateServices(
-            new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            },
-            AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleBuilderInitializerOptions>(x =>
+        var scheduleSource = CliRuntime.ResolveSource(new()
         {
-            var scheduleBuilderInitializerOptions = x;
-            scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+            NoCache = true,
+            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
+        });
+        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
+        settings.ConfigureServices(services);
+        services.Configure<ScheduleSourceLoaderOptions>(x =>
+        {
+            var loaderOptions = x;
+            loaderOptions.EnrichWithFullNames = false;
         });
         services.Configure<StudyYearOptions>(x =>
         {
@@ -131,8 +150,7 @@ public sealed class RegistryTests
             x.Semester = Semester.Sem2;
         });
         await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await provider.InitializeSchedule(default);
-        await using var scope = provider.CreateAsyncScope();
+        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
         var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
         var lesson = singleDestination
             ? schedule.EnumerateWeeklyLessons()
@@ -210,22 +228,21 @@ public sealed class RegistryTests
     [InlineData(true)]
     public async Task RealGroupPlanIsDeliveredBeforeNextGroupScan(bool continueScanning)
     {
-        using var settings = await CliSettings.Load(new()
+        var settings = await CliSettings.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
-        var services = CliRuntime.CreateServices(
-            new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            },
-            AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleBuilderInitializerOptions>(x =>
+        var scheduleSource = CliRuntime.ResolveSource(new()
         {
-            var scheduleBuilderInitializerOptions = x;
-            scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+            NoCache = true,
+            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
+        });
+        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
+        settings.ConfigureServices(services);
+        services.Configure<ScheduleSourceLoaderOptions>(x =>
+        {
+            var loaderOptions = x;
+            loaderOptions.EnrichWithFullNames = false;
         });
         services.Configure<StudyYearOptions>(x =>
         {
@@ -233,8 +250,7 @@ public sealed class RegistryTests
             x.Semester = Semester.Sem2;
         });
         await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await provider.InitializeSchedule(default);
-        await using var scope = provider.CreateAsyncScope();
+        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
         var lesson = scope.ServiceProvider.GetRequiredService<Schedule>()
             .EnumerateWeeklyLessons()
             .First();
@@ -369,22 +385,21 @@ public sealed class RegistryTests
     [InlineData(true)]
     public async Task LegacyContinuesOnlyLocalInvalidFormsWhileStrictApplyStops(bool strict)
     {
-        using var settings = await CliSettings.Load(new()
+        var settings = await CliSettings.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
-        var services = CliRuntime.CreateServices(
-            new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            },
-            AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleBuilderInitializerOptions>(x =>
+        var scheduleSource = CliRuntime.ResolveSource(new()
         {
-            var scheduleBuilderInitializerOptions = x;
-            scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+            NoCache = true,
+            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
+        });
+        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
+        settings.ConfigureServices(services);
+        services.Configure<ScheduleSourceLoaderOptions>(x =>
+        {
+            var loaderOptions = x;
+            loaderOptions.EnrichWithFullNames = false;
         });
         services.Configure<StudyYearOptions>(x =>
         {
@@ -392,8 +407,7 @@ public sealed class RegistryTests
             x.Semester = Semester.Sem2;
         });
         await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await provider.InitializeSchedule(default);
-        await using var scope = provider.CreateAsyncScope();
+        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
         var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
         var lesson = schedule.EnumerateWeeklyLessons()
             .First();
@@ -466,22 +480,21 @@ public sealed class RegistryTests
     [InlineData(true)]
     public async Task LegacyDoesNotSwallowReadOrSubmissionInvalidOperation(bool submitted)
     {
-        using var settings = await CliSettings.Load(new()
+        var settings = await CliSettings.Load(new()
         {
             Profile = TestProfiles.Owner,
         });
-        var services = CliRuntime.CreateServices(
-            new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            },
-            AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleBuilderInitializerOptions>(x =>
+        var scheduleSource = CliRuntime.ResolveSource(new()
         {
-            var scheduleBuilderInitializerOptions = x;
-            scheduleBuilderInitializerOptions.EnrichWithFullNames = false;
+            NoCache = true,
+            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
+        });
+        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
+        settings.ConfigureServices(services);
+        services.Configure<ScheduleSourceLoaderOptions>(x =>
+        {
+            var loaderOptions = x;
+            loaderOptions.EnrichWithFullNames = false;
         });
         services.Configure<StudyYearOptions>(x =>
         {
@@ -489,8 +502,7 @@ public sealed class RegistryTests
             x.Semester = Semester.Sem2;
         });
         await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await provider.InitializeSchedule(default);
-        await using var scope = provider.CreateAsyncScope();
+        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
         var lesson = scope.ServiceProvider.GetRequiredService<Schedule>()
             .EnumerateWeeklyLessons()
             .First();

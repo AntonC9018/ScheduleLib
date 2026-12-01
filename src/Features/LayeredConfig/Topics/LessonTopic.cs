@@ -8,7 +8,6 @@ using CsvHelper;
 using CsvHelper.Configuration;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
-using ScheduleLib.Builders;
 using ScheduleLib.Helper;
 using ScheduleLib.OnlineRegistry;
 
@@ -835,7 +834,6 @@ public sealed partial class AllLessonTopicsDatabaseBuilder
         return foundLessonTypes;
     }
 
-    /// <summary>The lesson-name providers built for a topic builder, and the lesson types still to process.</summary>
     private readonly record struct ProviderSetup(
         SparseArray<LessonType, ILessonNameProvider> Providers,
         LessonTypesToProcess LessonTypesToProcess);

@@ -109,7 +109,7 @@ public sealed class ConfiguredRegistryProvider : IRegistryProvider
         category: "Reliability",
         checkId: "CA2000:Dispose objects before losing scope",
         Justification =
-            "Successful sessions own settings, service provider, scope and context; the failure path disposes them.")]
+            "Successful sessions own the service provider, scope and context; the failure path disposes them.")]
     public async Task<IRegistrySession> Open(
         SourceArguments source,
         SettingsArguments settings,
@@ -117,24 +117,14 @@ public sealed class ConfiguredRegistryProvider : IRegistryProvider
     {
         var resolved = await CliSettings.Load(settings, cancellationToken: token);
         ServiceProvider? provider = null;
-        AsyncServiceScope scope = default;
-        var hasScope = false;
+        HostScope<LoadedSchedule>? scope = null;
         try
         {
-            var services = CliRuntime.CreateServices(
-                source,
-                AppConfiguration.ConfigureServices,
-                resolved.ProjectDirectory);
+            var scheduleSource = CliRuntime.ResolveSource(source);
+            var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
             resolved.ConfigureServices(services);
-            if (CliAmbient.Current is { Jsonl: true } ambient)
-            {
-                CliLogging.ReplaceWithJsonl(services, ambient);
-            }
-
             provider = AppConfiguration.BuildServiceProvider(services);
-            await provider.InitializeSchedule(token);
-            scope = provider.CreateAsyncScope();
-            hasScope = true;
+            scope = await provider.OpenScheduleScope(scheduleSource, token);
             const string missingCredentialsMessage =
                 "Registry credentials are missing; configure the selected teacher's existing credential source.";
             var credentialsResolver =
@@ -178,7 +168,6 @@ public sealed class ConfiguredRegistryProvider : IRegistryProvider
             }
             RegistryDestination target = new(Account: credentials.Login, Destination: RegistryScraping.BaseUrl);
             return new Session(
-                resolved,
                 provider,
                 scope,
                 context,
@@ -186,7 +175,7 @@ public sealed class ConfiguredRegistryProvider : IRegistryProvider
         }
         catch
         {
-            if (hasScope)
+            if (scope is not null)
             {
                 await scope.DisposeAsync();
             }
@@ -196,15 +185,13 @@ public sealed class ConfiguredRegistryProvider : IRegistryProvider
                 await provider.DisposeAsync();
             }
 
-            resolved.Dispose();
             throw;
         }
     }
 
     private sealed class Session(
-        ResolvedSettings settings,
         ServiceProvider provider,
-        AsyncServiceScope scope,
+        HostScope<LoadedSchedule> scope,
         RegistryScrapingContext context,
         RegistryDestination target) : IConfiguredRegistrySession
     {
@@ -255,7 +242,6 @@ public sealed class ConfiguredRegistryProvider : IRegistryProvider
             context.Dispose();
             await scope.DisposeAsync();
             await provider.DisposeAsync();
-            settings.Dispose();
         }
     }
 }

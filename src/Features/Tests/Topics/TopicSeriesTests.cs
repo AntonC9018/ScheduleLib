@@ -2,9 +2,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ScheduleLib.Application.Core.Topics;
 using ScheduleLib.Builders;
 using ScheduleLib.OnlineRegistry;
-using ScheduleLib.Parsing.CourseName;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.ScheduleDefaults;
+using Tests.ScheduleCommon;
 
 namespace ScheduleLib.Topics.Tests;
 
@@ -33,9 +33,9 @@ public sealed class TopicSeriesTests
             scheduleBuilder.EnableLookupModule();
             var course = scheduleBuilder.Course("Synthetic course");
             var russian = scheduleBuilder.Group("IA2601");
-            russian.Ref.Language = Language.Ru;
+            russian.Model.Language = Language.Ru;
             var english = scheduleBuilder.Group("IA2602");
-            english.Ref.Language = Language.En;
+            english.Model.Language = Language.En;
             foreach (var group in new[]
                      {
                          russian,
@@ -58,11 +58,9 @@ public sealed class TopicSeriesTests
                     });
                 }
             }
-            var unifier = new CourseNameUnifierModule(Config.CourseNameUnifier);
-            unifier.Refresh(scheduleBuilder);
             scheduleBuilder.RefreshLookup();
-            var lookup = scheduleBuilder.Lookup(unifier);
             var schedule = scheduleBuilder.Build();
+            var lookup = scheduleBuilder.CreateLookup(schedule, Config.CourseNameUnifier);
 
             await using var input = new MemoryStream("""
                                                      {"documents":[
@@ -145,9 +143,9 @@ public sealed class TopicSeriesTests
             scheduleBuilder.EnableLookupModule();
             var course = scheduleBuilder.Course("Synthetic course");
             var russian = scheduleBuilder.Group("IA2601");
-            russian.Ref.Language = Language.Ru;
+            russian.Model.Language = Language.Ru;
             var english = scheduleBuilder.Group("IA2602");
-            english.Ref.Language = Language.En;
+            english.Model.Language = Language.En;
             AddLesson(
                 russian,
                 LessonType.Curs,
@@ -163,11 +161,9 @@ public sealed class TopicSeriesTests
                 english,
                 LessonType.Lab,
                 SubGroup.All);
-            var unifier = new CourseNameUnifierModule(Config.CourseNameUnifier);
-            unifier.Refresh(scheduleBuilder);
             scheduleBuilder.RefreshLookup();
-            var lookup = scheduleBuilder.Lookup(unifier);
             var schedule = scheduleBuilder.Build();
+            var lookup = scheduleBuilder.CreateLookup(schedule, Config.CourseNameUnifier);
 
             await using var input = new MemoryStream("""
                                                      {"documents":[

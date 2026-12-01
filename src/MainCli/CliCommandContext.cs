@@ -1,9 +1,11 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Builders;
+using ScheduleLib.DependencyInjection.ScopePlans;
 
 namespace ScheduleLib.Cli;
 
@@ -32,19 +34,17 @@ public static class CliExit
 
 public sealed record CliFailure(int ExitCode, string[] Errors);
 
-/// <summary>One streamed progress update, with pre-rendered text for human output.</summary>
 public readonly record struct StreamedUpdate(
     string Id,
     ActionState Status,
     object? Item,
     string Human);
 
-/// <summary>Owns one invocation's output, cancellation, warnings and published artifacts.</summary>
 public sealed class CliCommandContext : IDisposable
 {
     private readonly ConsoleCancelEventHandler _cancel;
-    private readonly CliOutput? _previousOutput;
-    private readonly CliJsonlLoggerProvider _loggers;
+    private readonly CliRun? _run;
+    private IDisposable? _logging;
     private int _streamed;
     private bool _started;
 
@@ -58,16 +58,24 @@ public sealed class CliCommandContext : IDisposable
         string command,
         ResultArguments arguments,
         CancellationToken token)
+        : this(command, arguments, token, run: null)
     {
+    }
+
+    internal CliCommandContext(
+        string command,
+        ResultArguments arguments,
+        CancellationToken token,
+        CliRun? run)
+    {
+        _run = run;
         var runId = Guid.NewGuid()
             .ToString("N");
         Output = new CliOutput(
             command: command,
             runId: runId,
             arguments);
-        _loggers = new CliJsonlLoggerProvider(Output);
         Cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        _previousOutput = CliAmbient.Current;
         _cancel = (_, e) =>
         {
             e.Cancel = true;
@@ -77,8 +85,8 @@ public sealed class CliCommandContext : IDisposable
 
     public CliOutput Output { get; }
 
-    /// <summary>A logger writing to this command's output, for diagnostics outside a service provider.</summary>
-    public ILogger CreateLogger(string category) => _loggers.CreateLogger(category);
+    public ILogger CreateLogger(string category) =>
+        Output.Jsonl ? CliLogging.CreateLogger(category) : NullLogger.Instance;
 
     public CancellationTokenSource Cancellation { get; }
 
@@ -95,6 +103,11 @@ public sealed class CliCommandContext : IDisposable
         {
             Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
             return false;
+        }
+        // The run keeps routing logs to its result's output until its services have ended.
+        if (_run?.Adopt(Output) != true)
+        {
+            _logging = CliLogging.Use(Output);
         }
         Output.EmitStart();
         Console.CancelKeyPress += _cancel;
@@ -201,24 +214,11 @@ public sealed class CliCommandContext : IDisposable
     }
 
     public IServiceCollection CreateServices(
-        SourceArguments source,
         ResolvedSettings settings,
         Action<IServiceCollection> configure)
     {
-        var services = CliRuntime.CreateServices(
-            source,
-            configure,
-            settings.ProjectDirectory);
+        var services = CliRuntime.CreateServices(configure);
         settings.ConfigureServices(services);
-        if (Output.Jsonl)
-        {
-            CliLogging.ReplaceWithJsonl(services, Output);
-            CliAmbient.Current = Output;
-        }
-        else
-        {
-            CliAmbient.Current = null;
-        }
         return services;
     }
 
@@ -331,6 +331,19 @@ public sealed class CliCommandContext : IDisposable
             }
             return new(ioExit, [message]);
         }
+        if (error is CleanupAfterFailureException paired)
+        {
+            // The primary failure decides the outcome; the cleanup failures are reported with it.
+            var primary = ClassifyInputFailure(
+                paired.Failure,
+                export: export,
+                originalTimeoutMessage: originalTimeoutMessage);
+            var cleanup = paired.CleanupExceptions.Select(x => $"Cleaning up after the failure failed: {x.Message}");
+            return primary with
+            {
+                Errors = [.. primary.Errors, .. cleanup],
+            };
+        }
         var exit = error switch
         {
             CliOutputStreamingException => unexpectedExit,
@@ -355,9 +368,8 @@ public sealed class CliCommandContext : IDisposable
         {
             Console.CancelKeyPress -= _cancel;
         }
-        CliAmbient.Current = _previousOutput;
+        _logging?.Dispose();
         Artifacts?.Dispose();
-        _loggers.Dispose();
         Cancellation.Dispose();
     }
 }

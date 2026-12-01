@@ -1,5 +1,5 @@
+using ScheduleLib.DependencyInjection.ScopePlans;
 using ScheduleLib.Parsing;
-using System.Reflection;
 using System.Text;
 using Anton.LayeredData;
 using Anton.LayeredData.Options;
@@ -20,12 +20,9 @@ using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing.CourseName;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.Parsing.Lesson;
-using ScheduleLib.Parsing.WordDoc;
 using ScheduleLib.Scraping.Common.Config;
 using ScheduleLib.Theses.Parsing;
 using Serilog;
-using Serilog.Core;
-using Serilog.Events;
 
 namespace ScheduleLib.Application.Config;
 
@@ -45,21 +42,9 @@ public static class Registration
             services.AddLogging(logging =>
             {
                 logging.ClearProviders();
-
-                var builder = new LoggerConfiguration();
-                builder = builder.Enrich.FromLogContext();
-                builder.WriteTo.Logger(w =>
-                {
-                    w = w.Enrich.With(new RemovePropertyEnricher("EventId"));
-
-                    w = w.Enrich.With(new RemovePropertyEnricher("SourceContext"));
-                    w.WriteTo.Console(
-                        standardErrorFromLevel: LogEventLevel.Verbose,
-                        outputTemplate:
-                        "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj} {Properties:j}{NewLine}{Exception}");
-                });
-
-                logging.AddSerilog(builder.CreateLogger());
+                var configuration = new LoggerConfiguration().WriteToConsole();
+                var logger = configuration.CreateLogger();
+                logging.AddSerilog(logger);
             });
 
             services.AddHelperServices();
@@ -87,9 +72,7 @@ public static class Registration
             RegistryLessonFilterConfig.Register(services);
             ScheduleDerivationConfig.Register(services);
 
-            // Credentials
             services.AddScoped<ICredentialsResolver, CredentialsResolver>();
-            // Binding config from IConfiguration
             services.AddDynamicConfigurationBinders();
             services.AddCredentialsResolver<MoodleConfig>(serviceKey: "Moodle", x => x.Credentials!);
             services.AddCredentialsResolver<BuiltRegistryConfig>(serviceKey: "Registry", x => x.Credentials);
@@ -118,20 +101,7 @@ public static class Registration
 
             void AddScheduleGeneralServices()
             {
-                services.AddSingleton<LookupFacade>();
-                services.AddSingleton(sp =>
-                {
-                    return sp.GetRequiredService<ScheduleBuilder>().LookupModule!;
-                });
-                services.AddSingleton(sp =>
-                {
-                    var builder = new ScheduleBuilder();
-                    builder.GroupParseContext = sp.GetRequiredService<GroupParseContext>();
-                    builder.ImplicitSplitConfig = ScheduleDefaults.Config.ImplicitSplitConfig;
-                    builder.OverlapValidationConfig = ScheduleDefaults.Config.OverlapValidationConfig;
-                    builder.EnableLookupModule();
-                    return builder;
-                });
+                services.AddScoped<LookupFacade>();
                 services.AddSingleton<SubGroupNameRemapper>();
             }
 
@@ -147,6 +117,11 @@ public static class Registration
                     });
                 });
                 services.AddSingleton<ConfigureRemappingsDelegate>(ScheduleDefaults.Config.ConfigureRemappings);
+                services.AddSingleton(sp =>
+                {
+                    var configure = sp.GetRequiredService<ConfigureRemappingsDelegate>();
+                    return Remappings.Create(configure);
+                });
                 services.AddSingleton(ScheduleDefaults.Config.SpecializationRegistry);
                 services.AddSingleton(ScheduleDefaults.Config.CourseNameParser);
                 services.AddSingleton(sp =>
@@ -156,7 +131,6 @@ public static class Registration
                     var ret = CourseNameUnifierConfig.Create(parserConfig, unificationConfig);
                     return ret;
                 });
-                services.AddSingleton<CourseNameUnifierModule>();
 
                 services.AddSingleton<ProcessSpaces>(ScheduleDefaults.Config.WhiteSpaceActionCourseName);
                 services.AddSingleton(ParityParser.Instance);
@@ -206,21 +180,18 @@ public static class Registration
 
             void AddScheduleLifetimeServices()
             {
-                services.AddSingleton<IScheduleInitializer, ScheduleBuilderInitializer>();
+                // Hosts open schedule scopes through scope plans.
+                services.AddScopePlans();
+                services.AddSingleton<ScheduleSourceLoader>();
+                services.AddSeed<ScheduleSource>();
+                services.AddInitialized<LoadedSchedule, LoadedScheduleInitializer>();
+                services.AddDerived<Schedule, ScheduleFactory>();
+                services.AddDerived<ScheduleLookup, ScheduleLookupFactory>();
                 services.AddTransient<EnrichWithTeacherFullNamesFromWebsite>();
                 services.AddTransient<ConsultationsLoaderComponent>();
 
-                services.AddOptions<ScheduleBuilderInitializerOptions>();
+                services.AddOptions<ScheduleSourceLoaderOptions>();
 
-                // These don't seem necessary?
-                // I'm not sure how to set up the schedule in DI.
-                services.AddSingleton<ScheduleProvider>();
-                services.AddScoped(x =>
-                {
-                    var provider = x.GetRequiredService<ScheduleProvider>();
-                    // Caching this should probably be on by default / make this singleton.
-                    return provider.Get();
-                });
                 services.AddScoped<CurrentTeacherIdProvider>();
                 services.AddScoped<ScopeFilteredScheduleProvider>();
                 services.AddScoped<LatestPeriodFilteredScheduleProvider>();
@@ -284,32 +255,16 @@ public static class Registration
                 services.AddScoped<ListsForPredzashitaTaskHandler>();
                 ThesesListProvider.Register(services);
                 LocalThesesFileProvider.Register(services);
-                // OnlineThesesFileProvider.Register(services);
             }
             {
                 StudentAttendanceLoader.Register(services);
             }
         }
 
-        public IConfiguration AddGlobalConfiguration()
+        public void AddGlobalConfiguration()
         {
-            IConfiguration config;
-            {
-                var builder = new ConfigurationBuilder();
-                builder.AddUserSecrets(Assembly.GetEntryAssembly()!);
-                config = builder.Build();
-            }
-            services.AddSingleton(config);
-            return config;
+            services.AddOptions<GlobalConfigurationOptions>();
+            services.AddSingleton<IConfiguration, GlobalConfiguration>();
         }
     }
-}
-
-file sealed class RemovePropertyEnricher : ILogEventEnricher
-{
-    private readonly string _propertyName;
-    public RemovePropertyEnricher(string propertyName) => _propertyName = propertyName;
-
-    public void Enrich(LogEvent logEvent, ILogEventPropertyFactory factory)
-        => logEvent.RemovePropertyIfPresent(_propertyName);
 }

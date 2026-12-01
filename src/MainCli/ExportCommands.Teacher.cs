@@ -7,7 +7,6 @@ using Microsoft.Extensions.Options;
 using ScheduleLib;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
-using ScheduleLib.Builders;
 using ScheduleLib.Theses.Parsing;
 
 namespace ScheduleLib.Cli;
@@ -98,7 +97,7 @@ public partial class ExportCommands
                 CliRuntime.ResolvePath(selectedOutput);
             }
 
-            using var resolvedSettings = await CliSettings.Load(settings, cancellationToken: cancellation.Token);
+            var resolvedSettings = await CliSettings.Load(settings, cancellationToken: cancellation.Token);
             teacher = resolvedSettings.Profile;
 
             if (!preDefense && teacher is null)
@@ -108,24 +107,17 @@ public partial class ExportCommands
                     ["A teacher --profile is required. Use config profiles to list identities."]);
             }
 
+            var scheduleSource = preDefense ? null : CliRuntime.ResolveSource(source!);
             var services = preDefense
                 ? new ServiceCollection()
-                : CliRuntime.CreateServices(
-                    source!,
-                    ConfigureServices,
-                    resolvedSettings.ProjectDirectory);
+                : CliRuntime.CreateServices(ConfigureServices);
             if (preDefense)
             {
                 ConfigureServices(services);
+                CliLogging.Register(services);
             }
 
             resolvedSettings.ConfigureServices(services);
-            if (cli.Jsonl)
-            {
-                CliLogging.ReplaceWithJsonl(services, cli);
-            }
-
-            CliAmbient.Current = cli.Jsonl ? cli : null;
             await using var provider = AppConfiguration.BuildServiceProvider(services);
             await using var scope = provider.CreateAsyncScope();
             if (!preDefense)
@@ -160,15 +152,7 @@ public partial class ExportCommands
                     ]);
             }
 
-            if (preDefense)
-            {
-                provider.GetRequiredService<ScheduleBuilder>()
-                    .ConfigureRemappings(provider.GetRequiredService<ConfigureRemappingsDelegate>());
-            }
-            else
-            {
-                await provider.InitializeSchedule(cancellation.Token);
-            }
+            await using var scheduleScope = preDefense ? null : await provider.OpenScheduleScope(scheduleSource!, cancellation.Token);
 
             if (preDefense)
             {
@@ -208,9 +192,10 @@ public partial class ExportCommands
             }
             else
             {
-                var teacherConfig = scope.ServiceProvider.GetRequiredService<TeacherLayerConfig>();
+                var scheduleServices = scheduleScope!.ServiceProvider;
+                var teacherConfig = scheduleServices.GetRequiredService<TeacherLayerConfig>();
                 if (TeacherProfileScheduleLookup.Find(
-                        scope.ServiceProvider.GetRequiredService<LookupFacade>(),
+                        scheduleServices.GetRequiredService<LookupFacade>(),
                         teacherConfig.TeacherName) is not { } teacherId)
                 {
                     return await Finish(
@@ -218,7 +203,7 @@ public partial class ExportCommands
                         [$"Selected teacher '{teacher}' is absent from this schedule."]);
                 }
 
-                var schedule = scope.ServiceProvider.GetRequiredService<Schedule>()
+                var schedule = scheduleServices.GetRequiredService<Schedule>()
                     .Filter(
                         FilterHelper.Builder()
                             .WithTeacher(teacherId)
@@ -254,7 +239,7 @@ public partial class ExportCommands
                     runId: context.RunId,
                     cancellation.Token,
                     projectDirectory: resolvedSettings.ProjectDirectory);
-                var handler = scope.ServiceProvider.GetRequiredService<GenerateDeadlinesExcelTaskHandler>();
+                var handler = scheduleServices.GetRequiredService<GenerateDeadlinesExcelTaskHandler>();
                 await output.Publish(
                     "deadlines.xlsx",
                     async (stream, token) =>
