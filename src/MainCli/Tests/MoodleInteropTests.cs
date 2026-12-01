@@ -7,6 +7,7 @@ using ScheduleLib.Builders;
 using ScheduleLib.Dates;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing.Moodle;
+using Tests.ScheduleCommon;
 
 namespace MainCli.Tests;
 
@@ -332,7 +333,8 @@ public sealed class MoodleInteropTests
         var builder = new ScheduleBuilder();
         builder.EnableLookupModule();
         var schedule = builder.Build();
-        var handler = new CopyGradesFromMoodleForTestTaskHandler(schedule, new LookupFacade(schedule));
+        var lookup = builder.CreateLookup(schedule);
+        var handler = new CopyGradesFromMoodleForTestTaskHandler(schedule, lookup);
 
         var page = new QuizAttemptsPage
         {
