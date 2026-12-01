@@ -154,7 +154,7 @@ public sealed class RegistrySyncDiagnosticTests
                     diagnostics =>
                         diagnostics.ReportAmbiguousRegistryDestination(course: "Synthetic course", @group: "IA2501"),
                     RegistrySyncDiagnosticKind.AmbiguousRegistryDestination,
-                    "Multiple equally specific registry lists cover this lab audience. Correct the assignments; this audience was not routed by list order."
+                    "Multiple equally eligible registry lists cover this audience. Correct the assignments; this audience was not routed by list order."
                 },
                 {
                     diagnostics =>

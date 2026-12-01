@@ -182,7 +182,7 @@ public sealed class RegistrySyncDiagnostics
             course: course,
             @group: group,
             detail:
-            "Multiple equally specific registry lists cover this lab audience. Correct the assignments; this audience was not routed by list order.");
+            "Multiple equally eligible registry lists cover this audience. Correct the assignments; this audience was not routed by list order.");
     }
 
     public void ReportAttendanceStudentsNotInRegistry(

@@ -312,7 +312,9 @@ internal static class RegistryLessonRouting
         foreach (var id in destinations.SelectMany(destination => destination.Selection.Lessons)
                      .Distinct())
         {
-            var lesson = schedule.Get(id).Lesson;
+            var lessonAccessor = schedule.Get(id);
+            var lesson = lessonAccessor.Lesson;
+            bool isSharedLecture = IsSharedLecture(lesson.Type);
             foreach (var parent in lesson.Groups)
             {
                 var eligible = destinations.Where(destination => destination.Selection.Lessons.Contains(id)
@@ -323,28 +325,19 @@ internal static class RegistryLessonRouting
                     continue;
                 }
 
-                if (lesson.Type != LessonType.Lab)
-                {
-                    foreach (var destination in eligible)
-                    {
-                        AddAudience(
-                            result,
-                            destination,
-                            id,
-                            parent);
-                    }
-                    continue;
-                }
                 // Ordinary and additional-courses (SE) rosters share the same schedule
-                // audience and attendance source, but lab specificity competes only
-                // within each variant. A normal subgroup and an SE parent therefore
-                // both receive the same lab; equal specificity ties within one
-                // variant remain ambiguous while ordinary-vs-SE never tie.
+                // audience and attendance source, so precedence competes only within each
+                // variant. Lectures (Curs/Prelegere) prefer shared multi-parent lists;
+                // Labs and Seminars prefer individual group lists. Equal-precedence ties
+                // within one variant remain ambiguous and skip writing.
                 foreach (var variant in eligible.GroupBy(destination => destination.Group.IsAdditionalCourses))
                 {
-                    var best = variant.Max(destination => Specificity(destination.Group));
-                    var winners = variant.Where(destination => Specificity(destination.Group) == best)
-                        .ToArray();
+                    var candidates = variant.ToArray();
+                    var winners = SelectWinners(
+                        schedule,
+                        lessonAccessor,
+                        isSharedLecture,
+                        candidates);
                     if (winners.Length > 1)
                     {
                         hasUnresolvedAudience = true;
@@ -389,11 +382,149 @@ internal static class RegistryLessonRouting
         }
     }
 
-    private static int Specificity(GroupLink group)
+    private static bool IsSharedLecture(LessonType lessonType)
     {
-        var explicitParent = (!group.Groups.IsWildcard && !group.Groups.IsCombined && group.Groups.Value.IsSingleGroup);
-        var partition = group.GroupPartition;
-        var specificity = explicitParent ? 1000 : 0;
+        if (lessonType is LessonType.Curs or LessonType.Prelegere)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private readonly record struct LecturePrecedenceRank(
+        int Tier,
+        int CoveredSessionParents,
+        int SecondarySpecificity) : IComparable<LecturePrecedenceRank>
+    {
+        public int CompareTo(LecturePrecedenceRank other)
+        {
+            int tierCompare = Tier.CompareTo(other.Tier);
+            if (tierCompare != 0)
+            {
+                return tierCompare;
+            }
+
+            int coveredCompare = CoveredSessionParents.CompareTo(other.CoveredSessionParents);
+            if (coveredCompare != 0)
+            {
+                return coveredCompare;
+            }
+
+            return SecondarySpecificity.CompareTo(other.SecondarySpecificity);
+        }
+    }
+
+    private readonly record struct RankedDestination(
+        RegistryLessonDestination Destination,
+        LecturePrecedenceRank Rank);
+
+    private static RegistryLessonDestination[] SelectWinners(
+        Schedule schedule,
+        AnyLessonAccessor lessonAccessor,
+        bool isSharedLecture,
+        RegistryLessonDestination[] candidates)
+    {
+        if (!isSharedLecture)
+        {
+            var bestSpecificity = candidates.Max(destination => Specificity(destination.Group));
+            return candidates
+                .Where(destination => Specificity(destination.Group) == bestSpecificity)
+                .ToArray();
+        }
+
+        var ranked = new RankedDestination[candidates.Length];
+        LecturePrecedenceRank bestRank = default;
+        for (int index = 0; index < candidates.Length; index++)
+        {
+            var destination = candidates[index];
+            var rank = LectureRank(schedule, lessonAccessor, destination);
+            ranked[index] = new RankedDestination(Destination: destination, Rank: rank);
+            if (index == 0 || rank.CompareTo(bestRank) > 0)
+            {
+                bestRank = rank;
+            }
+        }
+
+        var winners = new List<RegistryLessonDestination>();
+        foreach (var entry in ranked)
+        {
+            if (entry.Rank.CompareTo(bestRank) == 0)
+            {
+                winners.Add(entry.Destination);
+            }
+        }
+
+        return winners.ToArray();
+    }
+
+    private static LecturePrecedenceRank LectureRank(
+        Schedule schedule,
+        AnyLessonAccessor lessonAccessor,
+        RegistryLessonDestination destination)
+    {
+        var group = destination.Group;
+        bool isResolvedShared = group.Groups.Value.Count > 1;
+        if (!isResolvedShared)
+        {
+            return new LecturePrecedenceRank(
+                Tier: 0,
+                CoveredSessionParents: 1,
+                SecondarySpecificity: Specificity(group));
+        }
+
+        var coveredParents = new HashSet<GroupId>();
+        var sourceLesson = lessonAccessor.Lesson;
+        foreach (var candidateId in destination.Selection.Lessons)
+        {
+            var candidateAccessor = schedule.Get(candidateId);
+
+            bool IsSamePhysicalSession()
+            {
+                if (candidateId == lessonAccessor.Id)
+                {
+                    return true;
+                }
+
+                if (!SharedLessonSession.MatchesPhysicalEvent(
+                        first: sourceLesson,
+                        second: candidateAccessor.Lesson,
+                        allowDifferentSpecialization: true))
+                {
+                    return false;
+                }
+
+                if (SharedLessonSession.HasSameScheduleTime(first: lessonAccessor, second: candidateAccessor))
+                {
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (!IsSamePhysicalSession())
+            {
+                continue;
+            }
+
+            foreach (var parent in candidateAccessor.Lesson.Groups)
+            {
+                if (group.Groups.Value.Contains(parent))
+                {
+                    coveredParents.Add(parent);
+                }
+            }
+        }
+
+        return new LecturePrecedenceRank(
+            Tier: 1,
+            CoveredSessionParents: coveredParents.Count,
+            SecondarySpecificity: PartitionSpecificity(group.GroupPartition));
+    }
+
+    private static int PartitionSpecificity(GroupPartitionKey partition)
+    {
+        int specificity = 0;
         if (partition.SubGroup != SubGroup.All)
         {
             specificity += 100;
@@ -406,6 +537,14 @@ internal static class RegistryLessonRouting
         {
             specificity += 10;
         }
+        return specificity;
+    }
+
+    private static int Specificity(GroupLink group)
+    {
+        var explicitParent = (!group.Groups.IsWildcard && !group.Groups.IsCombined && group.Groups.Value.IsSingleGroup);
+        var specificity = explicitParent ? 1000 : 0;
+        specificity += PartitionSpecificity(group.GroupPartition);
         return specificity - group.Groups.Value.Count;
     }
 }

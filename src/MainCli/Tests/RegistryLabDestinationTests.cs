@@ -1042,6 +1042,57 @@ public sealed class RegistryLabDestinationTests
             actual: Assert.Single(navigator.SubmittedMarks));
     }
 
+    [Theory]
+    [InlineData("curs")]
+    [InlineData("")]
+    public async Task SuppressedRemoteLectureOnIndividualListIsProtectedFromDeleteAndOverwrite(string remoteMode)
+    {
+        await using var fixture = await Fixture.Create(ownLecture: true, ownLabs: true);
+        fixture.ConfigureDeletePolicy();
+        var navigator = fixture.Navigator(
+            wildcard: true,
+            combined: false,
+            includeExplicitDestination: true);
+        // Existing remote lecture on the individual IA2403 list at Tuesday 08:00 (01.09.2026)
+        // must be protected (neither deleted nor overwritten by the Tuesday 09:45 lab)
+        // when #235 routes the shared lecture to the broad IA24 list.
+        navigator.Lessons.Add(new(
+            1,
+            Date: "01.09.2026 08:00",
+            ShortDate: "01.09.26 08:00",
+            Mode: remoteMode,
+            Topic: "Legacy duplicate lecture",
+            Mark: "a"));
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+
+        var explicitActions = plan
+            .Where(action => action.Destination == "https://registry.test/explicit-group")
+            .ToArray();
+        Assert.NotEmpty(explicitActions);
+        var legacyLectureTime = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        // No Delete and no Update targeting the legacy lecture timestamp on the individual list.
+        Assert.DoesNotContain(explicitActions, action => action.Kind == RegistrySyncActionKind.Delete);
+        Assert.DoesNotContain(
+            explicitActions,
+            action => action.Date == legacyLectureTime);
+
+        // The shared lecture must still be routed to the broad shared list.
+        var sharedActions = plan
+            .Where(action => action.Destination == navigator.Group.Uri.ToString())
+            .ToArray();
+        Assert.Contains(
+            sharedActions,
+            action => action.Date == legacyLectureTime);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);

@@ -1141,7 +1141,8 @@ public sealed class RegistryTests
                             group.Groups,
                             group.GroupPartition,
                             uri: new Uri("https://registry.test/group2"),
-                            evaluationUri: group.EvaluationUri),
+                            evaluationUri: group.EvaluationUri,
+                            isAdditionalCourses: true),
                     ]
                     : [group]);
         }

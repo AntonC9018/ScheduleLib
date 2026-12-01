@@ -13,6 +13,8 @@ namespace ScheduleLib.OnlineRegistry;
 [AutoConstructor]
 public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 {
+    private readonly record struct MovedLessonTimeKey(DateTime DateTime, LessonType RegistryLessonType);
+
     private readonly record struct SessionInstanceKey(DateTime DateTime, AnyLessonId LessonId);
 
     private readonly record struct PhysicalSessionKey(
@@ -750,25 +752,27 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     return scopes[0];
                 }
 
-                var movedLabs = selection.Lessons.Except(lessons)
-                    .Where(id => _schedule.Get(id).Lesson.Type == LessonType.Lab)
+                var movedLessons = selection.Lessons.Except(lessons)
                     .ToList();
-                var movedTimes = movedLabs.Count == 0
-                    ? new HashSet<DateTime>()
-                    : _dateTimeProvider.GetSorted(new()
-                    {
-                        Lessons = movedLabs,
-                        Semester = p.Semester,
-                    })
-                        .Select(lesson => lesson.DateTime)
-                        .ToHashSet();
-                bool IsProtectedRemoteLesson(RemoteLessonInstance remote)
+                var movedTimesByType = new HashSet<MovedLessonTimeKey>();
+                var movedDatesAnyType = new HashSet<DateTime>();
+                if (movedLessons.Count != 0)
                 {
-                    if (remote.LessonType != LessonType.Lab)
+                    foreach (var moved in _dateTimeProvider.GetSorted(new()
+                             {
+                                 Lessons = movedLessons,
+                                 Semester = p.Semester,
+                             }))
                     {
-                        return true;
+                        var movedLesson = _schedule.Get(moved.LessonId).Lesson;
+                        var movedType = SharedLessonSession.NormalizeRegistryType(movedLesson.Type);
+                        movedTimesByType.Add(new MovedLessonTimeKey(moved.DateTime, movedType));
+                        movedDatesAnyType.Add(moved.DateTime);
                     }
+                }
 
+                bool IsIncludedInReconciliation(RemoteLessonInstance remote)
+                {
                     if (RegistryTopicScope.TrySplit(
                             topic: remote.Topic,
                             knownScopes,
@@ -783,19 +787,20 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         return false;
                     }
 
-                    if (!movedTimes.Contains(remote.DateTime))
+                    bool MatchesMovedLesson()
                     {
-                        return true;
-                    }
-
-                    bool MatchesLocalLabTime(LessonInstance local)
-                    {
-                        if (local.RegistryLessonType != LessonType.Lab)
+                        if (remote.LessonType == LessonType.Unspecified)
                         {
+                            if (movedDatesAnyType.Contains(remote.DateTime))
+                            {
+                                return true;
+                            }
+
                             return false;
                         }
 
-                        if (local.DateTime == remote.DateTime)
+                        var key = new MovedLessonTimeKey(remote.DateTime, remote.LessonType);
+                        if (movedTimesByType.Contains(key))
                         {
                             return true;
                         }
@@ -803,7 +808,32 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         return false;
                     }
 
-                    if (localInstances.Any(MatchesLocalLabTime))
+                    if (!MatchesMovedLesson())
+                    {
+                        return true;
+                    }
+
+                    bool MatchesLocalLessonTimeAndType(LessonInstance local)
+                    {
+                        if (local.DateTime != remote.DateTime)
+                        {
+                            return false;
+                        }
+
+                        if (remote.LessonType == LessonType.Unspecified)
+                        {
+                            return true;
+                        }
+
+                        if (local.RegistryLessonType == remote.LessonType)
+                        {
+                            return true;
+                        }
+
+                        return false;
+                    }
+
+                    if (localInstances.Any(MatchesLocalLessonTimeAndType))
                     {
                         return true;
                     }
@@ -811,8 +841,9 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     return false;
                 }
 
-                // Protect only labs demonstrably routed elsewhere, including their existing attendance.
-                var remoteInstances = scanResult.Lessons.Where(IsProtectedRemoteLesson)
+                // Exclude remote rows demonstrably routed to another destination (labs or lectures),
+                // protecting their existing topics and attendance from deletion or cross-type overwrite.
+                var remoteInstances = scanResult.Lessons.Where(IsIncludedInReconciliation)
                     .OrderBy(remote => remote.DateTime)
                     .ToArray();
                 var unresolvedAssessments = new List<RemoteLessonInstance>();
