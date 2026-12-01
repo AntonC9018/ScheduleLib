@@ -86,6 +86,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 
     private readonly Schedule _schedule;
     private readonly DataProvider<BuiltRegistryConfig> _configProvider;
+    private readonly DataProvider<LessonChangesConfig> _lessonChangesConfigProvider;
 
     public readonly record struct RunParams()
     {
@@ -190,6 +191,22 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
             throw new OnlineRegistryNotConfiguredException();
         }
 
+        var lessonChanges = _lessonChangesConfigProvider.Get()?.Changes ?? [];
+        var timeline = EffectiveLessonTimeline.Build(
+            _schedule,
+            _dateTimeProvider,
+            p.Semester,
+            p.LessonFilter,
+            config,
+            lessonChanges,
+            cancellationToken);
+        var boundAttendance = AttendanceScheduleBinder.Bind(
+            p.Attendance,
+            _schedule,
+            timeline,
+            config.LabMerges,
+            p.Diagnostics);
+
         var courseLinks = (await p.Navigator.GetCourses(p.Semester))
             .ToArray();
         var coverage = p.Diagnostics is null
@@ -251,7 +268,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 destinations,
                 p.Diagnostics,
                 out var hasUnresolvedAudience);
-            var studentCoverage = new RegistryStudentCoverage(p.Attendance, config.StudentNames);
+            var studentCoverage = new RegistryStudentCoverage(boundAttendance, config.StudentNames);
             var studentCoverageComplete = !hasUnresolvedAudience;
             foreach (var destination in destinations)
             {
@@ -303,12 +320,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 LessonWithDate[] datedLessons;
                 try
                 {
-                    datedLessons = _dateTimeProvider.GetSorted(new()
-                    {
-                        Lessons = lessons,
-                        Semester = p.Semester,
-                    })
-                        .ToArray();
+                    datedLessons = timeline.GetSorted(lessons);
                 }
                 catch (MissingSemesterDateRangeException)
                 {
@@ -337,7 +349,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         continue;
                     }
 
-                    var studentNames = p.Attendance.StudentNames(new StudentsLookupKey(
+                    var studentNames = boundAttendance.StudentNames(new StudentsLookupKey(
                         courseId: courseLink.CourseId,
                         groups: key.Audience,
                         groupPartition: key.Partition,
@@ -459,7 +471,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         lessonType: dbLessonType,
                         dayIndex: attendanceIndex,
                         dateTime: x.DateTime);
-                    var attendance = p.Attendance.Get(key with
+                    var attendance = boundAttendance.Get(key with
                     {
                         ActiveGroups = key.Groups.Value,
                     });
@@ -758,11 +770,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 var movedDatesAnyType = new HashSet<DateTime>();
                 if (movedLessons.Count != 0)
                 {
-                    foreach (var moved in _dateTimeProvider.GetSorted(new()
-                             {
-                                 Lessons = movedLessons,
-                                 Semester = p.Semester,
-                             }))
+                    foreach (var moved in timeline.GetSorted(movedLessons))
                     {
                         var movedLesson = _schedule.Get(moved.LessonId).Lesson;
                         var movedType = SharedLessonSession.NormalizeRegistryType(movedLesson.Type);
@@ -1185,12 +1193,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 bool hasDates;
                 try
                 {
-                    hasDates = _dateTimeProvider.GetSorted(new()
-                    {
-                        Lessons = ids,
-                        Semester = p.Semester,
-                    })
-                        .Any();
+                    hasDates = timeline.GetSorted(ids).Length > 0;
                 }
                 catch (MissingSemesterDateRangeException)
                 {

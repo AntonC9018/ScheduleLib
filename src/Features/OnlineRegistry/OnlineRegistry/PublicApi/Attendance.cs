@@ -155,6 +155,7 @@ public sealed class StudentAttendanceListBuilder()
     private readonly HashSet<Name> _allNames = new();
     private List<LessonType>? _lessonTypesPerDay = null;
     private List<AttendanceDate>? _datesPerDay = null;
+    private string? _sheetName = null;
 
     private const int NoMaxCount = -1;
     private int _maxCountHint = NoMaxCount;
@@ -163,9 +164,15 @@ public sealed class StudentAttendanceListBuilder()
     {
         _lessonTypesPerDay = null;
         _datesPerDay = null;
+        _sheetName = null;
         _allNames.Clear();
         _students.Clear();
         _maxCountHint = NoMaxCount;
+    }
+
+    public void SetSheetName(string sheetName)
+    {
+        _sheetName = sheetName;
     }
 
     public void AddLessonTypes(ReadOnlySpan<LessonType> lessonTypes)
@@ -204,12 +211,14 @@ public sealed class StudentAttendanceListBuilder()
         public readonly AttendanceLists Attendance;
         public readonly ImmutableArray<LessonType>? LessonTypes;
         public readonly ImmutableArray<AttendanceDate>? Dates;
+        public readonly string? SheetName;
 
         internal Result(
             ImmutableArray<Name> Names,
             AttendanceLists Attendance,
             ImmutableArray<LessonType>? LessonTypes,
-            ImmutableArray<AttendanceDate>? Dates)
+            ImmutableArray<AttendanceDate>? Dates,
+            string? SheetName = null)
         {
             Debug.Assert(Names.Length == Attendance.StudentCount);
             if (LessonTypes is { } lt)
@@ -225,6 +234,7 @@ public sealed class StudentAttendanceListBuilder()
             this.Attendance = Attendance;
             this.LessonTypes = LessonTypes;
             this.Dates = Dates;
+            this.SheetName = SheetName;
         }
     }
 
@@ -333,7 +343,8 @@ public sealed class StudentAttendanceListBuilder()
                 n,
                 a,
                 lessonTypes,
-                dates);
+                dates,
+                _sheetName);
             return ret;
         }
     }
@@ -377,6 +388,34 @@ public readonly struct AllStudentAttendanceListBuilder()
             var x = builder.Build(missingDaysFiller);
             var namesDb = NamesInDb.Create(x.Names);
 
+            bool IsMixedDatedSheet()
+            {
+                if (key.LessonType != LessonType.None)
+                {
+                    return false;
+                }
+
+                if (x.Dates is null)
+                {
+                    return false;
+                }
+
+                if (x.LessonTypes is null)
+                {
+                    return true;
+                }
+
+                if (x.LessonTypes.Value.Contains(LessonType.None))
+                {
+                    return true;
+                }
+
+                return false;
+            }
+
+            bool isMixedDatedSheet = IsMixedDatedSheet();
+
+            if (!isMixedDatedSheet)
             {
                 var lessonTypeNotInKey = key.LessonType == LessonType.None;
                 var lessonTypesSpecified = x.LessonTypes != null;
@@ -386,7 +425,7 @@ public readonly struct AllStudentAttendanceListBuilder()
                 }
             }
 
-            if (x.LessonTypes is { } lessonTypes)
+            if (!isMixedDatedSheet && x.LessonTypes is { } lessonTypes)
             {
                 // TODO:
                 // the only immutable array allocation should happen here,
@@ -433,7 +472,8 @@ public readonly struct AllStudentAttendanceListBuilder()
                     var value = new StudentAttendanceList.BetterAttendances(
                         Attendance: attendance,
                         StudentNames: namesDb,
-                        Dates: filteredDates);
+                        Dates: filteredDates,
+                        SheetName: x.SheetName);
                     map.Add(lessonKey, value);
                 }
             }
@@ -442,7 +482,9 @@ public readonly struct AllStudentAttendanceListBuilder()
                 var value = new StudentAttendanceList.BetterAttendances(
                     Attendance: x.Attendance,
                     StudentNames: namesDb,
-                    Dates: x.Dates);
+                    Dates: x.Dates,
+                    ColumnLessonTypes: x.LessonTypes,
+                    SheetName: x.SheetName);
                 map.Add(key, value);
             }
         }
@@ -458,7 +500,11 @@ public readonly struct StudentAttendanceList
     public readonly record struct BetterAttendances(
         AttendanceLists Attendance,
         NamesInDb StudentNames,
-        ImmutableArray<AttendanceDate>? Dates = null);
+        ImmutableArray<AttendanceDate>? Dates = null,
+        ImmutableArray<LessonType>? ColumnLessonTypes = null,
+        string? SheetName = null,
+        ImmutableDictionary<DateTime, int>? BoundColumnsByOccurrence = null,
+        bool IsLabMergeProjection = false);
 
     private readonly record struct ParentAttendance(GroupId Parent, BetterAttendances Attendance);
 
@@ -476,6 +522,11 @@ public readonly struct StudentAttendanceList
         if (_map.TryGetValue(key, out var list))
         {
             return list.StudentNames;
+        }
+
+        if (TryGetContainingSharedList(key: key, sharedKey: out _, sharedList: out var shared))
+        {
+            return shared.StudentNames;
         }
 
         if (key.Groups.IsSingleGroup || key.Groups.IsEmpty)
@@ -503,6 +554,12 @@ public readonly struct StudentAttendanceList
             yield break;
         }
 
+        if (TryGetContainingSharedList(key: key, sharedKey: out var sharedKey, sharedList: out var shared))
+        {
+            yield return new(sharedKey, shared.StudentNames);
+            yield break;
+        }
+
         if (key.Groups.IsSingleGroup || key.Groups.IsEmpty)
         {
             yield break;
@@ -512,6 +569,56 @@ public readonly struct StudentAttendanceList
         {
             yield return new(key.WithGroups(new LessonGroups { parent.Parent }), parent.Attendance.StudentNames);
         }
+    }
+
+    private bool TryGetContainingSharedList(
+        StudentsLookupKey key,
+        out StudentsLookupKey sharedKey,
+        out BetterAttendances sharedList)
+    {
+        sharedKey = default;
+        sharedList = default;
+        if (key.Groups.IsEmpty)
+        {
+            return false;
+        }
+
+        bool found = false;
+        foreach (var entry in _map)
+        {
+            if (entry.Key.CourseId != key.CourseId)
+            {
+                continue;
+            }
+            if (entry.Key.GroupPartition != key.GroupPartition)
+            {
+                continue;
+            }
+            if (entry.Key.LessonType != key.LessonType)
+            {
+                continue;
+            }
+            if (entry.Key.Groups.Count <= key.Groups.Count)
+            {
+                continue;
+            }
+            if (!key.Groups.IsSubSetOf(entry.Key.Groups))
+            {
+                continue;
+            }
+            if (found)
+            {
+                sharedKey = default;
+                sharedList = default;
+                return false;
+            }
+
+            sharedKey = entry.Key;
+            sharedList = entry.Value;
+            found = true;
+        }
+
+        return found;
     }
 
     private IEnumerable<ParentAttendance> ParentLists(StudentsLookupKey key)
@@ -537,6 +644,11 @@ public readonly struct StudentAttendanceList
             return GetDay(key, list);
         }
 
+        if (TryGetContainingSharedList(key: attendanceKey, sharedKey: out _, sharedList: out var shared))
+        {
+            return GetDay(key, shared);
+        }
+
         if (attendanceKey.Groups.IsSingleGroup || attendanceKey.Groups.IsEmpty)
         {
             return new([]);
@@ -548,7 +660,8 @@ public readonly struct StudentAttendanceList
             // Separate sheets require dates: a shared audience's ordinal does not identify a parent's day.
             var active = key.ActiveGroups is not { } activeGroups || activeGroups.Contains(parent.Parent);
 
-            var hasDatedAttendance = active && parent.Attendance.Dates is not null;
+            var hasDatedAttendance = active
+                && (parent.Attendance.Dates is not null || parent.Attendance.BoundColumnsByOccurrence is not null);
             var day = hasDatedAttendance
                 ? GetDay(key, parent.Attendance)
                     .AsArray()
@@ -567,6 +680,19 @@ public readonly struct StudentAttendanceList
 
     private static DayAttendanceList GetDay(AttendanceLookupKey key, BetterAttendances list)
     {
+        if (list.BoundColumnsByOccurrence is { } boundColumns)
+        {
+            if (boundColumns.TryGetValue(key.DateTime, out int boundIndex))
+            {
+                if (boundIndex >= 0 && boundIndex < list.Attendance.DayCount)
+                {
+                    return list.Attendance.Day(boundIndex);
+                }
+            }
+
+            return new([]);
+        }
+
         if (list.Dates is { } dates)
         {
             // Date-bound sheet: bind by scheduled occurrence date, never by column order.

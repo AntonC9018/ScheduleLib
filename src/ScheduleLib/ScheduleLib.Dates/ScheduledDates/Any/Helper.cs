@@ -28,6 +28,21 @@ public sealed partial class ScheduledDateTimeProvider
             }
         }
     }
+
+    public SemesterDateRange GetSemesterInterval(AnyLessonId lessonId, Semester semester)
+    {
+        return _helper.GetSemesterInterval(lessonId, semester);
+    }
+
+    public TimeSlotInterval GetTimeSlotInterval(AnyLessonId lessonId)
+    {
+        return _helper.GetTimeSlotInterval(lessonId);
+    }
+
+    public bool IsHoliday(DateOnly date)
+    {
+        return _dateProvider.IsHoliday(date);
+    }
 }
 
 public partial class AnyLessonSchedulingDateHelper

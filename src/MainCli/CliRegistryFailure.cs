@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Builders;
+using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Cli;
 
@@ -112,6 +113,7 @@ internal static class CliRegistryFailure
         [typeof(FileNotFoundException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
         [typeof(InvalidScheduleSourceException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
         [typeof(ScheduleBuildException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
+        [typeof(LessonChangeConfigurationException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
         [typeof(ArgumentException)] = FailureRule.FixedFromMessage(CliExit.InvalidArguments),
         [typeof(PlatformNotSupportedException)] = FailureRule.FixedFromMessage(CliExit.Unsupported),
     };

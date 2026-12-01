@@ -6,6 +6,7 @@ using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Builders;
 using ScheduleLib.DependencyInjection.ScopePlans;
+using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Cli;
 
@@ -355,7 +356,8 @@ public sealed class CliCommandContext : IDisposable
                 or DirectoryNotFoundException
                 or FileNotFoundException
                 or InvalidScheduleSourceException
-                or ScheduleBuildException => CliExit.InvalidConfiguration,
+                or ScheduleBuildException
+                or LessonChangeConfigurationException => CliExit.InvalidConfiguration,
             HttpRequestException or IOException or UnauthorizedAccessException => ioExit,
             _ => unexpectedExit,
         };

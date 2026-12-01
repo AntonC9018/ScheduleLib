@@ -21,6 +21,7 @@ public enum RegistrySyncDiagnosticKind
     EmptyRegistryRoster,
     MissingScheduleDates,
     MissingAttendanceSheet,
+    UnmatchedAttendanceDate,
     AmbiguousRegistryAssessment,
     MissingLessonTopics,
     RegistryLabRoutingUnresolved,
@@ -49,6 +50,7 @@ public static class RegistrySyncDiagnosticKindExtensions
             RegistrySyncDiagnosticKind.EmptyRegistryRoster => "empty-registry-roster",
             RegistrySyncDiagnosticKind.MissingScheduleDates => "missing-schedule-dates",
             RegistrySyncDiagnosticKind.MissingAttendanceSheet => "missing-attendance-sheet",
+            RegistrySyncDiagnosticKind.UnmatchedAttendanceDate => "unmatched-attendance-date",
             RegistrySyncDiagnosticKind.AmbiguousRegistryAssessment => "ambiguous-registry-assessment",
             RegistrySyncDiagnosticKind.MissingLessonTopics => "missing-lesson-topics",
             RegistrySyncDiagnosticKind.RegistryLabRoutingUnresolved => "registry-lab-routing-unresolved",
@@ -66,6 +68,11 @@ public sealed class RegistrySyncDiagnosticKindJsonConverter : WireNameJsonConver
 {
     protected override string ToWire(RegistrySyncDiagnosticKind value) => value.ToWire();
 }
+
+public readonly record struct AttendanceDateSuggestion(
+    DateTime ScheduledDateTime,
+    LessonType LessonType,
+    int DayDistance);
 
 public sealed record RegistrySyncDiagnostic(
     RegistrySyncDiagnosticKind Kind,
@@ -290,6 +297,56 @@ public sealed class RegistrySyncDiagnostics
             @group: group,
             detail:
             $"No attendance rows were loaded for {lessonType} ({DescribePartition(partition)}). Configure or correct the attendance worksheet for this course/group partition.");
+    }
+
+    public void ReportUnmatchedAttendanceDate(
+        string? course,
+        string? group,
+        string? sheetName,
+        AttendanceDate attendanceDate,
+        IReadOnlyList<AttendanceDateSuggestion> suggestions)
+    {
+        var dateLabel = FormatAttendanceDate(attendanceDate);
+        var sheetSuffix = string.IsNullOrWhiteSpace(sheetName) ? "" : $" in worksheet '{sheetName}'";
+        string suggestionText;
+        if (suggestions.Count == 0)
+        {
+            suggestionText =
+                " Add a LessonChangesConfig reschedule or extra entry if this class was moved or added, or correct the header date.";
+        }
+        else
+        {
+            var rendered = suggestions.Select(suggestion =>
+            {
+                var dateText = suggestion.ScheduledDateTime.ToString(
+                    "yyyy-MM-dd HH:mm",
+                    System.Globalization.CultureInfo.InvariantCulture);
+                return $"{dateText} ({suggestion.LessonType})";
+            });
+            var renderedList = string.Join(", ", rendered);
+            suggestionText =
+                $" Closest unbound scheduled lessons: {renderedList}. Add a LessonChangesConfig reschedule or extra entry if this class was moved or added, or correct the header date.";
+        }
+
+        Add(
+            RegistrySyncDiagnosticKind.UnmatchedAttendanceDate,
+            course: course,
+            @group: group,
+            detail:
+            $"Attendance date {dateLabel}{sheetSuffix} has no matching scheduled lesson and was left unbound.{suggestionText}");
+    }
+
+    private static string FormatAttendanceDate(AttendanceDate date)
+    {
+        var dayPart = date.Year is { } year
+            ? $"{year:D4}-{date.Month:D2}-{date.Day:D2}"
+            : $"{date.Day:D2}.{date.Month:D2}";
+        if (date.Time is { } time)
+        {
+            return $"{dayPart} {time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}";
+        }
+
+        return dayPart;
     }
 
     public void ReportAmbiguousRegistryAssessment(

@@ -252,8 +252,9 @@ public static class AttendanceLabMerges
         }
         var attendance = new AttendanceLists(days.MoveToImmutable());
         return new StudentAttendanceList.BetterAttendances(
-            attendance,
-            names,
-            dates);
+            Attendance: attendance,
+            StudentNames: names,
+            Dates: dates,
+            IsLabMergeProjection: true);
     }
 }

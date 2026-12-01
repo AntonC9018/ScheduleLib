@@ -292,6 +292,7 @@ public static partial class CliSettings
         "DeadlinesExcelConfig",
         "LessonAttendanceConfig",
         "LessonTopicsConfig",
+        "LessonChangesConfig",
         "LabTasksDatabaseConfig",
         "ScheduleDerivationConfig",
     };

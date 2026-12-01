@@ -109,23 +109,18 @@ public sealed partial class AttendanceListsExcelParser
             var lessonName = p.ParseParameters.WorksheetNames.TryGetValue(key: sheet.Name, value: out var mappedName)
                 ? mappedName
                 : sheet.Name;
+            bool allowMixedDatedSheet = header.HeaderType == HeaderType.Date
+                && p.ParseParameters.DateMode == AttendanceDateMode.ValidateAndBind;
             if (helper.LookupLessonByExcelName(
                     lessonName,
                     additionallyIgnoredFields,
-                    p.ParseParameters.LabMerges) is not { } lesson)
+                    p.ParseParameters.LabMerges,
+                    allowMixedDatedSheet) is not { } lesson)
             {
                 throw new AttendanceLessonNotFoundException(sheet.Name);
             }
 
-            var g = lesson.Groups;
-            if (!g.IsSingleGroup)
-            {
-                Add(g);
-            }
-            foreach (var group in g)
-            {
-                Add([group]);
-            }
+            Add(lesson.Groups);
 
             StudentsLookupKey Key(in LessonGroups groups)
             {
@@ -411,7 +406,8 @@ public sealed partial class AttendanceListsExcelParser
         public LookedUpLesson? LookupLessonByExcelName(
             string excelName,
             LessonModelDiffMask additionallyIgnoredFields,
-            IReadOnlyList<RegistryLabMergeRule> labMerges)
+            IReadOnlyList<RegistryLabMergeRule> labMerges,
+            bool allowMixedDatedSheet = false)
         {
             _nameE.Reset(excelName.AsMemory());
             _lexer.Reset(_nameE);
@@ -458,6 +454,19 @@ public sealed partial class AttendanceListsExcelParser
                     key.Groups,
                     key.GroupPartition)
                 : null;
+            if (merge is null
+                && !additionallyIgnoredFields.LessonType
+                && (allowMixedDatedSheet || key.Groups.IsSingleGroup))
+            {
+                if (TryLookupAttendedSheet(
+                        key,
+                        _schedule,
+                        allowMixedDatedSheet,
+                        out var attended))
+                {
+                    return attended;
+                }
+            }
             var lookupKey = key;
             var lookupIgnoredFields = additionallyIgnoredFields;
             if (merge is not null)
@@ -601,6 +610,143 @@ public sealed partial class AttendanceListsExcelParser
                 l.Groups,
                 AttendancePartition(),
                 l.Course);
+        }
+
+        private static bool TryLookupAttendedSheet(
+            Key key,
+            FilteredSchedule schedule,
+            bool allowMixedDatedSheet,
+            out LookedUpLesson result)
+        {
+            result = default;
+            var matched = new List<LessonData>();
+            foreach (var item in schedule.EnumerateLessons())
+            {
+                var lesson = item.Lesson;
+                if (!key.CourseId.IsInvalid && lesson.Course != key.CourseId)
+                {
+                    continue;
+                }
+
+                if (key.Groups.IsSingleGroup)
+                {
+                    if (!lesson.Groups.Contains(key.Groups[0]))
+                    {
+                        continue;
+                    }
+                }
+                else if (key.Groups.Count > 0)
+                {
+                    if (!lesson.Groups.Ordered().IsSetEquals(key.Groups.Ordered()))
+                    {
+                        continue;
+                    }
+                }
+
+                if (key.LessonType != LessonType.None)
+                {
+                    var expectedType = SharedLessonSession.NormalizeRegistryType(key.LessonType);
+                    var actualType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
+                    if (lesson.Type != key.LessonType && actualType != expectedType)
+                    {
+                        continue;
+                    }
+                }
+
+                if (key.GroupPartition != GroupPartitionKey.All
+                    && lesson.GroupPartitionKey != key.GroupPartition)
+                {
+                    continue;
+                }
+
+                matched.Add(lesson);
+            }
+
+            if (matched.Count == 0)
+            {
+                return false;
+            }
+
+            var courses = matched.Select(lesson => lesson.Course)
+                .Distinct()
+                .ToArray();
+            if (courses.Length != 1)
+            {
+                return false;
+            }
+
+            if (key.GroupPartition == GroupPartitionKey.All)
+            {
+                var distinctPartitions = matched.Select(lesson => lesson.GroupPartitionKey)
+                    .Distinct()
+                    .ToArray();
+                if (distinctPartitions.Length > 1)
+                {
+                    var wholeGroupMatches = matched
+                        .Where(lesson => lesson.GroupPartitionKey == GroupPartitionKey.All)
+                        .ToList();
+                    if (wholeGroupMatches.Count > 0)
+                    {
+                        matched = wholeGroupMatches;
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            var partitions = matched.Select(lesson => lesson.GroupPartitionKey)
+                .Distinct()
+                .ToArray();
+            if (partitions.Length != 1)
+            {
+                return false;
+            }
+
+            var lessonTypes = matched.Select(lesson => lesson.Type)
+                .Distinct()
+                .ToArray();
+
+            LessonType resolvedType;
+            if (lessonTypes.Length == 1)
+            {
+                resolvedType = lessonTypes[0];
+            }
+            else if (allowMixedDatedSheet && key.LessonType == LessonType.None)
+            {
+                resolvedType = LessonType.None;
+            }
+            else
+            {
+                return false;
+            }
+
+            LessonGroups resolvedGroups;
+            if (key.Groups.IsSingleGroup)
+            {
+                resolvedGroups = key.Groups;
+            }
+            else
+            {
+                var distinctGroupSets = matched
+                    .Select(lesson => lesson.Groups.Ordered())
+                    .Distinct()
+                    .ToArray();
+                if (distinctGroupSets.Length != 1)
+                {
+                    return false;
+                }
+
+                resolvedGroups = distinctGroupSets[0];
+            }
+
+            result = new LookedUpLesson(
+                Type: resolvedType,
+                Groups: resolvedGroups,
+                GroupPartition: partitions[0],
+                Course: courses[0]);
+            return true;
         }
 
         private static AnyLessonAccessor? LookupLesson(
@@ -1169,6 +1315,8 @@ public sealed partial class AttendanceListsExcelParser
             var x = rowE.MoveNext();
             Debug.Assert(x);
         }
+
+        list.SetSheetName(sheet.Name);
 
         switch (header.HeaderType)
         {

@@ -1,4 +1,5 @@
 using ScheduleLib.Cli;
+using ScheduleLib.OnlineRegistry;
 
 public sealed class CliRegistryFailureTests
 {
@@ -66,5 +67,14 @@ public sealed class CliRegistryFailureTests
             attempted: false,
             grades: true);
         Assert.Equal(expected: CliExit.Unexpected, actual: gradeFallback.ExitCode);
+
+        var lessonChangeError = CliRegistryFailure.Classify(
+            new LessonChangeSelectorNoMatchException(0, LessonChangeKind.Skip),
+            attempted: false,
+            grades: false);
+        Assert.Equal(expected: CliExit.InvalidConfiguration, actual: lessonChangeError.ExitCode);
+        Assert.Contains(
+            expectedSubstring: "matched 0 lessons",
+            actualString: Assert.Single(lessonChangeError.Errors));
     }
 }

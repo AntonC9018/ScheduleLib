@@ -1093,6 +1093,156 @@ public sealed class RegistryLabDestinationTests
             action => action.Date == legacyLectureTime);
     }
 
+    [Fact]
+    public async Task LessonChangesRewriteTimelineBindDatedMixedAttendanceAndOrderTopicsChronologically()
+    {
+        await using var fixture = await Fixture.Create(ownLecture: true, ownLabs: true);
+        fixture.ConfigureLessonChanges(
+        [
+            new()
+            {
+                Id = "skip-lab-1",
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                },
+            },
+            new()
+            {
+                Id = "reschedule-lab-2",
+                Kind = LessonChangeKind.Reschedule,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 8),
+                },
+                To = new()
+                {
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 10),
+                    Time = new TimeOnly(
+                        hour: 11,
+                        minute: 30),
+                },
+            },
+            new()
+            {
+                Id = "extra-lab",
+                Kind = LessonChangeKind.Extra,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                },
+                To = new()
+                {
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 3),
+                    Time = new TimeOnly(
+                        hour: 13,
+                        minute: 15),
+                },
+            },
+        ]);
+
+        var navigator = fixture.Navigator(
+            wildcard: true,
+            combined: false,
+            includeExplicitDestination: true);
+        navigator.UseSyntheticRoster = true;
+        navigator.Rosters[navigator.Group.Uri] = ["Synthetic Alpha"];
+        navigator.Rosters[new Uri("https://registry.test/explicit-group")] = ["Synthetic Alpha"];
+        var attendance = fixture.DatedMixedAttendanceForFirstGroup();
+        var diagnostics = new RegistrySyncDiagnostics();
+        var plan = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: true,
+            attendance: attendance,
+            topics: new NumberedTopics());
+
+        Assert.DoesNotContain(
+            diagnostics.Items,
+            item => item.Kind == RegistrySyncDiagnosticKind.UnmatchedAttendanceDate);
+
+        var explicitLabActions = plan
+            .Where(action => action.Destination == "https://registry.test/explicit-group")
+            .OrderBy(action => action.Date)
+            .ToArray();
+
+        Assert.NotEmpty(explicitLabActions);
+        // 01.09 lab was skipped; 03.09 13:15 extra becomes topic 1; 10.09 11:30 rescheduled becomes topic 2.
+        Assert.DoesNotContain(
+            explicitLabActions,
+            action => action.Date == new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1,
+                hour: 9,
+                minute: 45,
+                second: 0));
+        Assert.Equal(
+            expected: new DateTime(
+                year: 2026,
+                month: 9,
+                day: 3,
+                hour: 13,
+                minute: 15,
+                second: 0),
+            actual: explicitLabActions[0].Date);
+        Assert.Equal(expected: "Topic 1", actual: explicitLabActions[0].Topic);
+        Assert.Equal(expected: 1, actual: explicitLabActions[0].AttendanceCount);
+
+        Assert.Equal(
+            expected: new DateTime(
+                year: 2026,
+                month: 9,
+                day: 10,
+                hour: 11,
+                minute: 30,
+                second: 0),
+            actual: explicitLabActions[1].Date);
+        Assert.Equal(expected: "Topic 2", actual: explicitLabActions[1].Topic);
+        Assert.Equal(expected: 1, actual: explicitLabActions[1].AttendanceCount);
+
+        await explicitLabActions[0].Execute(CancellationToken.None);
+        await explicitLabActions[1].Execute(CancellationToken.None);
+
+        var firstLectureAction = Assert.Single(
+            plan,
+            action => action.Destination == navigator.Group.Uri.ToString()
+                && action.Date == new DateTime(
+                    year: 2026,
+                    month: 9,
+                    day: 1,
+                    hour: 8,
+                    minute: 0,
+                    second: 0));
+        await firstLectureAction.Execute(CancellationToken.None);
+
+        Assert.Equal(expected: 3, actual: navigator.SubmittedMarks.Count);
+        Assert.Equal(expected: ["a"], actual: navigator.SubmittedMarks[0]);
+        Assert.Equal(expected: ["am"], actual: navigator.SubmittedMarks[1]);
+        Assert.Equal(expected: ["a"], actual: navigator.SubmittedMarks[2]);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);
@@ -1377,6 +1527,50 @@ public sealed class RegistryLabDestinationTests
                     .Assessments);
         }
 
+        public void ConfigureLessonChanges(List<LessonChangeRule> changes)
+        {
+            var tree = _provider.GetRequiredService<TreeBuilder>();
+            var defaults = tree.Defaults;
+            var lessonChangesBuilder = defaults.Builder<LessonChangesConfig>();
+            lessonChangesBuilder.ConfigureValue(config =>
+            {
+                config.Changes = changes;
+            });
+        }
+
+        public StudentAttendanceList DatedMixedAttendanceForFirstGroup()
+        {
+            var builder = new AllStudentAttendanceListBuilder();
+            var sheet = builder.List(new StudentsLookupKey(
+                [_parents[0]],
+                _partition,
+                _course,
+                LessonType.None));
+            sheet.SetSheetName("IA2403 mixed");
+            sheet.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 3,
+                },
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 10,
+                },
+            ]);
+            var alpha = sheet.Student(NameHelper.Parse("Synthetic Alpha"));
+            alpha.Day(ScheduleLib.OnlineRegistry.Attendance.NotPresent);
+            alpha.Day(ScheduleLib.OnlineRegistry.Attendance.NotPresent);
+            alpha.Day(ScheduleLib.OnlineRegistry.Attendance.MotivatedAbsent);
+            return builder.Build(ScheduleLib.OnlineRegistry.Attendance.None);
+        }
+
         public StudentAttendanceList Attendance(bool sameAudience = false)
         {
             var builder = new AllStudentAttendanceListBuilder();
@@ -1430,6 +1624,11 @@ public sealed class RegistryLabDestinationTests
     private sealed class Topics : ILessonTopics
     {
         public string? Get(in AttendanceLookupKey key) => key.LessonType == LessonType.Lab ? "lab" : "lecture";
+    }
+
+    private sealed class NumberedTopics : ILessonTopics
+    {
+        public string? Get(in AttendanceLookupKey key) => $"Topic {key.DayIndex + 1}";
     }
 
     private sealed class Navigator(CourseId course, GroupLink group, params GroupLink[] additionalGroups)

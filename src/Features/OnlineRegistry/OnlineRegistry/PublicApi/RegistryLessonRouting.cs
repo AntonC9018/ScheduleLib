@@ -153,7 +153,7 @@ internal static class RegistryLessonRouting
         return lesson.GroupPartitionKey;
     }
 
-    private static bool IsCurrentLab(
+    internal static bool IsCurrentLab(
         BuiltRegistryConfig config,
         Schedule schedule,
         LessonData lesson)

@@ -1,0 +1,1023 @@
+using System.Collections.Immutable;
+using ScheduleLib.Helper;
+
+namespace ScheduleLib.OnlineRegistry;
+
+internal static class AttendanceScheduleBinder
+{
+    private readonly record struct EffectiveSlot(
+        DateTime DateTime,
+        LessonType RegistryType,
+        LessonType OriginalType);
+
+    private readonly record struct EffectiveSlotKey(
+        DateTime DateTime,
+        LessonType RegistryType);
+
+    private readonly record struct SheetColumn(
+        int ColumnIndex,
+        AttendanceDate Date,
+        LessonType TypeConstraint);
+
+    private readonly record struct BoundSubgroupSource(
+        StudentsLookupKey SourceKey,
+        StudentAttendanceList.BetterAttendances Bound);
+
+    internal static StudentAttendanceList Bind(
+        StudentAttendanceList rawAttendance,
+        Schedule schedule,
+        EffectiveLessonTimeline timeline,
+        IReadOnlyList<RegistryLabMergeRule> labMerges,
+        RegistrySyncDiagnostics? diagnostics)
+    {
+        var boundMap = new Dictionary<StudentsLookupKey, StudentAttendanceList.BetterAttendances>();
+        var datedEntries = new List<KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances>>();
+
+        foreach (var entry in rawAttendance)
+        {
+            if (entry.Value.Dates is null)
+            {
+                boundMap[entry.Key] = entry.Value;
+                continue;
+            }
+
+            if (entry.Value.IsLabMergeProjection)
+            {
+                // Dated lab-merge projections are rebuilt after binding each canonical subgroup sheet.
+                continue;
+            }
+
+            datedEntries.Add(entry);
+        }
+
+        if (datedEntries.Count == 0)
+        {
+            return rawAttendance;
+        }
+
+        var mergedSubgroupSources = new Dictionary<StudentsLookupKey, List<BoundSubgroupSource>>();
+        var mixedEntries = new List<KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances>>();
+        var typedEntries = new List<KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances>>();
+
+        foreach (var entry in datedEntries)
+        {
+            if (entry.Key.LessonType == LessonType.None)
+            {
+                mixedEntries.Add(entry);
+            }
+            else
+            {
+                typedEntries.Add(entry);
+            }
+        }
+
+        // Bind explicit single-type sheets first so they take precedence over mixed sheets.
+        foreach (var entry in typedEntries)
+        {
+            var isSubgroupMerge = AttendanceLabMerges.TryDestination(
+                schedule,
+                labMerges,
+                entry.Key,
+                out var mergedPartition);
+            var targetPartition = isSubgroupMerge ? mergedPartition : entry.Key.GroupPartition;
+            var slots = ResolveEffectiveSlots(
+                schedule,
+                timeline,
+                entry.Key,
+                targetPartition);
+            var bound = BindSheet(
+                schedule,
+                entry.Key,
+                entry.Value,
+                slots,
+                diagnostics);
+            boundMap[entry.Key] = bound;
+
+            if (isSubgroupMerge)
+            {
+                var targetKey = entry.Key with
+                {
+                    GroupPartition = mergedPartition,
+                };
+                if (!mergedSubgroupSources.TryGetValue(targetKey, out var sources))
+                {
+                    sources = [];
+                    mergedSubgroupSources[targetKey] = sources;
+                }
+
+                sources.Add(new BoundSubgroupSource(entry.Key, bound));
+            }
+        }
+
+        foreach (var entry in mixedEntries)
+        {
+            var allSlots = ResolveEffectiveSlots(
+                schedule,
+                timeline,
+                entry.Key,
+                entry.Key.GroupPartition);
+            var slots = FilterOutTypesCoveredByDedicatedSheets(
+                entry.Key,
+                entry.Value,
+                allSlots,
+                boundMap);
+            var boundByDateTime = BindColumnsToSlots(
+                schedule,
+                entry.Key,
+                entry.Value,
+                slots,
+                diagnostics);
+
+            var coveredTypes = slots
+                .Select(slot => slot.OriginalType)
+                .Distinct()
+                .ToArray();
+            var slotByDateTime = new Dictionary<DateTime, EffectiveSlot>();
+            foreach (var slot in slots)
+            {
+                slotByDateTime.TryAdd(slot.DateTime, slot);
+            }
+
+            foreach (var coveredType in coveredTypes)
+            {
+                var typedKey = entry.Key with
+                {
+                    LessonType = coveredType,
+                };
+                if (boundMap.ContainsKey(typedKey))
+                {
+                    continue;
+                }
+
+                var normalizedCovered = SharedLessonSession.NormalizeRegistryType(coveredType);
+                var filteredBound = ImmutableDictionary.CreateBuilder<DateTime, int>();
+                foreach (var pair in boundByDateTime)
+                {
+                    if (!slotByDateTime.TryGetValue(pair.Key, out var slot))
+                    {
+                        continue;
+                    }
+
+                    if (slot.OriginalType == coveredType || slot.RegistryType == normalizedCovered)
+                    {
+                        filteredBound[pair.Key] = pair.Value;
+                    }
+                }
+
+                boundMap[typedKey] = entry.Value with
+                {
+                    BoundColumnsByOccurrence = filteredBound.ToImmutable(),
+                };
+            }
+        }
+
+        // Compose bound canonical subgroup sheets into whole-group merged lab targets.
+        foreach (var mergeEntry in mergedSubgroupSources)
+        {
+            if (boundMap.ContainsKey(mergeEntry.Key))
+            {
+                continue;
+            }
+
+            var orderedSources = mergeEntry.Value
+                .OrderBy(source => source.SourceKey.GroupPartition.SubGroup.Value, StringComparer.Ordinal)
+                .Select(source => source.Bound)
+                .ToArray();
+            boundMap[mergeEntry.Key] = ComposeBoundSubgroupSheets(orderedSources);
+        }
+
+        return new StudentAttendanceList(boundMap);
+    }
+
+    private static EffectiveSlot[] FilterOutTypesCoveredByDedicatedSheets(
+        StudentsLookupKey mixedKey,
+        StudentAttendanceList.BetterAttendances sheet,
+        EffectiveSlot[] slots,
+        Dictionary<StudentsLookupKey, StudentAttendanceList.BetterAttendances> boundMap)
+    {
+        if (slots.Length == 0 || mixedKey.Groups.IsEmpty)
+        {
+            return slots;
+        }
+
+        var explicitTypes = new HashSet<LessonType>();
+        if (sheet.ColumnLessonTypes is { } columnTypes)
+        {
+            foreach (var colType in columnTypes)
+            {
+                if (colType != LessonType.None)
+                {
+                    explicitTypes.Add(SharedLessonSession.NormalizeRegistryType(colType));
+                }
+            }
+        }
+
+        var excludedTypes = new HashSet<LessonType>();
+        foreach (var slot in slots)
+        {
+            if (explicitTypes.Contains(slot.RegistryType))
+            {
+                continue;
+            }
+
+            if (IsTypeCoveredByDedicatedSheet(mixedKey, slot.RegistryType, boundMap))
+            {
+                excludedTypes.Add(slot.RegistryType);
+            }
+        }
+
+        if (excludedTypes.Count == 0)
+        {
+            return slots;
+        }
+
+        var remaining = slots
+            .Where(slot => !excludedTypes.Contains(slot.RegistryType))
+            .ToArray();
+        if (remaining.Length > 0)
+        {
+            return remaining;
+        }
+
+        return slots;
+    }
+
+    private static bool IsTypeCoveredByDedicatedSheet(
+        StudentsLookupKey mixedKey,
+        LessonType normalizedType,
+        Dictionary<StudentsLookupKey, StudentAttendanceList.BetterAttendances> boundMap)
+    {
+        foreach (var existingKey in boundMap.Keys)
+        {
+            if (existingKey.CourseId != mixedKey.CourseId)
+            {
+                continue;
+            }
+
+            if (existingKey.GroupPartition != mixedKey.GroupPartition)
+            {
+                continue;
+            }
+
+            if (existingKey.LessonType == LessonType.None)
+            {
+                continue;
+            }
+
+            if (SharedLessonSession.NormalizeRegistryType(existingKey.LessonType) != normalizedType)
+            {
+                continue;
+            }
+
+            if (mixedKey.Groups.All(existingKey.Groups.Contains))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static EffectiveSlot[] ResolveEffectiveSlots(
+        Schedule schedule,
+        EffectiveLessonTimeline timeline,
+        StudentsLookupKey key,
+        GroupPartitionKey targetPartition)
+    {
+        var seen = new HashSet<EffectiveSlotKey>();
+        var slots = new List<EffectiveSlot>();
+        var requestedNormalizedType = key.LessonType == LessonType.None
+            ? LessonType.None
+            : SharedLessonSession.NormalizeRegistryType(key.LessonType);
+
+        foreach (var occ in timeline.AllOccurrences)
+        {
+            var lesson = schedule.Get(occ.LessonId).Lesson;
+            if (lesson.Course != key.CourseId)
+            {
+                continue;
+            }
+
+            if (timeline.ProjectedPartition(occ.LessonId) != targetPartition)
+            {
+                continue;
+            }
+
+            if (key.Groups.IsSingleGroup)
+            {
+                if (!lesson.Groups.Contains(key.Groups[0]))
+                {
+                    continue;
+                }
+            }
+            else if (!key.Groups.IsEmpty)
+            {
+                if (lesson.Groups.IsEmpty || !lesson.Groups.Any(key.Groups.Contains))
+                {
+                    continue;
+                }
+            }
+
+            var normalizedType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
+            if (requestedNormalizedType != LessonType.None && normalizedType != requestedNormalizedType)
+            {
+                continue;
+            }
+
+            if (seen.Add(new EffectiveSlotKey(occ.DateTime, normalizedType)))
+            {
+                slots.Add(new EffectiveSlot(
+                    DateTime: occ.DateTime,
+                    RegistryType: normalizedType,
+                    OriginalType: lesson.Type));
+            }
+        }
+
+        slots.Sort((left, right) =>
+        {
+            int dateCompare = left.DateTime.CompareTo(right.DateTime);
+            if (dateCompare != 0)
+            {
+                return dateCompare;
+            }
+
+            return left.RegistryType.CompareTo(right.RegistryType);
+        });
+        return slots.ToArray();
+    }
+
+    private static StudentAttendanceList.BetterAttendances BindSheet(
+        Schedule schedule,
+        StudentsLookupKey key,
+        StudentAttendanceList.BetterAttendances sheet,
+        EffectiveSlot[] slots,
+        RegistrySyncDiagnostics? diagnostics)
+    {
+        var boundByDateTime = BindColumnsToSlots(
+            schedule,
+            key,
+            sheet,
+            slots,
+            diagnostics);
+        return sheet with
+        {
+            BoundColumnsByOccurrence = boundByDateTime,
+        };
+    }
+
+    private static ImmutableDictionary<DateTime, int> BindColumnsToSlots(
+        Schedule schedule,
+        StudentsLookupKey key,
+        StudentAttendanceList.BetterAttendances sheet,
+        EffectiveSlot[] slots,
+        RegistrySyncDiagnostics? diagnostics)
+    {
+        var dates = sheet.Dates!.Value;
+        var columnTypes = sheet.ColumnLessonTypes;
+        var defaultType = key.LessonType == LessonType.None
+            ? LessonType.None
+            : SharedLessonSession.NormalizeRegistryType(key.LessonType);
+
+        var slotsByDate = new Dictionary<DateOnly, List<EffectiveSlot>>();
+        foreach (var slot in slots)
+        {
+            var day = DateOnly.FromDateTime(slot.DateTime);
+            if (!slotsByDate.TryGetValue(day, out var daySlots))
+            {
+                daySlots = [];
+                slotsByDate[day] = daySlots;
+            }
+
+            daySlots.Add(slot);
+        }
+
+        var columnsByDate = new Dictionary<DateOnly, List<SheetColumn>>();
+        var unmatchedColumns = new List<SheetColumn>();
+        var allResolvedDates = new List<DateOnly>();
+
+        for (int colIndex = 0; colIndex < dates.Length; colIndex++)
+        {
+            var colDate = dates[colIndex];
+            var rawColType = columnTypes is { } types && colIndex < types.Length
+                ? types[colIndex]
+                : defaultType;
+            var colType = rawColType == LessonType.None
+                ? LessonType.None
+                : SharedLessonSession.NormalizeRegistryType(rawColType);
+            var column = new SheetColumn(colIndex, colDate, colType);
+
+            var matchingDays = FindMatchingSlotDates(slotsByDate.Keys, colDate);
+            if (matchingDays.Count != 1)
+            {
+                unmatchedColumns.Add(column);
+                if (TryInferCalendarDate(colDate, slots, out var inferred))
+                {
+                    allResolvedDates.Add(inferred);
+                }
+                continue;
+            }
+
+            var matchedDay = matchingDays[0];
+            allResolvedDates.Add(matchedDay);
+            if (!columnsByDate.TryGetValue(matchedDay, out var dayColumns))
+            {
+                dayColumns = [];
+                columnsByDate[matchedDay] = dayColumns;
+            }
+
+            dayColumns.Add(column);
+        }
+
+        var boundByDateTime = ImmutableDictionary.CreateBuilder<DateTime, int>();
+        var boundSlotTimes = new HashSet<DateTime>();
+
+        foreach (var pair in columnsByDate.OrderBy(entry => entry.Key))
+        {
+            var daySlots = slotsByDate[pair.Key];
+            var dayColumns = pair.Value;
+            BindSingleDate(
+                daySlots,
+                dayColumns: dayColumns,
+                boundByDateTime,
+                boundSlotTimes,
+                unmatchedColumns: unmatchedColumns);
+        }
+
+        if (unmatchedColumns.Count > 0 && diagnostics is not null)
+        {
+            ReportUnmatchedColumns(
+                schedule,
+                key,
+                sheet.SheetName,
+                slots,
+                boundSlotTimes,
+                allResolvedDates,
+                unmatchedColumns,
+                diagnostics);
+        }
+
+        return boundByDateTime.ToImmutable();
+    }
+
+    private static List<DateOnly> FindMatchingSlotDates(
+        IEnumerable<DateOnly> slotDates,
+        AttendanceDate attendanceDate)
+    {
+        var matches = new List<DateOnly>();
+        foreach (var day in slotDates)
+        {
+            if (day.Month != attendanceDate.Month || day.Day != attendanceDate.Day)
+            {
+                continue;
+            }
+
+            if (attendanceDate.Year is { } year && day.Year != year)
+            {
+                continue;
+            }
+
+            matches.Add(day);
+        }
+
+        return matches;
+    }
+
+    private static void BindSingleDate(
+        List<EffectiveSlot> daySlots,
+        List<SheetColumn> dayColumns,
+        ImmutableDictionary<DateTime, int>.Builder boundByDateTime,
+        HashSet<DateTime> boundSlotTimes,
+        List<SheetColumn> unmatchedColumns)
+    {
+        var pinnedSlotByColumnPos = new Dictionary<int, int>();
+        var pinnedColumnPosBySlot = new Dictionary<int, List<int>>();
+        var untimedColumnPositions = new List<int>();
+
+        // Pass 1: pin columns with explicit Time (Time + LessonType, then Time-only).
+        for (int pos = 0; pos < dayColumns.Count; pos++)
+        {
+            var col = dayColumns[pos];
+            if (col.Date.Time is not { } time)
+            {
+                untimedColumnPositions.Add(pos);
+                continue;
+            }
+
+            var matchingSlotIndices = new List<int>();
+            for (int slotIndex = 0; slotIndex < daySlots.Count; slotIndex++)
+            {
+                var slot = daySlots[slotIndex];
+                if (TimeOnly.FromDateTime(slot.DateTime) != time)
+                {
+                    continue;
+                }
+
+                if (col.TypeConstraint != LessonType.None && slot.RegistryType != col.TypeConstraint)
+                {
+                    continue;
+                }
+
+                matchingSlotIndices.Add(slotIndex);
+            }
+
+            if (matchingSlotIndices.Count != 1)
+            {
+                unmatchedColumns.Add(col);
+                continue;
+            }
+
+            int matchedSlot = matchingSlotIndices[0];
+            if (!pinnedColumnPosBySlot.TryGetValue(matchedSlot, out var claimants))
+            {
+                claimants = [];
+                pinnedColumnPosBySlot[matchedSlot] = claimants;
+            }
+
+            claimants.Add(pos);
+        }
+
+        var usedSlots = new HashSet<int>();
+        foreach (var claim in pinnedColumnPosBySlot)
+        {
+            if (claim.Value.Count > 1)
+            {
+                // Duplicate timed columns targeting the same slot: leave all unbound.
+                foreach (int duplicatePos in claim.Value)
+                {
+                    unmatchedColumns.Add(dayColumns[duplicatePos]);
+                }
+
+                continue;
+            }
+
+            int claimedPos = claim.Value[0];
+            pinnedSlotByColumnPos[claimedPos] = claim.Key;
+            usedSlots.Add(claim.Key);
+            var slot = daySlots[claim.Key];
+            boundByDateTime[slot.DateTime] = dayColumns[claimedPos].ColumnIndex;
+            boundSlotTimes.Add(slot.DateTime);
+        }
+
+        if (untimedColumnPositions.Count == 0)
+        {
+            return;
+        }
+
+        var freeSlotIndices = new List<int>();
+        for (int slotIndex = 0; slotIndex < daySlots.Count; slotIndex++)
+        {
+            if (!usedSlots.Contains(slotIndex))
+            {
+                freeSlotIndices.Add(slotIndex);
+            }
+        }
+
+        // Q5 safety rule: if untimed columns exceed remaining free occurrences on this date
+        // (overall or for any explicit LessonType), leave all untimed columns on this date unbound.
+        if (HasExcessUntimedColumns(
+                daySlots,
+                dayColumns,
+                untimedColumnPositions: untimedColumnPositions,
+                freeSlotIndices: freeSlotIndices))
+        {
+            foreach (int pos in untimedColumnPositions)
+            {
+                unmatchedColumns.Add(dayColumns[pos]);
+            }
+
+            return;
+        }
+
+        // Pass 2: monotone order-preserving assignment for untimed columns.
+        // Prefer anchor-consistent ordering; fall back to monotone over free slots if anchors were out of order.
+        var assignment = new int[untimedColumnPositions.Count];
+        bool matched = TryAssignUntimedMonotone(
+            daySlots,
+            dayColumns,
+            untimedColumnPositions: untimedColumnPositions,
+            freeSlotIndices: freeSlotIndices,
+            pinnedSlotByColumnPos,
+            enforceAnchorBounds: true,
+            untimedIndex: 0,
+            minFreePos: 0,
+            assignment);
+        if (!matched && pinnedSlotByColumnPos.Count > 0)
+        {
+            matched = TryAssignUntimedMonotone(
+                daySlots,
+                dayColumns,
+                untimedColumnPositions: untimedColumnPositions,
+                freeSlotIndices: freeSlotIndices,
+                pinnedSlotByColumnPos,
+                enforceAnchorBounds: false,
+                untimedIndex: 0,
+                minFreePos: 0,
+                assignment);
+        }
+
+        if (!matched)
+        {
+            foreach (int pos in untimedColumnPositions)
+            {
+                unmatchedColumns.Add(dayColumns[pos]);
+            }
+
+            return;
+        }
+
+        for (int i = 0; i < untimedColumnPositions.Count; i++)
+        {
+            var col = dayColumns[untimedColumnPositions[i]];
+            var slot = daySlots[assignment[i]];
+            boundByDateTime[slot.DateTime] = col.ColumnIndex;
+            boundSlotTimes.Add(slot.DateTime);
+        }
+    }
+
+    private static bool HasExcessUntimedColumns(
+        List<EffectiveSlot> daySlots,
+        List<SheetColumn> dayColumns,
+        List<int> untimedColumnPositions,
+        List<int> freeSlotIndices)
+    {
+        if (untimedColumnPositions.Count > freeSlotIndices.Count)
+        {
+            return true;
+        }
+
+        var untimedByType = new Dictionary<LessonType, int>();
+        foreach (int pos in untimedColumnPositions)
+        {
+            var type = dayColumns[pos].TypeConstraint;
+            if (type == LessonType.None)
+            {
+                continue;
+            }
+
+            untimedByType[type] = untimedByType.GetValueOrDefault(type) + 1;
+        }
+
+        foreach (var pair in untimedByType)
+        {
+            int available = 0;
+            foreach (int slotIndex in freeSlotIndices)
+            {
+                if (daySlots[slotIndex].RegistryType == pair.Key)
+                {
+                    available += 1;
+                }
+            }
+
+            if (pair.Value > available)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryAssignUntimedMonotone(
+        List<EffectiveSlot> daySlots,
+        List<SheetColumn> dayColumns,
+        List<int> untimedColumnPositions,
+        List<int> freeSlotIndices,
+        Dictionary<int, int> pinnedSlotByColumnPos,
+        bool enforceAnchorBounds,
+        int untimedIndex,
+        int minFreePos,
+        int[] assignment)
+    {
+        if (untimedIndex == untimedColumnPositions.Count)
+        {
+            return true;
+        }
+
+        int colPos = untimedColumnPositions[untimedIndex];
+        var col = dayColumns[colPos];
+        int minSlotIndex = -1;
+        int maxSlotIndex = daySlots.Count;
+
+        if (enforceAnchorBounds && pinnedSlotByColumnPos.Count > 0)
+        {
+            foreach (var anchor in pinnedSlotByColumnPos)
+            {
+                if (anchor.Key < colPos && anchor.Value > minSlotIndex)
+                {
+                    minSlotIndex = anchor.Value;
+                }
+                else if (anchor.Key > colPos && anchor.Value < maxSlotIndex)
+                {
+                    maxSlotIndex = anchor.Value;
+                }
+            }
+        }
+
+        int remainingCols = untimedColumnPositions.Count - untimedIndex;
+        int lastStart = freeSlotIndices.Count - remainingCols;
+        for (int freePos = minFreePos; freePos <= lastStart; freePos++)
+        {
+            int slotIndex = freeSlotIndices[freePos];
+            if (slotIndex <= minSlotIndex || slotIndex >= maxSlotIndex)
+            {
+                continue;
+            }
+
+            var slot = daySlots[slotIndex];
+            if (col.TypeConstraint != LessonType.None && slot.RegistryType != col.TypeConstraint)
+            {
+                continue;
+            }
+
+            assignment[untimedIndex] = slotIndex;
+            if (TryAssignUntimedMonotone(
+                    daySlots,
+                    dayColumns,
+                    untimedColumnPositions: untimedColumnPositions,
+                    freeSlotIndices: freeSlotIndices,
+                    pinnedSlotByColumnPos,
+                    enforceAnchorBounds,
+                    untimedIndex: untimedIndex + 1,
+                    minFreePos: freePos + 1,
+                    assignment))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ReportUnmatchedColumns(
+        Schedule schedule,
+        StudentsLookupKey key,
+        string? sheetName,
+        EffectiveSlot[] slots,
+        HashSet<DateTime> boundSlotTimes,
+        List<DateOnly> allResolvedDates,
+        List<SheetColumn> unmatchedColumns,
+        RegistrySyncDiagnostics diagnostics)
+    {
+        var courseName = schedule.Get(key.CourseId).FullName;
+        var groupName = key.Groups.ToString(schedule);
+        DateOnly? latestColumnDate = allResolvedDates.Count > 0 ? allResolvedDates.Max() : null;
+
+        foreach (var col in unmatchedColumns.OrderBy(item => item.ColumnIndex))
+        {
+            var suggestions = BuildSuggestions(
+                col,
+                slots,
+                boundSlotTimes,
+                latestColumnDate);
+            diagnostics.ReportUnmatchedAttendanceDate(
+                course: courseName,
+                @group: groupName,
+                sheetName: sheetName,
+                attendanceDate: col.Date,
+                suggestions: suggestions);
+        }
+    }
+
+    private static AttendanceDateSuggestion[] BuildSuggestions(
+        SheetColumn column,
+        EffectiveSlot[] slots,
+        HashSet<DateTime> boundSlotTimes,
+        DateOnly? latestColumnDate)
+    {
+        if (slots.Length == 0)
+        {
+            return [];
+        }
+
+        if (!TryInferCalendarDate(column.Date, slots, out var unmatchedDate))
+        {
+            return [];
+        }
+
+        var horizonBase = latestColumnDate is { } latest && latest > unmatchedDate
+            ? latest
+            : unmatchedDate;
+        var cutoffDate = horizonBase.AddDays(14);
+
+        var candidates = new List<AttendanceDateSuggestion>();
+        foreach (var slot in slots)
+        {
+            if (boundSlotTimes.Contains(slot.DateTime))
+            {
+                continue;
+            }
+
+            if (column.TypeConstraint != LessonType.None && slot.RegistryType != column.TypeConstraint)
+            {
+                continue;
+            }
+
+            var slotDate = DateOnly.FromDateTime(slot.DateTime);
+            if (slotDate > cutoffDate)
+            {
+                continue;
+            }
+
+            int distance = Math.Abs(slotDate.DayNumber - unmatchedDate.DayNumber);
+            candidates.Add(new AttendanceDateSuggestion(
+                ScheduledDateTime: slot.DateTime,
+                LessonType: slot.OriginalType,
+                DayDistance: distance));
+        }
+
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        candidates.Sort((left, right) =>
+        {
+            int distCompare = left.DayDistance.CompareTo(right.DayDistance);
+            if (distCompare != 0)
+            {
+                return distCompare;
+            }
+
+            return left.ScheduledDateTime.CompareTo(right.ScheduledDateTime);
+        });
+
+        const int maxCount = 5;
+        if (candidates.Count <= maxCount)
+        {
+            return candidates.ToArray();
+        }
+
+        int cutoffDistance = candidates[maxCount - 1].DayDistance;
+        var result = new List<AttendanceDateSuggestion>();
+        foreach (var candidate in candidates)
+        {
+            if (result.Count >= maxCount && candidate.DayDistance > cutoffDistance)
+            {
+                break;
+            }
+
+            result.Add(candidate);
+        }
+
+        return result.ToArray();
+    }
+
+    private static bool TryInferCalendarDate(
+        AttendanceDate attendanceDate,
+        EffectiveSlot[] slots,
+        out DateOnly inferred)
+    {
+        if (attendanceDate.Year is { } explicitYear)
+        {
+            if (TryCreateDate(
+                    year: explicitYear,
+                    month: attendanceDate.Month,
+                    day: attendanceDate.Day,
+                    out inferred))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        if (slots.Length == 0)
+        {
+            inferred = default;
+            return false;
+        }
+
+        var distinctYears = slots
+            .Select(slot => slot.DateTime.Year)
+            .Distinct()
+            .Order()
+            .ToArray();
+        DateOnly best = default;
+        int bestDistance = int.MaxValue;
+        bool found = false;
+        var firstSlotDate = DateOnly.FromDateTime(slots[0].DateTime);
+        var lastSlotDate = DateOnly.FromDateTime(slots[^1].DateTime);
+
+        foreach (int year in distinctYears)
+        {
+            if (!TryCreateDate(
+                    year: year,
+                    month: attendanceDate.Month,
+                    day: attendanceDate.Day,
+                    out var candidate))
+            {
+                continue;
+            }
+
+            int distance;
+            if (candidate < firstSlotDate)
+            {
+                distance = firstSlotDate.DayNumber - candidate.DayNumber;
+            }
+            else if (candidate > lastSlotDate)
+            {
+                distance = candidate.DayNumber - lastSlotDate.DayNumber;
+            }
+            else
+            {
+                distance = 0;
+            }
+
+            if (!found || distance < bestDistance)
+            {
+                best = candidate;
+                bestDistance = distance;
+                found = true;
+            }
+        }
+
+        inferred = best;
+        return found;
+    }
+
+    private static bool TryCreateDate(int year, int month, int day, out DateOnly date)
+    {
+        if (month is < 1 or > 12)
+        {
+            date = default;
+            return false;
+        }
+
+        if (day < 1 || day > DateTime.DaysInMonth(year: year, month: month))
+        {
+            date = default;
+            return false;
+        }
+
+        date = new DateOnly(year: year, month: month, day: day);
+        return true;
+    }
+
+    private static StudentAttendanceList.BetterAttendances ComposeBoundSubgroupSheets(
+        StudentAttendanceList.BetterAttendances[] sources)
+    {
+        var names = NamesInDb.Create([
+            .. sources.SelectMany(source =>
+            {
+                var orderedNames = source.StudentNames
+                    .OrderBy(student => student.Value)
+                    .Select(student => student.Key);
+                return orderedNames;
+            }),
+        ]);
+
+        var allBoundDateTimes = new SortedSet<DateTime>();
+        foreach (var source in sources)
+        {
+            if (source.BoundColumnsByOccurrence is { } bound)
+            {
+                foreach (var dt in bound.Keys)
+                {
+                    allBoundDateTimes.Add(dt);
+                }
+            }
+        }
+
+        var days = ImmutableArray.CreateBuilder<DayAttendanceList>(allBoundDateTimes.Count);
+        var composedBound = ImmutableDictionary.CreateBuilder<DateTime, int>();
+        var composedDates = ImmutableArray.CreateBuilder<AttendanceDate>(allBoundDateTimes.Count);
+
+        int dayIndex = 0;
+        foreach (var dt in allBoundDateTimes)
+        {
+            var marks = ImmutableArray.CreateBuilder<Attendance>(names.Count);
+            foreach (var source in sources)
+            {
+                if (source.BoundColumnsByOccurrence is { } bound
+                    && bound.TryGetValue(dt, out int sourceCol)
+                    && sourceCol >= 0
+                    && sourceCol < source.Attendance.DayCount)
+                {
+                    marks.AddRange(source.Attendance.Day(sourceCol).AsArray());
+                }
+                else
+                {
+                    marks.AddRange(Enumerable.Repeat(Attendance.None, source.StudentNames.Count));
+                }
+            }
+
+            days.Add(new DayAttendanceList(marks.MoveToImmutable()));
+            composedBound[dt] = dayIndex;
+            composedDates.Add(new AttendanceDate
+            {
+                Year = dt.Year,
+                Month = dt.Month,
+                Day = dt.Day,
+                Time = TimeOnly.FromDateTime(dt),
+            });
+            dayIndex += 1;
+        }
+
+        return new StudentAttendanceList.BetterAttendances(
+            Attendance: new AttendanceLists(days.MoveToImmutable()),
+            StudentNames: names,
+            Dates: composedDates.MoveToImmutable(),
+            BoundColumnsByOccurrence: composedBound.ToImmutable(),
+            IsLabMergeProjection: true);
+    }
+}

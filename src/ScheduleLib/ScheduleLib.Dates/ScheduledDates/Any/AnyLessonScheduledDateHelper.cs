@@ -120,6 +120,24 @@ public sealed partial class ScheduleDateProviderHelper
             });
     }
 
+    public SemesterDateRange GetSemesterInterval(AnyLessonId lessonId, Semester semester)
+    {
+        var lesson = _schedule.Get(lessonId);
+        return _semesterIntervalProvider.GetSemesterInterval(new()
+        {
+            Schedule = _schedule,
+            GroupId = lesson.Lesson.Group,
+            Semester = semester,
+        });
+    }
+
+    public TimeSlotInterval GetTimeSlotInterval(AnyLessonId lessonId)
+    {
+        var lesson = _schedule.Get(lessonId);
+        var timeSlot = lesson.GetTimeSlot();
+        return _timeConfig.GetTimeSlotInterval(timeSlot);
+    }
+
     public readonly record struct LessonValues(
         AnyLessonId LessonId,
         TimeSlotInterval TimeInterval,

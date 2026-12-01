@@ -6,6 +6,8 @@ namespace ScheduleLib.Dates;
 public interface IWeeklyScheduledDateProvider
 {
     IEnumerable<DateOnly> Dates(GetScheduledDatesParams p);
+
+    bool IsHoliday(DateOnly date) => false;
 }
 
 public sealed class ManualWeeklyScheduledDateProvider
@@ -23,6 +25,24 @@ public sealed class ManualWeeklyScheduledDateProvider
 
         _studyWeeks = studyWeeks;
         _holidays = holidays;
+    }
+
+    public bool IsHoliday(DateOnly date)
+    {
+        foreach (var holiday in _holidays)
+        {
+            if (holiday.Start > date)
+            {
+                return false;
+            }
+
+            if (date < holiday.EndExclusive)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public IEnumerable<DateOnly> Dates(GetScheduledDatesParams p)
