@@ -549,6 +549,139 @@ public sealed class AttendanceScheduleBinderTests
     }
 
     [Fact]
+    public void MergedSubgroupSheetBindsPreMergeLabDatesToClosestMergedLabs()
+    {
+        var fixture = BinderFixture.Create(splitSubGroupLab: true);
+        var labMerges = SubgroupOneLabMerge();
+        var diagnostics = new RegistrySyncDiagnostics();
+        var bound = BindMergedSubgroupSheets(
+            fixture,
+            labMerges,
+            subgroupTwoDays: [3, 10, 15],
+            diagnostics);
+
+        var shifted = diagnostics.Items
+            .Where(item => item.Kind == RegistrySyncDiagnosticKind.ShiftedMergedLabAttendanceDate)
+            .ToArray();
+        Assert.Equal(expected: 2, actual: shifted.Length);
+        Assert.DoesNotContain(
+            diagnostics.Items,
+            item => item.Kind == RegistrySyncDiagnosticKind.UnmatchedAttendanceDate);
+
+        Attendance[] LabOn(int day)
+        {
+            var lessonDateTime = new DateTime(
+                year: 2026,
+                month: 9,
+                day: day,
+                hour: 9,
+                minute: 45,
+                second: 0);
+            return fixture.Lookup(
+                bound,
+                [fixture.Ia2403],
+                LessonType.Lab,
+                lessonDateTime);
+        }
+
+        Assert.Equal(expected: [Attendance.Present, Attendance.NotPresent], actual: LabOn(1));
+        Assert.Equal(expected: [Attendance.Present, Attendance.MotivatedAbsent], actual: LabOn(8));
+        Assert.Equal(expected: [Attendance.Present, Attendance.Present], actual: LabOn(15));
+    }
+
+    [Fact]
+    public void MergedSubgroupSheetLeavesPreMergeDatesUnboundWhenTooFewMergedLabsPrecedeTheNextBoundColumn()
+    {
+        var fixture = BinderFixture.Create(splitSubGroupLab: true);
+        var labMerges = SubgroupOneLabMerge();
+        var diagnostics = new RegistrySyncDiagnostics();
+        _ = BindMergedSubgroupSheets(
+            fixture,
+            labMerges,
+            subgroupTwoDays: [3, 4, 8],
+            diagnostics);
+
+        var unmatched = diagnostics.Items
+            .Where(item => item.Kind == RegistrySyncDiagnosticKind.UnmatchedAttendanceDate)
+            .ToArray();
+        Assert.Equal(expected: 2, actual: unmatched.Length);
+        Assert.DoesNotContain(
+            diagnostics.Items,
+            item => item.Kind == RegistrySyncDiagnosticKind.ShiftedMergedLabAttendanceDate);
+    }
+
+    private static List<RegistryLabMergeRule> SubgroupOneLabMerge()
+    {
+        return
+        [
+            new()
+            {
+                Course = "Synthetic course",
+                Group = "IA2403",
+                SourceSubGroup = "I",
+            },
+        ];
+    }
+
+    /// <summary>
+    /// Subgroup I attends the merged Tuesday labs; subgroup II's sheet starts with the dates of its own
+    /// pre-merge labs. Subgroup II's student is NotPresent, MotivatedAbsent, then Present.
+    /// </summary>
+    private static StudentAttendanceList BindMergedSubgroupSheets(
+        BinderFixture fixture,
+        List<RegistryLabMergeRule> labMerges,
+        int[] subgroupTwoDays,
+        RegistrySyncDiagnostics diagnostics)
+    {
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            AddSubgroupSheet(
+                builder,
+                subGroup: "I",
+                student: "Popescu Ion",
+                days: [1, 8, 15],
+                marks: [Attendance.Present, Attendance.Present, Attendance.Present]);
+            AddSubgroupSheet(
+                builder,
+                subGroup: "II",
+                student: "Rusu Ana",
+                days: subgroupTwoDays,
+                marks: [Attendance.NotPresent, Attendance.MotivatedAbsent, Attendance.Present]);
+        });
+        var projectedRaw = AttendanceLabMerges.Project(
+            raw,
+            fixture.Schedule,
+            labMerges);
+        return fixture.Bind(
+            projectedRaw,
+            labMerges: labMerges,
+            diagnostics: diagnostics);
+
+        void AddSubgroupSheet(
+            AllStudentAttendanceListBuilder builder,
+            string subGroup,
+            string student,
+            int[] days,
+            Attendance[] marks)
+        {
+            var partition = new GroupPartitionKey(new SubGroup(subGroup), Specialization.All);
+            var key = new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403 },
+                partition,
+                fixture.Course,
+                LessonType.Lab);
+            var list = builder.List(key);
+            list.SetSheetName($"IA2403 ({subGroup})");
+            list.AddAttendanceDates([.. days.Select(day => new AttendanceDate
+            {
+                Month = 9,
+                Day = day,
+            })]);
+            AddStudentDays(list, student, marks);
+        }
+    }
+
+    [Fact]
     public void HeaderlessSheetRemainsOrdinalOverEffectiveLessonsAfterSkipAndExtra()
     {
         var fixture = BinderFixture.Create();

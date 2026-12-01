@@ -139,7 +139,11 @@ The projection preserves course, parent group, specialization, alternative, and
 lesson type. With the default `dateMode = "Ignore"`, each subgroup's nth lab
 column maps to the nth merged lab. With `ValidateAndBind`, each subgroup keeps
 its own dates; missing or ambiguous columns leave those students' registry marks
-unchanged. Dated and ordinal sheets cannot be combined in the same lab audience.
+unchanged. A subgroup Lab column dated on the subgroup's own pre-merge lab, which
+has no merged lab on that date, binds to the closest unbound merged lab between
+the neighbouring exactly-bound columns and emits `shifted-merged-lab-attendance-date`.
+When that window has fewer free merged labs than such columns, they stay unbound
+with `unmatched-attendance-date`. Dated and ordinal sheets cannot be combined in the same lab audience.
 A missing trailing source column leaves attendance unchanged instead of assuming
 present. Duplicate students across subgroup sheets are rejected. An explicitly
 provided whole-group sheet takes precedence for compatibility with older setups.

@@ -138,13 +138,15 @@ internal static class AttendanceScheduleBinder
                 entry.Value,
                 allSlots,
                 dedicatedKeys,
-                labTargetPartition);
+                labTargetPartition,
+                isMergedLabSubgroupSheet: isLabSubgroupMerge);
             var boundBySlot = BindColumnsToSlots(
                 schedule,
                 entry.Key,
                 entry.Value,
                 slots,
-                diagnostics);
+                diagnostics,
+                isMergedLabSubgroupSheet: isLabSubgroupMerge);
 
             var coveredTypes = slots
                 .Select(slot => slot.OriginalType)
@@ -305,7 +307,8 @@ internal static class AttendanceScheduleBinder
                 entry.Key,
                 entry.Value,
                 slots,
-                diagnostics);
+                diagnostics,
+                isMergedLabSubgroupSheet: isSubgroupMerge);
             var normalizedType = SharedLessonSession.NormalizeRegistryType(entry.Key.LessonType);
             var bound = entry.Value with
             {
@@ -329,7 +332,7 @@ internal static class AttendanceScheduleBinder
             };
             var combinedSlots = ResolveMixedOrSplitSlots(
                 representativeKey,
-                out _,
+                out bool isLabSubgroupMerge,
                 out _);
 
             // Untimed columns bind by their position relative to timed anchors,
@@ -370,7 +373,8 @@ internal static class AttendanceScheduleBinder
                 representativeKey,
                 syntheticSheet,
                 combinedSlots,
-                diagnostics);
+                diagnostics,
+                isMergedLabSubgroupSheet: isLabSubgroupMerge);
 
             var perSliceBound = new ImmutableDictionary<DateTime, int>.Builder[splitGroup.Count];
             for (int sliceIndex = 0; sliceIndex < splitGroup.Count; sliceIndex++)
@@ -427,7 +431,8 @@ internal static class AttendanceScheduleBinder
         StudentAttendanceList.BetterAttendances sheet,
         EffectiveSlot[] slots,
         HashSet<StudentsLookupKey> dedicatedKeys,
-        GroupPartitionKey labTargetPartition)
+        GroupPartitionKey labTargetPartition,
+        bool isMergedLabSubgroupSheet)
     {
         if (slots.Length == 0 || mixedKey.Groups.IsEmpty)
         {
@@ -487,7 +492,8 @@ internal static class AttendanceScheduleBinder
                 mixedKey,
                 sheet,
                 allSlots: slots,
-                remainingSlots: remaining))
+                remainingSlots: remaining,
+                isMergedLabSubgroupSheet: isMergedLabSubgroupSheet))
         {
             return slots;
         }
@@ -506,7 +512,8 @@ internal static class AttendanceScheduleBinder
         StudentsLookupKey mixedKey,
         StudentAttendanceList.BetterAttendances sheet,
         EffectiveSlot[] allSlots,
-        EffectiveSlot[] remainingSlots)
+        EffectiveSlot[] remainingSlots,
+        bool isMergedLabSubgroupSheet)
     {
         if (sheet.Dates is null)
         {
@@ -518,13 +525,15 @@ internal static class AttendanceScheduleBinder
             mixedKey,
             sheet,
             allSlots,
-            diagnostics: null);
+            diagnostics: null,
+            isMergedLabSubgroupSheet: isMergedLabSubgroupSheet);
         var boundWithRemainingSlots = BindColumnsToSlots(
             schedule,
             mixedKey,
             sheet,
             remainingSlots,
-            diagnostics: null);
+            diagnostics: null,
+            isMergedLabSubgroupSheet: isMergedLabSubgroupSheet);
         var remainingBoundColumns = boundWithRemainingSlots.Values.ToHashSet();
         foreach (int column in boundWithAllSlots.Values)
         {
@@ -701,7 +710,8 @@ internal static class AttendanceScheduleBinder
         StudentsLookupKey key,
         StudentAttendanceList.BetterAttendances sheet,
         EffectiveSlot[] slots,
-        RegistrySyncDiagnostics? diagnostics)
+        RegistrySyncDiagnostics? diagnostics,
+        bool isMergedLabSubgroupSheet)
     {
         var dates = sheet.Dates!.Value;
         var columnTypes = sheet.ColumnLessonTypes;
@@ -724,6 +734,7 @@ internal static class AttendanceScheduleBinder
 
         var columnsByDate = new Dictionary<DateOnly, List<SheetColumn>>();
         var unmatchedColumns = new List<SheetColumn>();
+        var dateUnmatchedColumns = new List<SheetColumn>();
         var allResolvedDates = new List<DateOnly>();
 
         for (int colIndex = 0; colIndex < dates.Length; colIndex++)
@@ -741,6 +752,7 @@ internal static class AttendanceScheduleBinder
             if (matchingDays.Count != 1)
             {
                 unmatchedColumns.Add(column);
+                dateUnmatchedColumns.Add(column);
                 if (TryInferCalendarDate(colDate, slots, out var inferred))
                 {
                     allResolvedDates.Add(inferred);
@@ -774,6 +786,27 @@ internal static class AttendanceScheduleBinder
                 unmatchedColumns: unmatchedColumns);
         }
 
+        if (isMergedLabSubgroupSheet)
+        {
+            var shifted = BindToClosestMergedLabSlots(
+                slots,
+                dateUnmatchedColumns,
+                boundBySlot,
+                boundSlots);
+            var courseName = schedule.Get(key.CourseId).FullName;
+            var groupName = key.Groups.ToString(schedule);
+            foreach (var shift in shifted)
+            {
+                unmatchedColumns.Remove(shift.Column);
+                diagnostics?.ReportShiftedMergedLabAttendanceDate(
+                    course: courseName,
+                    @group: groupName,
+                    sheetName: sheet.SheetName,
+                    attendanceDate: shift.Column.Date,
+                    boundLessonDateTime: shift.Slot.DateTime);
+            }
+        }
+
         if (unmatchedColumns.Count > 0 && diagnostics is not null)
         {
             ReportUnmatchedColumns(
@@ -788,6 +821,161 @@ internal static class AttendanceScheduleBinder
         }
 
         return boundBySlot.ToImmutable();
+    }
+
+    private readonly record struct ShiftedColumn(SheetColumn Column, EffectiveSlot Slot);
+
+    private readonly record struct DatedColumn(SheetColumn Column, DateOnly Date);
+
+    /// <summary>
+    /// A merged lab subgroup sheet keeps the dates of the subgroup's own pre-merge labs, which no
+    /// longer exist in the merged schedule. Each such Lab column binds to the closest unbound merged
+    /// lab, preserving column order between the columns already bound by exact date.
+    /// </summary>
+    private static List<ShiftedColumn> BindToClosestMergedLabSlots(
+        EffectiveSlot[] slots,
+        List<SheetColumn> dateUnmatchedColumns,
+        ImmutableDictionary<EffectiveSlotKey, int>.Builder boundBySlot,
+        HashSet<EffectiveSlotKey> boundSlots)
+    {
+        var shifted = new List<ShiftedColumn>();
+        var candidateColumns = new List<DatedColumn>();
+        foreach (var column in dateUnmatchedColumns)
+        {
+            if (column.TypeConstraint != LessonType.Lab)
+            {
+                continue;
+            }
+
+            if (!TryInferCalendarDate(column.Date, slots, out var date))
+            {
+                continue;
+            }
+
+            candidateColumns.Add(new DatedColumn(column, date));
+        }
+
+        if (candidateColumns.Count == 0)
+        {
+            return shifted;
+        }
+
+        candidateColumns.Sort((left, right) => left.Column.ColumnIndex.CompareTo(right.Column.ColumnIndex));
+        var anchorDateByColumn = boundBySlot.ToDictionary(
+            keySelector: pair => pair.Value,
+            elementSelector: pair => pair.Key.DateTime);
+
+        int runStart = 0;
+        while (runStart < candidateColumns.Count)
+        {
+            var (lowerBound, upperBound) = FindAnchorBounds(candidateColumns[runStart].Column.ColumnIndex);
+            int runEnd = runStart + 1;
+            while (runEnd < candidateColumns.Count
+                && FindAnchorBounds(candidateColumns[runEnd].Column.ColumnIndex) == (lowerBound, upperBound))
+            {
+                runEnd++;
+            }
+
+            var run = candidateColumns.GetRange(index: runStart, count: runEnd - runStart);
+            var freeSlots = slots
+                .Where(slot => slot.RegistryType == LessonType.Lab)
+                .Where(slot => !boundSlots.Contains(new EffectiveSlotKey(slot.DateTime, slot.RegistryType)))
+                .Where(slot => lowerBound is not { } lower || slot.DateTime > lower)
+                .Where(slot => upperBound is not { } upper || slot.DateTime < upper)
+                .ToArray();
+            var assignment = AssignClosestInOrder(run, freeSlots);
+            if (assignment is not null)
+            {
+                for (int i = 0; i < run.Count; i++)
+                {
+                    var slot = freeSlots[assignment[i]];
+                    var slotKey = new EffectiveSlotKey(slot.DateTime, slot.RegistryType);
+                    boundBySlot[slotKey] = run[i].Column.ColumnIndex;
+                    boundSlots.Add(slotKey);
+                    shifted.Add(new ShiftedColumn(run[i].Column, slot));
+                }
+            }
+
+            runStart = runEnd;
+        }
+
+        return shifted;
+
+        (DateTime? Lower, DateTime? Upper) FindAnchorBounds(int columnIndex)
+        {
+            DateTime? lower = null;
+            int lowerColumn = int.MinValue;
+            DateTime? upper = null;
+            int upperColumn = int.MaxValue;
+            foreach (var anchor in anchorDateByColumn)
+            {
+                if (anchor.Key < columnIndex && anchor.Key > lowerColumn)
+                {
+                    lowerColumn = anchor.Key;
+                    lower = anchor.Value;
+                }
+                else if (anchor.Key > columnIndex && anchor.Key < upperColumn)
+                {
+                    upperColumn = anchor.Key;
+                    upper = anchor.Value;
+                }
+            }
+
+            return (lower, upper);
+        }
+    }
+
+    /// <summary>
+    /// Order-preserving assignment of columns to slots with the least total day distance;
+    /// ties prefer earlier slots. Returns null when there are fewer slots than columns.
+    /// </summary>
+    private static int[]? AssignClosestInOrder(List<DatedColumn> columns, EffectiveSlot[] slots)
+    {
+        int columnCount = columns.Count;
+        int slotCount = slots.Length;
+        if (columnCount > slotCount)
+        {
+            return null;
+        }
+
+        // cost[i, j]: least distance placing the first i columns within the first j slots.
+        var cost = new long[columnCount + 1, slotCount + 1];
+        for (int i = 1; i <= columnCount; i++)
+        {
+            for (int j = 0; j <= slotCount; j++)
+            {
+                if (j < i)
+                {
+                    cost[i, j] = long.MaxValue;
+                    continue;
+                }
+
+                long take = cost[i - 1, j - 1] + Distance(columnIndex: i - 1, slotIndex: j - 1);
+                long skip = j > i ? cost[i, j - 1] : long.MaxValue;
+                cost[i, j] = Math.Min(take, skip);
+            }
+        }
+
+        var assignment = new int[columnCount];
+        int slotIndex = slotCount;
+        for (int i = columnCount; i >= 1; i--)
+        {
+            while (slotIndex > i && cost[i, slotIndex - 1] <= cost[i, slotIndex])
+            {
+                slotIndex--;
+            }
+
+            assignment[i - 1] = slotIndex - 1;
+            slotIndex--;
+        }
+
+        return assignment;
+
+        long Distance(int columnIndex, int slotIndex)
+        {
+            var slotDate = DateOnly.FromDateTime(slots[slotIndex].DateTime);
+            return Math.Abs(slotDate.DayNumber - columns[columnIndex].Date.DayNumber);
+        }
     }
 
     private static List<DateOnly> FindMatchingSlotDates(

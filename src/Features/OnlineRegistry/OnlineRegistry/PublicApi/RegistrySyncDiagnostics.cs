@@ -22,6 +22,7 @@ public enum RegistrySyncDiagnosticKind
     MissingScheduleDates,
     MissingAttendanceSheet,
     UnmatchedAttendanceDate,
+    ShiftedMergedLabAttendanceDate,
     AmbiguousRegistryAssessment,
     MissingLessonTopics,
     RegistryLabRoutingUnresolved,
@@ -59,6 +60,7 @@ public static class RegistrySyncDiagnosticKindExtensions
             RegistrySyncDiagnosticKind.MissingScheduleDates => "missing-schedule-dates",
             RegistrySyncDiagnosticKind.MissingAttendanceSheet => "missing-attendance-sheet",
             RegistrySyncDiagnosticKind.UnmatchedAttendanceDate => "unmatched-attendance-date",
+            RegistrySyncDiagnosticKind.ShiftedMergedLabAttendanceDate => "shifted-merged-lab-attendance-date",
             RegistrySyncDiagnosticKind.AmbiguousRegistryAssessment => "ambiguous-registry-assessment",
             RegistrySyncDiagnosticKind.MissingLessonTopics => "missing-lesson-topics",
             RegistrySyncDiagnosticKind.RegistryLabRoutingUnresolved => "registry-lab-routing-unresolved",
@@ -379,6 +381,26 @@ public sealed class RegistrySyncDiagnostics
             @group: group,
             detail:
             $"Attendance date {dateLabel}{sheetSuffix} has no matching scheduled lesson and was left unbound.{suggestionText}");
+    }
+
+    public void ReportShiftedMergedLabAttendanceDate(
+        string? course,
+        string? group,
+        string? sheetName,
+        AttendanceDate attendanceDate,
+        DateTime boundLessonDateTime)
+    {
+        var dateLabel = FormatAttendanceDate(attendanceDate);
+        var sheetSuffix = string.IsNullOrWhiteSpace(sheetName) ? "" : $" in worksheet '{sheetName}'";
+        var lessonText = boundLessonDateTime.ToString(
+            "yyyy-MM-dd HH:mm",
+            System.Globalization.CultureInfo.InvariantCulture);
+        Add(
+            RegistrySyncDiagnosticKind.ShiftedMergedLabAttendanceDate,
+            course: course,
+            @group: group,
+            detail:
+            $"Attendance date {dateLabel}{sheetSuffix} has no merged lab on that date and was bound to the closest unbound merged lab, {lessonText}.");
     }
 
     private static string FormatAttendanceDate(AttendanceDate date)
