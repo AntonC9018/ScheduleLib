@@ -476,9 +476,7 @@ internal sealed class EffectiveLessonTimeline
             LessonChangeRule rule,
             LessonChangeTarget target)
         {
-            var templates = new List<AnyLessonId>();
-            var templateIndexBySlot = new Dictionary<ExtraTemplateKey, int>();
-
+            var candidates = new List<AnyLessonId>();
             foreach (var lessonId in activeLessons)
             {
                 var logicalKey = logicalKeys[lessonId];
@@ -522,29 +520,10 @@ internal sealed class EffectiveLessonTimeline
                     }
                 }
 
-                var slotKey = CreateExtraTemplateKey(logicalKey, lessonId);
-                if (!templateIndexBySlot.TryGetValue(slotKey, out int existingIndex))
-                {
-                    templateIndexBySlot[slotKey] = templates.Count;
-                    templates.Add(lessonId);
-                    continue;
-                }
-
-                var existingId = templates[existingIndex];
-                if (HasDistinctPeriod(candidate: lessonId, current: existingId))
-                {
-                    if (IsPreferredTemplate(candidate: lessonId, current: existingId, targetDate: target.Date))
-                    {
-                        templates[existingIndex] = lessonId;
-                    }
-                }
-                else
-                {
-                    // Distinct same-period lessons are not collapsed.
-                    templates.Add(lessonId);
-                }
+                candidates.Add(lessonId);
             }
 
+            var templates = SelectExtraTemplates(candidates, target.Date);
             ValidateMatchCount(
                 ruleIndex: ruleIndex,
                 rule: rule,
@@ -594,6 +573,51 @@ internal sealed class EffectiveLessonTimeline
             }
 
             occurrences.AddRange(additions);
+        }
+
+        /// <summary>
+        /// Collapses templates of one logical lesson split across schedule periods.
+        /// Within each slot, the period of the preferred template wins,
+        /// and every template from that period is kept:
+        /// distinct same-period lessons are not collapsed.
+        /// The result does not depend on the order in which candidates are visited.
+        /// </summary>
+        private List<AnyLessonId> SelectExtraTemplates(
+            List<AnyLessonId> candidates,
+            DateOnly targetDate)
+        {
+            var preferredBySlot = new Dictionary<ExtraTemplateKey, AnyLessonId>();
+            var slotKeys = new List<ExtraTemplateKey>(candidates.Count);
+            foreach (var lessonId in candidates)
+            {
+                var slotKey = CreateExtraTemplateKey(logicalKeys[lessonId], lessonId);
+                slotKeys.Add(slotKey);
+                if (!preferredBySlot.TryGetValue(slotKey, out var preferred))
+                {
+                    preferredBySlot[slotKey] = lessonId;
+                    continue;
+                }
+
+                if (IsPreferredTemplate(candidate: lessonId, current: preferred, targetDate: targetDate))
+                {
+                    preferredBySlot[slotKey] = lessonId;
+                }
+            }
+
+            var templates = new List<AnyLessonId>(candidates.Count);
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var lessonId = candidates[i];
+                var preferred = preferredBySlot[slotKeys[i]];
+                if (HasDistinctPeriod(candidate: lessonId, current: preferred))
+                {
+                    continue;
+                }
+
+                templates.Add(lessonId);
+            }
+
+            return templates;
         }
 
         private ExtraTemplateKey CreateExtraTemplateKey(LogicalLessonKey logicalKey, AnyLessonId lessonId)

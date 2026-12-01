@@ -717,6 +717,62 @@ public sealed class LessonChangesTimelineTests
     }
 
     [Fact]
+    public void ExtraTemplateSelectionDoesNotDependOnCandidateOrder()
+    {
+        var fixture = TimelineFixture.Create(
+            multiPeriodLab: true,
+            distinctRoomsPerPeriod: true,
+            duplicatePeriodTwoLabsFirst: true);
+        var extraMatch = new LessonChangeSelector
+        {
+            Course = "Synthetic course",
+            Group = "IA2403",
+            LessonType = LessonType.Lab,
+        };
+        var period1Date = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 3);
+        var period2Date = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 10);
+
+        var period1Timeline = fixture.BuildTimeline(
+        [
+            new()
+            {
+                Kind = LessonChangeKind.Extra,
+                Match = extraMatch,
+                To = new()
+                {
+                    Date = period1Date,
+                },
+            },
+        ]);
+        var period1Extra = Assert.Single(period1Timeline.AllOccurrences, occ => occ.IsExtra);
+        var period1Room = fixture.Schedule.Get(period1Extra.LessonId).Lesson.Room;
+        Assert.Equal(expected: new RoomId("101"), actual: period1Room);
+
+        // Both period-2 templates are distinct same-period lessons, so neither is collapsed
+        // and a single-match rule targeting period 2 is ambiguous.
+        LessonChangeRule[] period2Rules =
+        [
+            new()
+            {
+                Kind = LessonChangeKind.Extra,
+                Match = extraMatch,
+                To = new()
+                {
+                    Date = period2Date,
+                },
+            },
+        ];
+        Assert.Throws<LessonChangeSelectorAmbiguousException>(
+            () => fixture.BuildTimeline(period2Rules));
+    }
+
+    [Fact]
     public void NoMatchOnFilteredOutLessonReportsExcludedByLessonFilterAndRuleId()
     {
         var fixture = TimelineFixture.Create();
@@ -955,7 +1011,8 @@ public sealed class LessonChangesTimelineTests
             bool multiPeriodLab = false,
             bool splitSubGroupLab = false,
             bool twoSamePeriodLabs = false,
-            bool distinctRoomsPerPeriod = false)
+            bool distinctRoomsPerPeriod = false,
+            bool duplicatePeriodTwoLabsFirst = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -1002,6 +1059,32 @@ public sealed class LessonChangesTimelineTests
                 lesson.Teacher(teacher);
             });
 
+            void AddPeriodTwoLab(RoomId? room)
+            {
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Group(ia2403);
+                    lesson.Type(LessonType.Lab);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(new TimeSlot(1));
+                    lesson.Teacher(teacher);
+                    lesson.Period(p2);
+                    if (room is { } roomId)
+                    {
+                        lesson.Room(roomId);
+                    }
+                });
+            }
+
+            // Visiting both period-2 templates before the period-1 one
+            // exercises order-independent Extra template selection.
+            if (duplicatePeriodTwoLabsFirst)
+            {
+                AddPeriodTwoLab(new RoomId("202"));
+                AddPeriodTwoLab(new RoomId("203"));
+            }
+
             builder.RegularLesson(lesson =>
             {
                 lesson.Course(course);
@@ -1038,22 +1121,10 @@ public sealed class LessonChangesTimelineTests
                 });
             }
 
-            if (multiPeriodLab)
+            if (multiPeriodLab && !duplicatePeriodTwoLabsFirst)
             {
-                builder.RegularLesson(lesson =>
-                {
-                    lesson.Course(course);
-                    lesson.Group(ia2403);
-                    lesson.Type(LessonType.Lab);
-                    lesson.DayOfWeek(DayOfWeek.Tuesday);
-                    lesson.TimeSlot(new TimeSlot(1));
-                    lesson.Teacher(teacher);
-                    lesson.Period(p2);
-                    if (distinctRoomsPerPeriod)
-                    {
-                        lesson.Room(new RoomId("202"));
-                    }
-                });
+                RoomId? periodTwoRoom = distinctRoomsPerPeriod ? new RoomId("202") : null;
+                AddPeriodTwoLab(periodTwoRoom);
             }
 
             if (twoSamePeriodLabs)
