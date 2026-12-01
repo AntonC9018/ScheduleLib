@@ -131,11 +131,37 @@ internal static class RegistryAssessments
         return AssignRegularTopics(local, reservation, getTopic, getTopicGroups);
     }
 
+    /// <param name="eligibleSessionsByType">
+    /// Optional local session indexes each configured lesson type may reserve,
+    /// restricting a rule to the sessions its audience members attend.
+    /// When a type is absent, every local session of that type is eligible.
+    /// </param>
     internal static ReservedAssessments Reserve(
         LessonInstance[] local,
         RemoteLessonInstance[] remote,
-        IReadOnlyList<RegistryAssessmentRule> rules)
+        IReadOnlyList<RegistryAssessmentRule> rules,
+        IReadOnlyDictionary<LessonType, HashSet<int>>? eligibleSessionsByType = null)
     {
+        bool IsEligibleSession(int index, LessonType lessonType)
+        {
+            if (eligibleSessionsByType is null)
+            {
+                return true;
+            }
+
+            if (!eligibleSessionsByType.TryGetValue(lessonType, out var eligible))
+            {
+                return true;
+            }
+
+            if (eligible.Contains(index))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
         RemoteLessonInstance NormalizeAssessmentType(RemoteLessonInstance assessment)
         {
             if (assessment.LessonType != LessonType.Unspecified
@@ -203,9 +229,27 @@ internal static class RegistryAssessments
                 .ToArray();
             for (int i = 0; i < dates.Length; i++)
             {
+                var date = dates[i];
                 var candidates = Enumerable.Range(start: 0, count: local.Length)
-                    .Where(index => local[index].RegistryLessonType == rule.LessonType
-                        && DateOnly.FromDateTime(local[index].DateTime) == dates[i])
+                    .Where(index =>
+                    {
+                        if (local[index].RegistryLessonType != rule.LessonType)
+                        {
+                            return false;
+                        }
+
+                        if (DateOnly.FromDateTime(local[index].DateTime) != date)
+                        {
+                            return false;
+                        }
+
+                        if (!IsEligibleSession(index, rule.LessonType))
+                        {
+                            return false;
+                        }
+
+                        return true;
+                    })
                     .ToArray();
                 if (candidates.Length != 1)
                 {

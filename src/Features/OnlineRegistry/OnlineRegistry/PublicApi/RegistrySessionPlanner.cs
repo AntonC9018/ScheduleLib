@@ -12,6 +12,18 @@ internal readonly record struct PreparedAudienceBucket(
 
 internal sealed class RegistrySessionPlanner
 {
+    private readonly record struct MemberAssessmentCandidate(
+        RegistryAssessmentRule Rule,
+        AudienceTopicBucketKey Member);
+
+    /// <param name="EligibleSessionsByType">
+    /// Bucket session indexes each rule may reserve: the sessions of its type
+    /// that every audience member contributing the rule attends.
+    /// </param>
+    private readonly record struct BucketAssessmentRules(
+        RegistryAssessmentRule[] Rules,
+        Dictionary<LessonType, HashSet<int>> EligibleSessionsByType);
+
     private readonly record struct PhysicalSessionKey(
         DateTime DateTime,
         LessonType RegistryLessonType,
@@ -263,7 +275,11 @@ internal sealed class RegistrySessionPlanner
                 continue;
             }
 
-            var reservation = RegistryAssessments.Reserve(local, remote, assessmentRules);
+            var reservation = RegistryAssessments.Reserve(
+                local,
+                remote,
+                assessmentRules.Rules,
+                assessmentRules.EligibleSessionsByType);
             foreach (var reservedIndex in reservation.Reserved.Keys)
             {
                 var reservedLesson = local[reservedIndex];
@@ -563,7 +579,7 @@ internal sealed class RegistrySessionPlanner
         AudienceTopicBucketKey bucketKey,
         LessonInstance[] bucketLocal,
         Func<AudienceTopicBucketKey, AudienceTopicBucketKey, bool> ownsUnscheduledValidation,
-        out RegistryAssessmentRule[] resolvedRules)
+        out BucketAssessmentRules resolvedRules)
     {
         var memberKeys = new HashSet<AudienceTopicBucketKey> { bucketKey };
         foreach (var lesson in bucketLocal)
@@ -574,7 +590,7 @@ internal sealed class RegistrySessionPlanner
             }
         }
 
-        var candidatesByType = new Dictionary<LessonType, List<RegistryAssessmentRule>>();
+        var candidatesByType = new Dictionary<LessonType, List<MemberAssessmentCandidate>>();
         foreach (var memberKey in memberKeys)
         {
             foreach (var rule in FindRulesForMember(memberKey))
@@ -611,7 +627,7 @@ internal sealed class RegistrySessionPlanner
                     candidatesByType[rule.LessonType] = list;
                 }
 
-                list.Add(new RegistryAssessmentRule
+                var applicableRule = new RegistryAssessmentRule
                 {
                     Course = rule.Course,
                     Group = rule.Group,
@@ -620,25 +636,32 @@ internal sealed class RegistrySessionPlanner
                     Specialization = rule.Specialization,
                     Alternative = rule.Alternative,
                     Dates = applicableDates,
-                });
+                };
+                list.Add(new MemberAssessmentCandidate(applicableRule, memberKey));
             }
         }
 
         var resolved = new List<RegistryAssessmentRule>();
+        var eligibleSessionsByType = new Dictionary<LessonType, HashSet<int>>();
         foreach (var pair in candidatesByType)
         {
             var distinctByDates = new List<RegistryAssessmentRule>();
+            var contributingMembers = new List<HashSet<AudienceTopicBucketKey>>();
             foreach (var candidate in pair.Value)
             {
-                var sortedDates = candidate.Dates.Order()
+                var sortedDates = candidate.Rule.Dates.Order()
                     .ToArray();
-                bool alreadyPresent = distinctByDates.Any(existing =>
+                int existingIndex = distinctByDates.FindIndex(existing =>
                     existing.Dates.Order()
                         .SequenceEqual(sortedDates));
-                if (!alreadyPresent)
+                if (existingIndex >= 0)
                 {
-                    distinctByDates.Add(candidate);
+                    contributingMembers[existingIndex].Add(candidate.Member);
+                    continue;
                 }
+
+                distinctByDates.Add(candidate.Rule);
+                contributingMembers.Add([candidate.Member]);
             }
 
             if (distinctByDates.Count > 1)
@@ -648,15 +671,42 @@ internal sealed class RegistrySessionPlanner
                     course: _schedule.Get(_courseId).FullName,
                     @group: _group.Groups.Value.ToString(_schedule),
                     date: conflictLesson.DateTime);
-                resolvedRules = [];
+                resolvedRules = default;
                 return false;
             }
 
             resolved.Add(distinctByDates[0]);
+            eligibleSessionsByType[pair.Key] = SessionsAttendedByAllMembers(
+                bucketLocal,
+                pair.Key,
+                contributingMembers[0]);
         }
 
-        resolvedRules = resolved.ToArray();
+        resolvedRules = new BucketAssessmentRules(resolved.ToArray(), eligibleSessionsByType);
         return true;
+    }
+
+    private HashSet<int> SessionsAttendedByAllMembers(
+        LessonInstance[] bucketLocal,
+        LessonType lessonType,
+        HashSet<AudienceTopicBucketKey> members)
+    {
+        var sessions = new HashSet<int>();
+        for (int index = 0; index < bucketLocal.Length; index++)
+        {
+            var lesson = bucketLocal[index];
+            if (lesson.RegistryLessonType != lessonType)
+            {
+                continue;
+            }
+
+            if (members.All(member => MemberParticipatesIn(lesson, member)))
+            {
+                sessions.Add(index);
+            }
+        }
+
+        return sessions;
     }
 
     private bool HasMatchingSessionInBucket(

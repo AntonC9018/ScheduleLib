@@ -1510,6 +1510,54 @@ public sealed class RegistryLabDestinationTests
     }
 
     [Fact]
+    public async Task NonRepresentativeMemberAssessmentCannotReserveRepresentativeSoloLab()
+    {
+        // IA2403 and IA2404 share the Tuesday lab; an Extra adds an IA2403-only lab on
+        // Wednesday, September 16. IA2404 does not meet that day, so its assessment is invalid.
+        await using var fixture = await Fixture.Create(
+            ownLecture: false,
+            ownLabs: true,
+            jointMergedLabs: true);
+        var soloLabDate = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 16);
+        fixture.ConfigureLessonChanges(
+        [
+            new()
+            {
+                Kind = LessonChangeKind.Extra,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                },
+                To = new()
+                {
+                    Date = soloLabDate,
+                },
+            },
+        ]);
+        fixture.ConfigureAssessments(
+        [
+            new()
+            {
+                Course = "Synthetic elective",
+                Group = "IA2404",
+                Specialization = "DezvoltareaAplicatiilor",
+                LessonType = LessonType.Lab,
+                Dates = [soloLabDate],
+            },
+        ]);
+
+        var navigator = fixture.Navigator(wildcard: true, combined: false);
+        var exception = await Assert.ThrowsAsync<AmbiguousAssessmentDateLessonException>(() =>
+            fixture.Plan(navigator, new RegistrySyncDiagnostics(), explicitApply: false));
+        Assert.Equal(expected: 0, actual: exception.MatchCount);
+    }
+
+    [Fact]
     public async Task NonRepresentativeMergedMemberInvalidAssessmentDateThrows()
     {
         await using var fixture = await Fixture.Create(
