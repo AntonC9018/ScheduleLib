@@ -892,7 +892,20 @@ public sealed class LessonChangesTimelineTests
             },
         };
 
-        Assert.Throws<ConflictingLessonChangeException>(() => fixture.BuildTimeline(rules));
+        var extraAndRescheduleOnly = rules.Take(2).ToList();
+        var rescheduledTimeline = fixture.BuildTimeline(extraAndRescheduleOnly);
+        var rescheduledExtra = Assert.Single(rescheduledTimeline.AllOccurrences, occ => occ.IsExtra);
+        var rescheduledDate = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 4);
+        Assert.Equal(
+            expected: rescheduledDate,
+            actual: DateOnly.FromDateTime(rescheduledExtra.DateTime));
+
+        var exception = Assert.Throws<ConflictingLessonChangeException>(
+            () => fixture.BuildTimeline(rules));
+        Assert.Equal(expected: 2, actual: exception.RuleIndex);
     }
 
     [Fact]
