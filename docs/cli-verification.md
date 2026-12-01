@@ -2,7 +2,8 @@
 
 This records verification for the implemented [#71 CLI contract](cli-design.md)
 and [#201 final verification](https://github.com/AntonC9018/ScheduleLib/issues/201).
-The [user guide](../README.md) contains the complete command matrix and usage.
+The [user guide](../README.md) covers setup and remote workflows. Run
+`schedulelib --help` for the command matrix and usage.
 Checks use local fixtures and injected providers without live publication.
 
 ## Repeatable commands

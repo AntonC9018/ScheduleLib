@@ -1,8 +1,8 @@
 # Local CLI operations
 
-See the [main user guide](../../README.md) for the complete command matrix,
-settings, authorization, preview/apply, exit codes and publishing. This page
-records local schedule/query/export details.
+See the [main user guide](../../README.md) for setup, settings, authorization,
+preview/apply behavior and publishing. Run `schedulelib --help` for the command
+matrix and flags. This page records local schedule/query/export details.
 
 Run from Windows or Linux with the installed .NET 11 preview SDK:
 

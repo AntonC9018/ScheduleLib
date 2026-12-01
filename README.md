@@ -65,9 +65,9 @@ secrets in `schedulelib.json`; configure Google, Microsoft, registry, and Moodle
 
 Remote commands (`drive publish`, `calendar sync`, `registry sync`, `registry cleanup-intake-labs`,
 `registry import-grades`) preview by default and require `--apply` to mutate remote state.
-Provision Google or Microsoft OAuth once with
-`schedulelib auth login google|microsoft --profile TEACHER`; ordinary commands never open browser
-consent. Detailed contracts live in [settings](src/MainCli/SETTINGS.md),
+Provision Google or Microsoft OAuth with `schedulelib auth login google` or
+`schedulelib auth login microsoft`, each with `--profile TEACHER`; ordinary commands never open
+browser consent. Detailed contracts live in [settings](src/MainCli/SETTINGS.md),
 [authorization](src/MainCli/AUTH.md), [Calendar](src/MainCli/CALENDAR.md),
 [Drive](src/MainCli/DRIVE.md), [grade import](src/MainCli/REGISTRY-GRADES.md),
 [registry history](src/MainCli/REGISTRY-HISTORY.md), and
