@@ -889,6 +889,35 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         targetActions: targetActions);
                 }
 
+                // Undated sheets bind columns by position in the full attendance stream,
+                // so lessons covered by their primary roster still occupy their columns.
+                Dictionary<RegistryRosterFallbackKey, Dictionary<OccurrenceIdentity, int>> IndexAttendanceStreams(
+                    IReadOnlyList<RegistryRosterFallbackAssignment> assignments)
+                {
+                    var indexes = new Dictionary<RegistryRosterFallbackKey, Dictionary<OccurrenceIdentity, int>>();
+                    foreach (var assignment in assignments)
+                    {
+                        if (indexes.ContainsKey(assignment.Key))
+                        {
+                            continue;
+                        }
+
+                        var streamOccurrences = timeline.GetSorted(assignment.AttendanceStreamLessons);
+                        var indexByOccurrence = new Dictionary<OccurrenceIdentity, int>(streamOccurrences.Length);
+                        for (int index = 0; index < streamOccurrences.Length; index++)
+                        {
+                            var occurrence = streamOccurrences[index];
+                            indexByOccurrence.TryAdd(
+                                new OccurrenceIdentity(occurrence.LessonId, occurrence.DateTime),
+                                index);
+                        }
+
+                        indexes[assignment.Key] = indexByOccurrence;
+                    }
+
+                    return indexes;
+                }
+
                 void PlanFallbackDestination(
                     List<RegistrySyncAction> targetActions,
                     IReadOnlyList<RegistryRosterFallbackAssignment> assignments)
@@ -920,9 +949,11 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     });
 
                     LessonWithDate[] datedFallback;
+                    Dictionary<RegistryRosterFallbackKey, Dictionary<OccurrenceIdentity, int>> attendanceStreamIndexes;
                     try
                     {
                         datedFallback = timeline.GetSorted(fallbackLessons);
+                        attendanceStreamIndexes = IndexAttendanceStreams(assignments);
                     }
                     catch (MissingSemesterDateRangeException)
                     {
@@ -932,7 +963,6 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     using var fallbackWithTimes = datedFallback.ToRentedBuffer();
                     var fallbackRemapHelpers = new Dictionary<RegistryRosterFallbackAssignment, StudentNameRemapHelper>();
                     var fallbackSourceRemapHelpers = new Dictionary<FallbackSourceRemapKey, StudentNameRemapHelper>();
-                    var fallbackAttendanceIndexes = new Dictionary<RegistryRosterFallbackKey, int>();
                     using var fallbackBuffer = new RentedBuffer<LessonInstance>(fallbackWithTimes.Len);
                     var fallbackBuilder = fallbackBuffer.Builder();
 
@@ -962,7 +992,8 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             var occurrence = sp[i];
                             var assignment = assignmentByLesson[occurrence.LessonId];
                             var dbLessonType = assignment.Key.LessonType;
-                            var attendanceIndex = fallbackAttendanceIndexes.GetValueOrDefault(assignment.Key);
+                            var occurrenceIdentity = new OccurrenceIdentity(occurrence.LessonId, occurrence.DateTime);
+                            var attendanceIndex = attendanceStreamIndexes[assignment.Key][occurrenceIdentity];
                             var registryLessonType = SharedLessonSession.NormalizeRegistryType(dbLessonType);
 
                             var lookupKey = new AttendanceLookupKey(
@@ -1024,7 +1055,6 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                                 Topic = null,
                                 RegistryLessonType = registryLessonType,
                             });
-                            fallbackAttendanceIndexes[assignment.Key] = attendanceIndex + 1;
                         }
                     }
 

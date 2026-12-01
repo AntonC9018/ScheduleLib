@@ -8,9 +8,15 @@ internal readonly record struct RegistryRosterFallbackKey(
     GroupPartitionKey Partition,
     LessonGroups Audience);
 
+/// <param name="Lessons">The lessons whose attendance this fallback writes to the host.</param>
+/// <param name="AttendanceStreamLessons">
+/// Every lesson sharing the key's attendance sheet, including lessons covered by their primary roster.
+/// Undated sheets index their columns over the occurrences of this whole stream.
+/// </param>
 internal sealed record RegistryRosterFallbackAssignment(
     RegistryRosterFallbackKey Key,
     IReadOnlyList<AnyLessonId> Lessons,
+    IReadOnlyList<AnyLessonId> AttendanceStreamLessons,
     HashSet<Name> AllowedSourceNames);
 
 internal sealed class RegistryRosterFallback
@@ -41,17 +47,20 @@ internal sealed class RegistryRosterFallback
     private readonly IReadOnlyList<RegistryLessonDestination> _destinations;
     private readonly Dictionary<Name, Name> _aliases;
     private readonly List<SourceGroup> _sourceGroups;
+    private readonly Dictionary<RegistryRosterFallbackKey, List<AnyLessonId>> _attendanceStreamLessons;
 
     private RegistryRosterFallback(
         Schedule schedule,
         IReadOnlyList<RegistryLessonDestination> destinations,
         Dictionary<Name, Name> aliases,
-        List<SourceGroup> sourceGroups)
+        List<SourceGroup> sourceGroups,
+        Dictionary<RegistryRosterFallbackKey, List<AnyLessonId>> attendanceStreamLessons)
     {
         _schedule = schedule;
         _destinations = destinations;
         _aliases = aliases;
         _sourceGroups = sourceGroups;
+        _attendanceStreamLessons = attendanceStreamLessons;
     }
 
     public bool HasCandidates => _sourceGroups.Count > 0;
@@ -189,6 +198,18 @@ internal sealed class RegistryRosterFallback
             group.PrimaryDestinationUris.UnionWith(entry.Value.Uris);
         }
 
+        var attendanceStreamLessons = new Dictionary<RegistryRosterFallbackKey, List<AnyLessonId>>();
+        foreach (var group in groupsByKey.Values)
+        {
+            if (!attendanceStreamLessons.TryGetValue(group.Key, out var streamLessons))
+            {
+                streamLessons = [];
+                attendanceStreamLessons[group.Key] = streamLessons;
+            }
+
+            streamLessons.AddRange(group.Lessons);
+        }
+
         var activeGroups = new List<SourceGroup>();
         foreach (var group in groupsByKey.Values)
         {
@@ -227,7 +248,12 @@ internal sealed class RegistryRosterFallback
             }
         }
 
-        return new RegistryRosterFallback(schedule, destinations, aliases, activeGroups);
+        return new RegistryRosterFallback(
+            schedule,
+            destinations,
+            aliases,
+            activeGroups,
+            attendanceStreamLessons);
     }
 
     internal bool HasPotentiallyUncoveredDisjointSourceForHost(
@@ -440,6 +466,7 @@ internal sealed class RegistryRosterFallback
             assignments.Add(new RegistryRosterFallbackAssignment(
                 Key: group.Key,
                 Lessons: group.Lessons,
+                AttendanceStreamLessons: _attendanceStreamLessons[group.Key],
                 AllowedSourceNames: hostMatched));
         }
 
