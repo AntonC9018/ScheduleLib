@@ -1634,6 +1634,104 @@ public sealed class AttendanceScheduleBinderTests
     }
 
     [Fact]
+    public void ParentListsPreferOwnSheetOverOverlappingSharedSheetRows()
+    {
+        var fixture = BinderFixture.Create();
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            // IA2403 only appears on the shared [IA2403, IA2404] sheet, which also lists IA2404's
+            // student; IA2404's own sheet owns that student.
+            AddSingleDayCursSheet(
+                builder,
+                fixture,
+                [fixture.Ia2403, fixture.Ia2404],
+                [new("Popescu Ion", Attendance.NotPresent), new("Rusu Ana", Attendance.Present)]);
+            AddSingleDayCursSheet(
+                builder,
+                fixture,
+                [fixture.Ia2404],
+                [new("Rusu Ana", Attendance.MotivatedAbsent)]);
+        });
+
+        var composed = raw.GetWithNames(ThreeParentCursLookup(fixture));
+        Assert.Equal(expected: 2, actual: composed.StudentNames.Count);
+        var ionIndex = composed.StudentNames.NameToIndex(NameHelper.Parse("Popescu Ion"));
+        var anaIndex = composed.StudentNames.NameToIndex(NameHelper.Parse("Rusu Ana"));
+        Assert.Equal(expected: Attendance.NotPresent, actual: composed.Attendance.AsArray()[ionIndex.Value]);
+        Assert.Equal(expected: Attendance.MotivatedAbsent, actual: composed.Attendance.AsArray()[anaIndex.Value]);
+    }
+
+    [Fact]
+    public void ParentListsReportTwoSharedSheetsCoveringTheSameParent()
+    {
+        var fixture = BinderFixture.Create();
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            AddSingleDayCursSheet(
+                builder,
+                fixture,
+                [fixture.Ia2403, fixture.Ia2404],
+                [new("Popescu Ion", Attendance.NotPresent), new("Rusu Ana", Attendance.Present)]);
+            AddSingleDayCursSheet(
+                builder,
+                fixture,
+                [fixture.Ia2404, fixture.Ia2405],
+                [new("Rusu Ana", Attendance.MotivatedAbsent), new("Ciobanu Dan", Attendance.Present)]);
+        });
+
+        Assert.Throws<OverlappingParentAttendanceSourcesException>(
+            () => raw.GetWithNames(ThreeParentCursLookup(fixture)));
+    }
+
+    private readonly record struct SheetStudent(string Name, Attendance Mark);
+
+    private static void AddSingleDayCursSheet(
+        AllStudentAttendanceListBuilder builder,
+        BinderFixture fixture,
+        LessonGroups groups,
+        SheetStudent[] students)
+    {
+        var sheet = builder.List(new StudentsLookupKey(
+            groups,
+            GroupPartitionKey.All,
+            fixture.Course,
+            LessonType.Curs));
+        sheet.AddAttendanceDates([
+            new AttendanceDate
+            {
+                Month = 9,
+                Day = 1,
+            },
+        ]);
+        foreach (var student in students)
+        {
+            AddStudentDays(sheet, student.Name, [student.Mark]);
+        }
+    }
+
+    private static AttendanceLookupKey ThreeParentCursLookup(BinderFixture fixture)
+    {
+        var cursDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        return new AttendanceLookupKey(
+            new FoundGroups
+            {
+                Value = [fixture.Ia2403, fixture.Ia2404, fixture.Ia2405],
+                IsWildcard = true,
+            },
+            GroupPartitionKey.All,
+            fixture.Course,
+            LessonType.Curs,
+            0,
+            cursDate);
+    }
+
+    [Fact]
     public void SharedCursSheetBindsBothJointTuesdayAndSoloWednesdayAttendance()
     {
         var fixture = BinderFixture.Create(soloWednesdayCurs: true);

@@ -12,6 +12,21 @@ public sealed class StudentAttendanceDayCountMismatchException(
     public int ExpectedDayCount { get; } = expectedDayCount;
 }
 
+/// <summary>
+/// Two shared attendance sheets both cover a requested parent group,
+/// so the rows of that group's students cannot be attributed to one sheet.
+/// </summary>
+public sealed class OverlappingParentAttendanceSourcesException(
+    StudentsLookupKey firstSource,
+    StudentsLookupKey secondSource)
+    : InvalidOperationException(
+        "Two shared attendance sheets cover the same parent group; "
+        + "add an attendance sheet for that group alone to identify its students.")
+{
+    public StudentsLookupKey FirstSource { get; } = firstSource;
+    public StudentsLookupKey SecondSource { get; } = secondSource;
+}
+
 public sealed class DuplicateAttendanceNameException(string name)
     : InvalidOperationException($"Duplicate name in DB: {name}")
 {

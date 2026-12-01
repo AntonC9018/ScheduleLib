@@ -562,10 +562,51 @@ public readonly struct StudentAttendanceList
         int? SourceSheetId = null,
         ImmutableArray<int>? SourceColumnIndexes = null);
 
+    /// <param name="IncludedRows">
+    /// Name indexes of the rows this source contributes, or <see langword="null"/> for every row.
+    /// A shared sheet drops the rows of students owned by a parent's own sheet.
+    /// </param>
     private readonly record struct ParentAttendance(
         StudentsLookupKey SourceKey,
         LessonGroups CoveredParents,
-        BetterAttendances Attendance);
+        BetterAttendances Attendance,
+        HashSet<int>? IncludedRows = null)
+    {
+        public bool IncludesRow(int nameIndex)
+        {
+            if (IncludedRows is not { } includedRows)
+            {
+                return true;
+            }
+
+            if (includedRows.Contains(nameIndex))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        public IEnumerable<Name> OrderedRowNames()
+        {
+            var parentAttendance = this;
+            return Attendance.StudentNames.OrderBy(student => student.Value)
+                .Where(student => parentAttendance.IncludesRow(student.Value))
+                .Select(student => student.Key);
+        }
+
+        public int RowCount => IncludedRows?.Count ?? Attendance.StudentNames.Count;
+
+        public NamesInDb RowNames()
+        {
+            if (IncludedRows is null)
+            {
+                return Attendance.StudentNames;
+            }
+
+            return NamesInDb.Create([.. OrderedRowNames()]);
+        }
+    }
 
     private readonly Dictionary<StudentsLookupKey, BetterAttendances> _map;
 
@@ -643,7 +684,7 @@ public readonly struct StudentAttendanceList
 
         foreach (var parent in ParentLists(key))
         {
-            yield return new(parent.SourceKey, parent.Attendance.StudentNames, HasAttendanceData(parent.Attendance));
+            yield return new(parent.SourceKey, parent.RowNames(), HasAttendanceData(parent.Attendance));
         }
     }
 
@@ -710,14 +751,7 @@ public readonly struct StudentAttendanceList
 
     private static NamesInDb ComposeParentNames(IEnumerable<ParentAttendance> parentLists)
     {
-        return NamesInDb.Create([
-            .. parentLists.SelectMany(parentList =>
-            {
-                var orderedNames = parentList.Attendance.StudentNames.OrderBy(student => student.Value)
-                    .Select(student => student.Key);
-                return orderedNames;
-            }),
-        ]);
+        return NamesInDb.Create([.. parentLists.SelectMany(parentList => parentList.OrderedRowNames())]);
     }
 
     private static bool ShouldPreferSharedSheet(StudentsLookupKey key)
@@ -825,36 +859,92 @@ public readonly struct StudentAttendanceList
         return found;
     }
 
-    private IEnumerable<ParentAttendance> ParentLists(StudentsLookupKey key)
+    /// <summary>
+    /// Resolves one attendance source per requested parent. A parent's own sheet takes precedence;
+    /// a shared sheet covers only the parents without one and drops the rows of students
+    /// listed on an overlapping parent's own sheet. Two shared sheets covering the same parent
+    /// cannot attribute that parent's rows and are reported.
+    /// </summary>
+    private List<ParentAttendance> ParentLists(StudentsLookupKey key)
     {
-        var seenSources = new HashSet<StudentsLookupKey>();
-        foreach (var parent in key.Groups.Ordered())
+        var orderedParents = key.Groups.Ordered();
+        var sourceByParent = new Dictionary<GroupId, ParentAttendance>();
+        var ownSheetParents = new LessonGroups();
+        foreach (var parent in orderedParents)
         {
             var singleParentKey = key.WithGroups(new LessonGroups { parent });
             if (TryGetExactOrNormalized(key: singleParentKey, matchedKey: out var exactKey, list: out var list))
             {
-                if (seenSources.Add(exactKey))
-                {
-                    yield return new(exactKey, new LessonGroups { parent }, list);
-                }
-            }
-            else if (TryGetContainingSharedList(key: singleParentKey, sharedKey: out var sharedKey, sharedList: out var shared))
-            {
-                if (seenSources.Add(sharedKey))
-                {
-                    var covered = new LessonGroups();
-                    foreach (var requested in key.Groups)
-                    {
-                        if (sharedKey.Groups.Contains(requested))
-                        {
-                            covered.Add(requested);
-                        }
-                    }
-
-                    yield return new(sharedKey, covered, shared);
-                }
+                sourceByParent[parent] = new(exactKey, new LessonGroups { parent }, list);
+                ownSheetParents.Add(parent);
             }
         }
+
+        foreach (var parent in orderedParents)
+        {
+            if (sourceByParent.ContainsKey(parent))
+            {
+                continue;
+            }
+
+            var singleParentKey = key.WithGroups(new LessonGroups { parent });
+            if (!TryGetContainingSharedList(key: singleParentKey, sharedKey: out var sharedKey, sharedList: out var shared))
+            {
+                continue;
+            }
+
+            var covered = new LessonGroups();
+            var ownSheetNames = new HashSet<Name>(Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance);
+            foreach (var requested in orderedParents)
+            {
+                if (!sharedKey.Groups.Contains(requested))
+                {
+                    continue;
+                }
+
+                if (ownSheetParents.Contains(requested))
+                {
+                    ownSheetNames.UnionWith(sourceByParent[requested].Attendance.StudentNames.Select(student => student.Key));
+                    continue;
+                }
+
+                if (sourceByParent.TryGetValue(requested, out var otherShared))
+                {
+                    throw new OverlappingParentAttendanceSourcesException(
+                        firstSource: otherShared.SourceKey,
+                        secondSource: sharedKey);
+                }
+
+                covered.Add(requested);
+            }
+
+            HashSet<int>? includedRows = null;
+            if (ownSheetNames.Count > 0)
+            {
+                includedRows = shared.StudentNames
+                    .Where(student => !ownSheetNames.Contains(student.Key))
+                    .Select(student => student.Value)
+                    .ToHashSet();
+            }
+
+            var source = new ParentAttendance(sharedKey, covered, shared, includedRows);
+            foreach (var coveredParent in covered)
+            {
+                sourceByParent[coveredParent] = source;
+            }
+        }
+
+        var seenSources = new HashSet<StudentsLookupKey>();
+        var sources = new List<ParentAttendance>();
+        foreach (var parent in orderedParents)
+        {
+            if (sourceByParent.TryGetValue(parent, out var source) && seenSources.Add(source.SourceKey))
+            {
+                sources.Add(source);
+            }
+        }
+
+        return sources;
     }
 
     public DayAttendanceList Get(AttendanceLookupKey key)
@@ -910,8 +1000,7 @@ public readonly struct StudentAttendanceList
                 Attendance: new([]));
         }
 
-        var parentLists = ParentLists(attendanceKey)
-            .ToArray();
+        var parentLists = ParentLists(attendanceKey);
         var composedNames = ComposeParentNames(parentLists);
         var composedAttendance = ComposeParentAttendance(parentLists, key);
         return new AttendanceDayWithNames(
@@ -974,11 +1063,17 @@ public readonly struct StudentAttendanceList
                 : [];
             if (day.Length == parent.Attendance.StudentNames.Count)
             {
-                attendance.AddRange(day);
+                for (int row = 0; row < day.Length; row++)
+                {
+                    if (parent.IncludesRow(row))
+                    {
+                        attendance.Add(day[row]);
+                    }
+                }
             }
             else
             {
-                attendance.AddRange(Enumerable.Repeat(Attendance.None, parent.Attendance.StudentNames.Count));
+                attendance.AddRange(Enumerable.Repeat(Attendance.None, parent.RowCount));
             }
         }
         return new(attendance.ToImmutable());
