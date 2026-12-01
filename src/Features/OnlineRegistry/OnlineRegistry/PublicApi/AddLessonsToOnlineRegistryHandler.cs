@@ -1337,7 +1337,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 bool hasDates;
                 try
                 {
-                    hasDates = timeline.GetSorted(ids).Length > 0;
+                    hasDates = timeline.HasAnyOccurrence(ids);
                 }
                 catch (MissingSemesterDateRangeException)
                 {

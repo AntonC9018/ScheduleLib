@@ -39,6 +39,7 @@ internal sealed class EffectiveLessonTimeline
     private readonly ImmutableArray<EffectiveOccurrence> _occurrences;
     private readonly ImmutableArray<LessonWithDate> _removedOrOriginalOccurrences;
     private readonly HashSet<OccurrenceIdentity> _activeOccurrenceKeys;
+    private readonly HashSet<AnyLessonId> _lessonsWithOccurrences;
     private readonly HashSet<AnyLessonId> _missingDateRangeLessons;
     private readonly Dictionary<AnyLessonId, LogicalLessonKey> _logicalKeys;
 
@@ -56,6 +57,9 @@ internal sealed class EffectiveLessonTimeline
         _removedOrOriginalOccurrences = removedOrOriginalOccurrences;
         _activeOccurrenceKeys = occurrences
             .Select(occ => new OccurrenceIdentity(occ.LessonId, occ.DateTime))
+            .ToHashSet();
+        _lessonsWithOccurrences = occurrences
+            .Select(occ => occ.LessonId)
             .ToHashSet();
         _missingDateRangeLessons = missingDateRangeLessons;
         _logicalKeys = logicalKeys;
@@ -193,6 +197,19 @@ internal sealed class EffectiveLessonTimeline
             removedOrOriginal.ToImmutableArray(),
             missingDateRangeLessons,
             logicalKeys);
+    }
+
+    /// <summary>
+    /// Reports whether any of the lessons keeps an effective occurrence,
+    /// without materializing the occurrences.
+    /// </summary>
+    /// <exception cref="MissingSemesterDateRangeException">
+    /// A lesson has no date range for the semester.
+    /// </exception>
+    internal bool HasAnyOccurrence(IEnumerable<AnyLessonId> lessons)
+    {
+        var lessonSet = ValidateAndCollectLessons(lessons);
+        return lessonSet.Overlaps(_lessonsWithOccurrences);
     }
 
     internal LessonWithDate[] GetSorted(IEnumerable<AnyLessonId> lessons)
