@@ -803,6 +803,36 @@ public sealed class LessonChangesTimelineTests
             StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void NoMatchReportsFilterExclusionOnlyWhenExcludedOccurrenceMatchesDate(
+        int septemberDay,
+        bool expectedExcludedByFilter)
+    {
+        // The Lab meets on Tuesdays: September 1, 2026 is a Tuesday, September 2 a Wednesday.
+        var fixture = TimelineFixture.Create();
+        var error = Assert.Throws<LessonChangeSelectorNoMatchException>(() => fixture.BuildTimeline(
+        [
+            new()
+            {
+                Kind = LessonChangeKind.Skip,
+                Match = new()
+                {
+                    Course = "Synthetic course",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: septemberDay),
+                },
+            },
+        ], skipAllLessonsFilter: true));
+
+        Assert.Equal(expected: expectedExcludedByFilter, actual: error.ExcludedByLessonFilter);
+    }
+
     [Fact]
     public void ExtraDoesNotCollapseDistinctSamePeriodLessonsWithSameLogicalKey()
     {

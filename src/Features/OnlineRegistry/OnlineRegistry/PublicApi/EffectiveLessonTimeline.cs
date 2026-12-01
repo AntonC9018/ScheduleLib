@@ -21,6 +21,10 @@ internal readonly record struct OccurrenceIdentity(
     AnyLessonId LessonId,
     DateTime DateTime);
 
+internal readonly record struct FilteredOutLesson(
+    AnyLessonId LessonId,
+    LogicalLessonKey LogicalKey);
+
 internal readonly record struct ExtraTemplateKey(
     LogicalLessonKey LogicalKey,
     DayOfWeek? DayOfWeek,
@@ -74,7 +78,7 @@ internal sealed class EffectiveLessonTimeline
         CancellationToken cancellationToken = default)
     {
         var activeLessons = new List<AnyLessonId>();
-        var filteredOutKeys = new List<LogicalLessonKey>();
+        var filteredOutLessons = new List<FilteredOutLesson>();
         var logicalKeys = new Dictionary<AnyLessonId, LogicalLessonKey>();
         var missingDateRangeLessons = new HashSet<AnyLessonId>();
         var occurrences = new List<EffectiveOccurrence>();
@@ -116,7 +120,7 @@ internal sealed class EffectiveLessonTimeline
                 ids));
             if (validity.Decision is LessonValidityDecision.Skip or LessonValidityDecision.Error || ids.Count == 0)
             {
-                filteredOutKeys.Add(logicalKey);
+                filteredOutLessons.Add(new FilteredOutLesson(lesson.Id, logicalKey));
                 continue;
             }
 
@@ -157,7 +161,7 @@ internal sealed class EffectiveLessonTimeline
                 semester,
                 config,
                 activeLessons,
-                filteredOutKeys,
+                filteredOutLessons,
                 logicalKeys,
                 occurrences,
                 removedOrOriginal,
@@ -305,7 +309,7 @@ internal sealed class EffectiveLessonTimeline
         Semester semester,
         BuiltRegistryConfig config,
         List<AnyLessonId> activeLessons,
-        List<LogicalLessonKey> filteredOutKeys,
+        List<FilteredOutLesson> filteredOutLessons,
         Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
         List<EffectiveOccurrence> occurrences,
         List<LessonWithDate> removedOrOriginal,
@@ -902,14 +906,66 @@ internal sealed class EffectiveLessonTimeline
             }
         }
 
+        /// <summary>
+        /// Reports whether the lesson filter excluded a lesson the selector would have matched,
+        /// including its date and time. When the excluded lesson's occurrences cannot be dated,
+        /// a dated selector is not reported as excluded, since that cannot be established.
+        /// </summary>
         private bool MatchesAnyFilteredOutLesson(LessonChangeSelector selector)
         {
-            foreach (var filteredKey in filteredOutKeys)
+            foreach (var filteredOut in filteredOutLessons)
             {
-                if (MatchesLessonMetadata(filteredKey, selector))
+                if (!MatchesLessonMetadata(filteredOut.LogicalKey, selector))
+                {
+                    continue;
+                }
+
+                if (selector.Date is null && selector.Time is null)
                 {
                     return true;
                 }
+
+                if (HasOccurrenceMatchingSelectorDateTime(filteredOut.LessonId, selector))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool HasOccurrenceMatchingSelectorDateTime(
+            AnyLessonId lessonId,
+            LessonChangeSelector selector)
+        {
+            List<LessonWithDate> datedLessons;
+            try
+            {
+                var sortedLessons = dateTimeProvider.GetSorted(new()
+                {
+                    Lessons = [lessonId],
+                    Semester = semester,
+                });
+                datedLessons = sortedLessons.ToList();
+            }
+            catch (MissingSemesterDateRangeException)
+            {
+                return false;
+            }
+
+            foreach (var dated in datedLessons)
+            {
+                if (selector.Date is { } matchDate && DateOnly.FromDateTime(dated.DateTime) != matchDate)
+                {
+                    continue;
+                }
+
+                if (selector.Time is { } matchTime && TimeOnly.FromDateTime(dated.DateTime) != matchTime)
+                {
+                    continue;
+                }
+
+                return true;
             }
 
             return false;
