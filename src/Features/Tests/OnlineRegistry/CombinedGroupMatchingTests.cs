@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using AngleSharp.Html.Parser;
 using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.Builders;
+using ScheduleLib.Dates;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.ScheduleDefaults;
@@ -1223,6 +1225,94 @@ public sealed class CombinedGroupMatchingTests
             partition,
             [rule]);
         Assert.Equal(expected: expected2, actual: actual2);
+    }
+
+    [Fact]
+    public void WeeklyOddLessonAndEvenWeekOneTimeAlternativeDoNotOverlap()
+    {
+        var evenWeekMonday = new DateOnly(year: 2026, month: 8, day: 31);
+        var oddWeekMonday = new DateOnly(year: 2026, month: 9, day: 7);
+        var evenWeek = new StudyWeek(evenWeekMonday, isOddWeek: false);
+        var oddWeek = new StudyWeek(oddWeekMonday, isOddWeek: true);
+        ImmutableArray<StudyWeek> studyWeeks = [evenWeek, oddWeek];
+        var dateProvider = new ManualWeeklyScheduledDateProvider(studyWeeks, holidays: []);
+
+        var builder = new ScheduleBuilder();
+        var course = builder.Course("Course A");
+        var otherCourse = builder.Course("Course B");
+        var group1 = builder.Group("I2401");
+        var group2 = builder.Group("I2402");
+        var room = new RoomId("101");
+        var evenTuesday = new DateOnly(year: 2026, month: 9, day: 1);
+        var oddTuesday = new DateOnly(year: 2026, month: 9, day: 8);
+
+        // Weekly odd-week target + even-week one-time alternative (no overlap).
+        builder.RegularLesson(lesson =>
+        {
+            lesson.Course(course);
+            lesson.Group(group1);
+            lesson.Type(LessonType.Lab);
+            lesson.DayOfWeek(DayOfWeek.Tuesday);
+            lesson.TimeSlot(TimeSlot.First);
+            lesson.Parity(Parity.OddWeek);
+            lesson.Room(room);
+        });
+        var evenOneTimeAlt = builder.OneTimeLesson();
+        evenOneTimeAlt.Course(otherCourse);
+        evenOneTimeAlt.Group(group1);
+        evenOneTimeAlt.Type(LessonType.Lab);
+        evenOneTimeAlt.Date(evenTuesday);
+        evenOneTimeAlt.TimeSlot(TimeSlot.First);
+        evenOneTimeAlt.Room(room);
+
+        // Symmetric order: even-week one-time target + weekly odd-week alternative (no overlap).
+        var evenOneTimeTarget = builder.OneTimeLesson();
+        evenOneTimeTarget.Course(course);
+        evenOneTimeTarget.Group(group2);
+        evenOneTimeTarget.Type(LessonType.Lab);
+        evenOneTimeTarget.Date(evenTuesday);
+        evenOneTimeTarget.TimeSlot(new TimeSlot(1));
+        evenOneTimeTarget.Room(room);
+        builder.RegularLesson(lesson =>
+        {
+            lesson.Course(otherCourse);
+            lesson.Group(group2);
+            lesson.Type(LessonType.Lab);
+            lesson.DayOfWeek(DayOfWeek.Tuesday);
+            lesson.TimeSlot(new TimeSlot(1));
+            lesson.Parity(Parity.OddWeek);
+            lesson.Room(room);
+        });
+
+        var parsedCombined = Parse("I_IA24(SAWM)");
+        var saPartition = Resolver.Resolve(parsedCombined);
+        var evenOnlySchedule = builder.Build();
+        var evenWeekMatch = GroupsNavigator.FindGroupMatch(
+            evenOnlySchedule,
+            course,
+            saPartition,
+            parsedCombined,
+            weeklyDateProvider: dateProvider);
+        Assert.Contains(group1, evenWeekMatch);
+        Assert.Contains(group2, evenWeekMatch);
+
+        // Adding an odd-week one-time alternative DOES overlap group1's odd-week lesson.
+        var oddOneTimeAlt = builder.OneTimeLesson();
+        oddOneTimeAlt.Course(otherCourse);
+        oddOneTimeAlt.Group(group1);
+        oddOneTimeAlt.Type(LessonType.Lab);
+        oddOneTimeAlt.Date(oddTuesday);
+        oddOneTimeAlt.TimeSlot(TimeSlot.First);
+        oddOneTimeAlt.Room(room);
+        var oddOverlapSchedule = builder.Build();
+        var oddWeekMatch = GroupsNavigator.FindGroupMatch(
+            oddOverlapSchedule,
+            course,
+            saPartition,
+            parsedCombined,
+            weeklyDateProvider: dateProvider);
+        Assert.DoesNotContain(group1, oddWeekMatch);
+        Assert.Contains(group2, oddWeekMatch);
     }
 
     private static readonly GroupPartitionResolver Resolver = new(null);

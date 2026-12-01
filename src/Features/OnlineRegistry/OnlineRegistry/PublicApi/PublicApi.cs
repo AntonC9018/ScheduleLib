@@ -81,6 +81,7 @@ public sealed class GroupsNavigator
     private readonly SubGroupNameRemapper _remapper;
     private readonly SpecializationRegistry _specializationRegistry;
     private readonly DataProvider<BuiltRegistryConfig> _registryConfig;
+    private readonly IWeeklyScheduledDateProvider? _weeklyDateProvider;
 
     public GroupsNavigator(
         OnlineRegistryNavigator navigator,
@@ -88,7 +89,8 @@ public sealed class GroupsNavigator
         GroupParseContext groupParseContext,
         SubGroupNameRemapper remapper,
         SpecializationRegistry specializationRegistry,
-        DataProvider<BuiltRegistryConfig> registryConfig)
+        DataProvider<BuiltRegistryConfig> registryConfig,
+        IWeeklyScheduledDateProvider? weeklyDateProvider = null)
     {
         _navigator = navigator;
         _schedule = schedule;
@@ -96,6 +98,7 @@ public sealed class GroupsNavigator
         _remapper = remapper;
         _specializationRegistry = specializationRegistry;
         _registryConfig = registryConfig;
+        _weeklyDateProvider = weeklyDateProvider;
     }
 
     public async Task<IEnumerable<GroupLink>> Get(CourseLink courseLink)
@@ -149,7 +152,8 @@ public sealed class GroupsNavigator
                     courseLink.CourseId,
                     partitionResolver.Resolve(group),
                     group,
-                    applicableRules);
+                    applicableRules,
+                    _weeklyDateProvider);
                 // ReSharper disable once PossibleMultipleEnumeration
                 if (ids.Count == 0)
                 {
@@ -320,7 +324,8 @@ public sealed class GroupsNavigator
         CourseId course,
         GroupPartitionKey partition,
         in GroupForSearch group,
-        IReadOnlyList<RegistryGroupMatchRule>? rules = null)
+        IReadOnlyList<RegistryGroupMatchRule>? rules = null,
+        IWeeklyScheduledDateProvider? weeklyDateProvider = null)
     {
         bool combined = RegistryFacultyLabels.IsCombined(group.FacultyName);
         if (!combined)
@@ -355,7 +360,8 @@ public sealed class GroupsNavigator
                     course,
                     targetPartition: partition,
                     lesson.Id,
-                    lessonPartition: lesson.Lesson.GroupPartitionKey))
+                    lessonPartition: lesson.Lesson.GroupPartitionKey,
+                    weeklyDateProvider: weeklyDateProvider))
             {
                 continue;
             }

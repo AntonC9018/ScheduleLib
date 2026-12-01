@@ -1486,6 +1486,112 @@ public sealed class AttendanceScheduleBinderTests
         Assert.Equal(expected: Attendance.MotivatedAbsent, actual: composed.Attendance.AsArray()[anaIndex.Value]);
     }
 
+    [Fact]
+    public void SharedCursSheetBindsBothJointTuesdayAndSoloWednesdayAttendance()
+    {
+        var fixture = BinderFixture.Create(soloWednesdayCurs: true);
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            var sharedCurs = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403, fixture.Ia2404 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Curs));
+            sharedCurs.SetSheetName("Shared (curs)");
+            sharedCurs.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 2,
+                },
+            ]);
+            AddStudentDays(sharedCurs, "Popescu Ion", [Attendance.NotPresent, Attendance.MotivatedAbsent]);
+            AddStudentDays(sharedCurs, "Rusu Beta", [Attendance.Present, Attendance.Present]);
+        });
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var bound = fixture.Bind(raw, diagnostics: diagnostics);
+        Assert.Empty(diagnostics.Items);
+
+        var sharedDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var soloDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 2,
+            hour: 8,
+            minute: 0,
+            second: 0);
+
+        var sharedMarks = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Curs, sharedDate);
+        var soloMarks = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Curs, soloDate);
+        Assert.Equal(expected: [Attendance.NotPresent, Attendance.Present], actual: sharedMarks);
+        Assert.Equal(expected: [Attendance.MotivatedAbsent, Attendance.Present], actual: soloMarks);
+    }
+
+    [Fact]
+    public void MixedMultiGroupSheetWithSharedCursStillBindsIndividualLabColumns()
+    {
+        var fixture = BinderFixture.Create();
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            var mixed = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403, fixture.Ia2404 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.None));
+            mixed.SetSheetName("Shared");
+            mixed.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            mixed.AddLessonTypes([LessonType.Curs, LessonType.Lab]);
+            AddStudentDays(mixed, "Popescu Ion", [Attendance.NotPresent, Attendance.MotivatedAbsent]);
+        });
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var bound = fixture.Bind(raw, diagnostics: diagnostics);
+        Assert.Empty(diagnostics.Items);
+
+        var cursDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var labDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 9,
+            minute: 45,
+            second: 0);
+
+        var cursMarks = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Curs, cursDate);
+        var labMarks = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Lab, labDate);
+        Assert.Equal(expected: [Attendance.NotPresent], actual: cursMarks);
+        Assert.Equal(expected: [Attendance.MotivatedAbsent], actual: labMarks);
+    }
+
     private static void AddStudentDays(
         StudentAttendanceListBuilder sheet,
         string studentName,

@@ -1,3 +1,5 @@
+using ScheduleLib.Dates;
+
 namespace ScheduleLib.OnlineRegistry;
 
 internal static class SharedLessonSession
@@ -113,7 +115,8 @@ internal static class SharedLessonSession
     internal static bool OverlapsTimeSlot(
         Schedule schedule,
         AnyLessonAccessor first,
-        AnyLessonAccessor second)
+        AnyLessonAccessor second,
+        IWeeklyScheduledDateProvider? weeklyDateProvider = null)
     {
         if (first.Weekly is { } firstWeekly)
         {
@@ -129,7 +132,11 @@ internal static class SharedLessonSession
 
             if (second.OneTime is { } secondOneTime)
             {
-                if (OverlapsWeeklyAndOneTime(schedule, in firstWeekly.Date, in secondOneTime.Date))
+                if (OverlapsWeeklyAndOneTime(
+                        schedule,
+                        in firstWeekly.Date,
+                        in secondOneTime.Date,
+                        weeklyDateProvider))
                 {
                     return true;
                 }
@@ -157,7 +164,11 @@ internal static class SharedLessonSession
 
         if (second.Weekly is { } secondWeeklyOther)
         {
-            if (OverlapsWeeklyAndOneTime(schedule, in secondWeeklyOther.Date, in firstOneTime.Date))
+            if (OverlapsWeeklyAndOneTime(
+                    schedule,
+                    in secondWeeklyOther.Date,
+                    in firstOneTime.Date,
+                    weeklyDateProvider))
             {
                 return true;
             }
@@ -199,7 +210,8 @@ internal static class SharedLessonSession
     private static bool OverlapsWeeklyAndOneTime(
         Schedule schedule,
         in WeeklyLessonDate weekly,
-        in OneTimeLessonDate oneTime)
+        in OneTimeLessonDate oneTime,
+        IWeeklyScheduledDateProvider? weeklyDateProvider)
     {
         if (weekly.TimeSlot != oneTime.TimeSlot)
         {
@@ -215,6 +227,23 @@ internal static class SharedLessonSession
         {
             var period = schedule.Get(weekly.Period);
             if (oneTime.Date < period.Start || oneTime.Date >= period.GetProjectedEndExclusive())
+            {
+                return false;
+            }
+        }
+
+        if (weeklyDateProvider is not null)
+        {
+            var query = new GetScheduledDatesParams
+            {
+                From = oneTime.Date,
+                To = oneTime.Date.AddDays(1),
+                Day = weekly.DayOfWeek,
+                Parity = weekly.Parity,
+            };
+            bool occursOnDate = weeklyDateProvider.Dates(query)
+                .Contains(oneTime.Date);
+            if (!occursOnDate)
             {
                 return false;
             }
@@ -290,7 +319,8 @@ internal static class CombinedSpecializationAudience
         CourseId course,
         GroupPartitionKey targetPartition,
         AnyLessonId lessonId,
-        GroupPartitionKey lessonPartition)
+        GroupPartitionKey lessonPartition,
+        IWeeklyScheduledDateProvider? weeklyDateProvider = null)
     {
         var lessonRef = schedule.Get(lessonId);
         if (lessonRef.Lesson.Course != course)
@@ -330,7 +360,8 @@ internal static class CombinedSpecializationAudience
                     lessonId,
                     lessonRef,
                     course,
-                    parent))
+                    parent,
+                    weeklyDateProvider))
             {
                 return false;
             }
@@ -375,7 +406,8 @@ internal static class CombinedSpecializationAudience
         AnyLessonId lessonId,
         AnyLessonAccessor lessonRef,
         CourseId course,
-        GroupId parent)
+        GroupId parent,
+        IWeeklyScheduledDateProvider? weeklyDateProvider)
     {
         foreach (var candidate in schedule.EnumerateAllLessons())
         {
@@ -399,7 +431,11 @@ internal static class CombinedSpecializationAudience
                 continue;
             }
 
-            if (SharedLessonSession.OverlapsTimeSlot(schedule, first: lessonRef, second: candidate))
+            if (SharedLessonSession.OverlapsTimeSlot(
+                    schedule,
+                    first: lessonRef,
+                    second: candidate,
+                    weeklyDateProvider))
             {
                 return true;
             }

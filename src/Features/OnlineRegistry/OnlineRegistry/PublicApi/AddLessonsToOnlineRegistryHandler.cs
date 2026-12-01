@@ -200,7 +200,8 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     var parameters = new LessonMatchParams(
                         filter,
                         _lookup,
-                        _schedule);
+                        _schedule,
+                        _dateTimeProvider.WeeklyDateProvider);
                     var candidates = RegistryLessonRouting.Candidates(config, parameters);
                     var validity = p.LessonFilter.Filter(new(
                         filter,
@@ -778,28 +779,43 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             return false;
                         }
 
+                        var effectiveType = remote.LessonType;
                         if (RegistryTopicScope.TrySplit(
                                 topic: remote.Topic,
                                 knownScopes,
                                 baseTopic: out _,
                                 scope: out var scope))
                         {
-                            if (sessionPlanner.ResolveScope(remote, scope!) is not null)
+                            var resolvedScope = sessionPlanner.ResolveScope(remote, scope!);
+                            if (resolvedScope is null)
                             {
-                                return true;
+                                return false;
                             }
 
-                            return false;
+                            if (effectiveType == LessonType.Unspecified)
+                            {
+                                var matchingTypes = localInstances
+                                    .Where(local => string.Equals(
+                                        a: sessionPlanner.Scope(local),
+                                        b: resolvedScope,
+                                        StringComparison.OrdinalIgnoreCase))
+                                    .Select(local => local.RegistryLessonType)
+                                    .Distinct()
+                                    .ToArray();
+                                if (matchingTypes.Length == 1)
+                                {
+                                    effectiveType = matchingTypes[0];
+                                }
+                            }
                         }
-
-                        if (protectAllRemoteLectures && remote.LessonType == LessonType.Curs)
+                        else if (protectAllRemoteLectures && remote.LessonType == LessonType.Curs)
                         {
                             return false;
                         }
 
                         bool MatchesMovedLesson()
                         {
-                            if (remote.LessonType == LessonType.Unspecified)
+                            if (effectiveType == LessonType.Unspecified)
                             {
                                 if (movedDatesAnyType.Contains(remote.DateTime))
                                 {
@@ -809,7 +825,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                                 return false;
                             }
 
-                            var key = new MovedLessonTimeKey(remote.DateTime, remote.LessonType);
+                            var key = new MovedLessonTimeKey(remote.DateTime, effectiveType);
                             if (movedTimesByType.Contains(key))
                             {
                                 return true;
@@ -830,7 +846,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                                 return false;
                             }
 
-                            if (remote.LessonType == LessonType.Unspecified)
+                            if (effectiveType == LessonType.Unspecified)
                             {
                                 // Only release an unspecified row on a moved timestamp when a local lesson
                                 // of the same type as the moved lesson stays routed here (not a coincident lab).
@@ -843,7 +859,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                                 return false;
                             }
 
-                            if (local.RegistryLessonType == remote.LessonType)
+                            if (local.RegistryLessonType == effectiveType)
                             {
                                 return true;
                             }

@@ -45,7 +45,8 @@ internal static class RegistryLessonRouting
                             filter.CourseId,
                             targetPartition: filter.GroupPartition,
                             id,
-                            lessonPartition: lessonPartition))
+                            lessonPartition: lessonPartition,
+                            weeklyDateProvider: parameters.WeeklyDateProvider))
                     {
                         return true;
                     }
@@ -125,7 +126,8 @@ internal static class RegistryLessonRouting
                         filter.CourseId,
                         targetPartition: filter.GroupPartition,
                         id,
-                        lessonPartition: partition))
+                        lessonPartition: partition,
+                        weeklyDateProvider: parameters.WeeklyDateProvider))
                 {
                     lessons.Add(id);
                 }

@@ -197,7 +197,8 @@ public sealed class RegistryRosterFallbackEndToEndTests
             bool parallelMovedLab = false,
             bool includeTwoDj2503Labs = false,
             bool includeSeminars = false,
-            bool includeJointLab = false)
+            bool includeJointLab = false,
+            bool includeExtraSharedTuesdayCurs = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -227,6 +228,19 @@ public sealed class RegistryRosterFallbackEndToEndTests
                     lesson.Type(LessonType.Curs);
                     lesson.DayOfWeek(DayOfWeek.Thursday);
                     lesson.TimeSlot(new TimeSlot(3));
+                    lesson.Teacher(teacher);
+                });
+            }
+
+            if (includeExtraSharedTuesdayCurs)
+            {
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Groups([dj2502, dj2503]);
+                    lesson.Type(LessonType.Curs);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(TimeSlot.First);
                     lesson.Teacher(teacher);
                 });
             }
@@ -1061,5 +1075,66 @@ public sealed class RegistryRosterFallbackEndToEndTests
         Assert.DoesNotContain(hostActions, action => action.Kind == RegistrySyncActionKind.Delete);
         var sept3CursDate = new DateTime(year: 2026, month: 9, day: 3, hour: 13, minute: 15, second: 0);
         Assert.DoesNotContain(hostActions, action => action.Date == sept3CursDate);
+    }
+
+    [Fact]
+    public async Task ScopedSuppressedSharedLectureRemainsProtectedWhenHostKeepsSoloLecture()
+    {
+        await using var h = await Harness.Create(
+            includeHostCurs: true,
+            sharedCursWithDj2503: false,
+            includeExtraSharedTuesdayCurs: true);
+        h.EnableDeletePolicy();
+        var hostLink = SingleLink(h.Dj2502, "https://registry.test/dj2502");
+        var sharedCursUri = new Uri("https://registry.test/shared-curs");
+        var sharedCursEvalUri = new Uri("https://registry.test/shared-curs/eval");
+        var sharedCursLink = new GroupLink(
+            new FoundGroups
+            {
+                Value = [h.Dj2502, h.Dj2503],
+                IsWildcard = true,
+            },
+            GroupPartitionKey.All,
+            uri: sharedCursUri,
+            evaluationUri: sharedCursEvalUri);
+        var primaryEnLink = SingleLink(h.Dj2503, "https://registry.test/dj2501-en");
+        var sub1Link = SingleLink(h.Dj2502, "https://registry.test/dj2502-s1", new SubGroup("I"));
+        var navigator = new TestNavigator(h.Course, [sharedCursLink, hostLink, primaryEnLink, sub1Link]);
+        navigator.Rosters[sharedCursLink.Uri] = ["Russian One", "English One"];
+        navigator.Rosters[hostLink.Uri] = ["Russian One"];
+        navigator.Rosters[primaryEnLink.Uri] = ["English One"];
+        navigator.Rosters[sub1Link.Uri] = ["Russian One"];
+        navigator.LessonsByUri[hostLink.Uri] =
+        [
+            Row(
+                id: 1,
+                date: "01.09.2026 08:00",
+                shortDate: "01.09.26 08:00",
+                mode: "curs",
+                topic: "Legacy Shared Lecture (DJ2502 (ru))",
+                marks: ["a"]),
+            Row(
+                id: 2,
+                date: "03.09.2026 13:15",
+                shortDate: "03.09.26 13:15",
+                mode: "curs",
+                topic: "Lecture 1 (DJ2502 (ru))",
+                marks: [""]),
+        ];
+
+        var attendance = BuildSheetAttendance(
+            h.Course,
+            [h.Dj2503],
+            LessonType.Lab,
+            ["English One"],
+            datedColumns: [new DatedColumn(new DateOnly(year: 2026, month: 9, day: 1), [Attendance.Present])]);
+
+        var actions = await h.Plan(navigator, attendance, new RegistrySyncDiagnostics());
+        var hostActions = actions.Where(action => action.Destination == hostLink.Uri.ToString())
+            .ToArray();
+
+        var suppressedTuesdayDate = new DateTime(year: 2026, month: 9, day: 1, hour: 8, minute: 0, second: 0);
+        Assert.DoesNotContain(hostActions, action => action.Date == suppressedTuesdayDate);
+        Assert.DoesNotContain(hostActions, action => action.Kind == RegistrySyncActionKind.Delete);
     }
 }

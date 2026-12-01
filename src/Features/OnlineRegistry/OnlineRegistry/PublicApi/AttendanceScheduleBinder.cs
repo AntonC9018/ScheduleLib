@@ -567,6 +567,8 @@ internal static class AttendanceScheduleBinder
         return false;
     }
 
+    private readonly record struct ExactGroupSlotKey(DateOnly Date, LessonType RegistryType);
+
     private static EffectiveSlot[] ResolveEffectiveSlots(
         Schedule schedule,
         EffectiveLessonTimeline timeline,
@@ -578,7 +580,7 @@ internal static class AttendanceScheduleBinder
             ? LessonType.None
             : SharedLessonSession.NormalizeRegistryType(key.LessonType);
         var orderedKeyGroups = key.Groups.Ordered();
-        bool requireExactMultiGroupSet = false;
+        var exactMultiGroupSlotKeys = new HashSet<ExactGroupSlotKey>();
 
         if (!orderedKeyGroups.IsEmpty && !orderedKeyGroups.IsSingleGroup)
         {
@@ -592,8 +594,9 @@ internal static class AttendanceScheduleBinder
 
                 if (lesson.Groups.Ordered().IsSetEquals(orderedKeyGroups))
                 {
-                    requireExactMultiGroupSet = true;
-                    break;
+                    var exactDate = DateOnly.FromDateTime(occ.DateTime);
+                    var exactType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
+                    exactMultiGroupSlotKeys.Add(new ExactGroupSlotKey(exactDate, exactType));
                 }
             }
         }
@@ -609,6 +612,7 @@ internal static class AttendanceScheduleBinder
                 continue;
             }
 
+            var normalizedType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
             if (orderedKeyGroups.IsSingleGroup)
             {
                 if (!lesson.Groups.Contains(orderedKeyGroups[0]))
@@ -623,7 +627,9 @@ internal static class AttendanceScheduleBinder
                     continue;
                 }
 
-                if (requireExactMultiGroupSet)
+                var slotDate = DateOnly.FromDateTime(occ.DateTime);
+                var exactSlotKey = new ExactGroupSlotKey(slotDate, normalizedType);
+                if (exactMultiGroupSlotKeys.Contains(exactSlotKey))
                 {
                     if (!lesson.Groups.Ordered().IsSetEquals(orderedKeyGroups))
                     {
@@ -636,7 +642,6 @@ internal static class AttendanceScheduleBinder
                 }
             }
 
-            var normalizedType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
             if (seen.Add(new EffectiveSlotKey(occ.DateTime, normalizedType)))
             {
                 slots.Add(new EffectiveSlot(

@@ -37,7 +37,8 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     LessonMatchParams parameters = new(
                         filter,
                         _lookup,
-                        _schedule);
+                        _schedule,
+                        _dateTimeProvider.WeeklyDateProvider);
                     var selection = RegistryLessonRouting.Candidates(config, parameters);
                     var decision = lessonFilter.Filter(new(
                         filter,

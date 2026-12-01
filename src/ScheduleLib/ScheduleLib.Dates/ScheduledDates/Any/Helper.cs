@@ -14,6 +14,8 @@ public sealed partial class ScheduledDateTimeProvider
     private readonly IWeeklyScheduledDateProvider _dateProvider;
     private readonly ScheduleDateProviderHelper _helper;
 
+    public IWeeklyScheduledDateProvider WeeklyDateProvider => _dateProvider;
+
     public IEnumerable<LessonWithDate> Get(GetDateTimesParams p)
     {
         foreach (var x in _helper.Iterate(p))
