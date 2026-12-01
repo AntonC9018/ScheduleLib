@@ -24,6 +24,10 @@ internal sealed class RegistryRosterFallback
         public HashSet<Uri> Uris { get; } = [];
     }
 
+    private readonly record struct SourceGroupKey(
+        RegistryRosterFallbackKey FallbackKey,
+        string PrimaryRoutingSignature);
+
     private sealed class SourceGroup(RegistryRosterFallbackKey key)
     {
         public RegistryRosterFallbackKey Key { get; } = key;
@@ -145,7 +149,7 @@ internal sealed class RegistryRosterFallback
             }
         }
 
-        var groupsByKey = new Dictionary<RegistryRosterFallbackKey, SourceGroup>();
+        var groupsByKey = new Dictionary<SourceGroupKey, SourceGroup>();
         foreach (var entry in lessonRouting
                      .OrderBy(item => item.Key.Regularity)
                      .ThenBy(item => item.Key.Id))
@@ -164,10 +168,16 @@ internal sealed class RegistryRosterFallback
                 LessonType: lesson.Type,
                 Partition: partition,
                 Audience: audience.Ordered());
-            if (!groupsByKey.TryGetValue(key, out var group))
+            var routingSignature = string.Join(
+                '\0',
+                entry.Value.Uris
+                    .Select(uri => uri.AbsoluteUri)
+                    .Order(StringComparer.Ordinal));
+            var groupKey = new SourceGroupKey(key, routingSignature);
+            if (!groupsByKey.TryGetValue(groupKey, out var group))
             {
                 group = new SourceGroup(key);
-                groupsByKey[key] = group;
+                groupsByKey[groupKey] = group;
             }
 
             group.Lessons.Add(lessonId);

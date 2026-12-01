@@ -228,7 +228,8 @@ internal sealed class RegistryStudentCoverage(
                     roster.Students,
                     names,
                     unknown,
-                    aliases);
+                    aliases,
+                    excludeExpelled: true);
             }
             var unknownStudents = unknown.Distinct(NameComparer)
                 .ToList();

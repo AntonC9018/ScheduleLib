@@ -227,7 +227,8 @@ public sealed class RegistryRosterFallbackTests
         Assert.Contains(f.Dj2503Lab1, assignment.Lessons);
         Assert.Contains(f.Dj2503Lab2, assignment.Lessons);
         Assert.Equal(expected: 2, actual: assignment.AllowedSourceNames.Count);
-        Assert.Contains(StudentNameParser.Parse("Straggler One"), assignment.AllowedSourceNames);
+        var stragglerName = StudentNameParser.Parse("Straggler One");
+        Assert.Contains(stragglerName, assignment.AllowedSourceNames);
         Assert.Contains(StudentNameParser.Parse("Straggler Two"), assignment.AllowedSourceNames);
         Assert.Empty(diagnostics.Items);
     }
@@ -453,5 +454,135 @@ public sealed class RegistryRosterFallbackTests
             attendance);
 
         Assert.False(fallback.HasCandidates);
+    }
+
+    [Fact]
+    public async Task LessonsWithDifferentPrimaryRoutesDoNotPoolPrimaryCoverage()
+    {
+        var f = new FallbackFixture();
+        var hostLink = SingleGroupLink(f.Dj2502, "https://registry.test/dj2502");
+        var combinedLink = SingleGroupLink(f.Dj2503, "https://registry.test/dj2503-combined");
+        var ordinaryLink = SingleGroupLink(f.Dj2503, "https://registry.test/dj2503-ordinary");
+        var destinations = new RegistryLessonDestination[]
+        {
+            new(hostLink, new([], GroupPartitionKey.All)),
+            new(combinedLink, new([f.Dj2503Lab1], GroupPartitionKey.All)),
+            new(ordinaryLink, new([f.Dj2503Lab2], GroupPartitionKey.All)),
+        };
+        var routed = new Dictionary<Uri, Dictionary<AnyLessonId, LessonGroups>>
+        {
+            [hostLink.Uri] = [],
+            [combinedLink.Uri] = new()
+            {
+                [f.Dj2503Lab1] = [f.Dj2503],
+            },
+            [ordinaryLink.Uri] = new()
+            {
+                [f.Dj2503Lab2] = [f.Dj2503],
+            },
+        };
+        var attendance = BuildAttendance(
+            f.Course,
+            f.Dj2503,
+            LessonType.Lab,
+            ["Alpha One", "Straggler One"]);
+
+        var fallback = RegistryRosterFallback.Create(
+            f.Schedule,
+            DefaultConfig(),
+            f.Course,
+            destinations,
+            routed,
+            attendance);
+
+        var rosters = new Dictionary<Uri, HtmlStudent[]>
+        {
+            [combinedLink.Uri] = [ActiveStudent("Alpha One"), ActiveStudent("Straggler One")],
+            [ordinaryLink.Uri] = [ActiveStudent("Alpha One")],
+            [hostLink.Uri] = [ActiveStudent("Beta One"), ActiveStudent("Straggler One")],
+        };
+
+        var assignments = await fallback.ResolveForHostAsync(
+            hostLink,
+            rosters[hostLink.Uri],
+            uri => Task.FromResult<HtmlStudent[]?>(rosters[uri]),
+            new HashSet<Uri>(),
+            diagnostics: null);
+
+        var assignment = Assert.Single(assignments);
+        var onlyLesson = Assert.Single(assignment.Lessons);
+        Assert.Equal(expected: f.Dj2503Lab2, actual: onlyLesson);
+        var stragglerName = StudentNameParser.Parse("Straggler One");
+        Assert.Contains(stragglerName, assignment.AllowedSourceNames);
+    }
+
+    [Fact]
+    public void ForeignScopeDetectionHandlesMergedAndRetiredCanonicalScopes()
+    {
+        var foreignKnownScopes = new[] { "DJ2503 (en)", "DJ2504 (en)" };
+        var ownKnownScopes = new[] { "DJ2502 (ru)", "DJ2502 (ru), DJ2503 (en) /ru" };
+        var ownGroupNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "DJ2502" };
+
+        Assert.True(RegistryTopicScope.IsForeignScopedTopic(
+            topic: "Lab 1 (DJ2503 (en), DJ2504 (en))",
+            foreignKnownScopes: foreignKnownScopes,
+            ownKnownScopes: ownKnownScopes,
+            ownGroupNames: ownGroupNames));
+        bool retiredForeign = RegistryTopicScope.IsForeignScopedTopic(
+            topic: "Lab 1 (DJ2599 (en))",
+            foreignKnownScopes: [],
+            ownKnownScopes: ownKnownScopes,
+            ownGroupNames: ownGroupNames);
+        Assert.True(retiredForeign);
+        Assert.True(RegistryTopicScope.IsForeignScopedTopic(
+            topic: "(DJ2503 (en))",
+            foreignKnownScopes: foreignKnownScopes,
+            ownKnownScopes: ownKnownScopes,
+            ownGroupNames: ownGroupNames));
+        Assert.False(RegistryTopicScope.IsForeignScopedTopic(
+            topic: "Lecture 1 (DJ2502 (ru), DJ2503 (en) /ru)",
+            foreignKnownScopes: foreignKnownScopes,
+            ownKnownScopes: ownKnownScopes,
+            ownGroupNames: ownGroupNames));
+        Assert.False(RegistryTopicScope.IsForeignScopedTopic(
+            topic: "Feature (optional)",
+            foreignKnownScopes: foreignKnownScopes,
+            ownKnownScopes: ownKnownScopes,
+            ownGroupNames: ownGroupNames));
+    }
+
+    [Fact]
+    public void StudentCoverageReportIgnoresExpelledDuplicateOfFallbackStudent()
+    {
+        var f = new FallbackFixture();
+        var attendance = BuildAttendance(
+            f.Course,
+            f.Dj2502,
+            LessonType.Curs,
+            ["Beta One"]);
+        var coverage = new RegistryStudentCoverage(attendance, aliases: null);
+        var cursKey = new StudentsLookupKey(
+            courseId: f.Course,
+            groups: [f.Dj2502],
+            groupPartition: GroupPartitionKey.All,
+            lessonType: LessonType.Curs);
+        var hostRoster = new[]
+        {
+            ActiveStudent("Beta One"),
+            ActiveStudent("Straggler One"),
+            ExpelledStudent("Straggler One"),
+        };
+        var extraMatched = new[] { StudentNameParser.Parse("Straggler One") };
+
+        coverage.Observe(
+            students: hostRoster,
+            routedKeys: [cursKey],
+            membershipKeys: [cursKey],
+            extraMatchedNames: extraMatched);
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        coverage.Report(f.Schedule, f.Course, diagnostics);
+
+        Assert.Empty(diagnostics.Items);
     }
 }

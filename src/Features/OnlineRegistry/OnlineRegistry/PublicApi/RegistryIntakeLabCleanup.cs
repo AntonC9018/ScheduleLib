@@ -165,6 +165,9 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     destinations,
                     routed,
                     group.Groups.Value);
+                var ownGroupNames = group.Groups.Value
+                    .Select(id => _schedule.Get(id).Name)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var remote = await ReadLessons(group.Uri);
                 var unwanted = remote.Where(lesson =>
                     {
@@ -173,16 +176,13 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             return false;
                         }
 
-                        if (foreignScopes.Length != 0)
+                        if (RegistryTopicScope.IsForeignScopedTopic(
+                                topic: lesson.Topic,
+                                foreignKnownScopes: foreignScopes,
+                                ownKnownScopes: null,
+                                ownGroupNames: ownGroupNames))
                         {
-                            if (RegistryTopicScope.TrySplit(
-                                    topic: lesson.Topic,
-                                    foreignScopes,
-                                    baseTopic: out _,
-                                    scope: out _))
-                            {
-                                return false;
-                            }
+                            return false;
                         }
 
                         return true;

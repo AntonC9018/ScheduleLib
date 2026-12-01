@@ -189,20 +189,199 @@ internal static class RegistryTopicScope
         baseTopic = null;
         scope = null;
         ArgumentNullException.ThrowIfNull(knownScopes);
+        if (knownScopes.Count == 0)
+        {
+            return false;
+        }
+
+        if (!TryExtractTrailingParentheses(
+                topic: topic,
+                baseTopic: out var extractedBase,
+                inner: out var inner))
+        {
+            return false;
+        }
+
+        if (!TryMatchKnownScope(
+                inner: inner,
+                knownScopes: knownScopes,
+                matchedScope: out var matchedScope))
+        {
+            return false;
+        }
+
+        baseTopic = extractedBase;
+        scope = matchedScope;
+        return true;
+    }
+
+    /// <summary>
+    /// Returns true when <paramref name="topic"/> carries a trailing scope belonging to a foreign
+    /// (single, merged, or retired canonical language-tagged) audience rather than any of
+    /// <paramref name="ownKnownScopes"/> or <paramref name="ownGroupNames"/>.
+    /// </summary>
+    internal static bool IsForeignScopedTopic(
+        string? topic,
+        IReadOnlyCollection<string> foreignKnownScopes,
+        IReadOnlyCollection<string>? ownKnownScopes = null,
+        IReadOnlySet<string>? ownGroupNames = null)
+    {
+        ArgumentNullException.ThrowIfNull(foreignKnownScopes);
+        if (!TryExtractTrailingParentheses(
+                topic: topic,
+                baseTopic: out _,
+                inner: out var inner))
+        {
+            return false;
+        }
+
+        if (ownKnownScopes is { Count: > 0 })
+        {
+            if (TryMatchKnownScope(
+                    inner: inner,
+                    knownScopes: ownKnownScopes,
+                    matchedScope: out _))
+            {
+                return false;
+            }
+        }
+
+        if (TryMatchKnownScope(
+                inner: inner,
+                knownScopes: foreignKnownScopes,
+                matchedScope: out _))
+        {
+            return true;
+        }
+
+        var parts = inner.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length >= 2)
+        {
+            bool allForeign = true;
+            foreach (var part in parts)
+            {
+                if (part.Length == 0)
+                {
+                    allForeign = false;
+                    break;
+                }
+
+                if (!IsSingleForeignScopePart(part, foreignKnownScopes, ownGroupNames))
+                {
+                    allForeign = false;
+                    break;
+                }
+            }
+
+            if (allForeign)
+            {
+                return true;
+            }
+        }
+
+        if (IsCanonicalForeignGroupScope(inner, ownGroupNames))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsSingleForeignScopePart(
+        string part,
+        IReadOnlyCollection<string> foreignKnownScopes,
+        IReadOnlySet<string>? ownGroupNames)
+    {
+        if (TryMatchKnownScope(
+                inner: part,
+                knownScopes: foreignKnownScopes,
+                matchedScope: out _))
+        {
+            return true;
+        }
+
+        if (IsCanonicalForeignGroupScope(part, ownGroupNames))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    // Matches canonical group scopes such as "DJ2503 (en)" or "DJ2503 (en) /I" whose parent group
+    // is not in ownGroupNames, so retired fallback rows stay protected even after removal from schedule.
+    private static bool IsCanonicalForeignGroupScope(
+        string candidate,
+        IReadOnlySet<string>? ownGroupNames)
+    {
+        if (ownGroupNames is null)
+        {
+            return false;
+        }
+
+        var open = candidate.IndexOf('(');
+        if (open <= 0)
+        {
+            return false;
+        }
+
+        var close = candidate.IndexOf(')', startIndex: open + 1);
+        if (close <= open + 1)
+        {
+            return false;
+        }
+
+        var groupToken = candidate.Substring(startIndex: 0, length: open)
+            .Trim();
+        if (groupToken.Length == 0 || groupToken.Any(char.IsWhiteSpace))
+        {
+            return false;
+        }
+
+        var languageLength = close - open - 1;
+        var languageToken = candidate.Substring(startIndex: open + 1, length: languageLength)
+            .Trim();
+        if (LanguageHelper.ParseName(languageToken.AsSpan()) is not (Language.Ro or Language.Ru or Language.En))
+        {
+            return false;
+        }
+
+        var remainder = candidate.Substring(startIndex: close + 1)
+            .Trim();
+        if (remainder.Length > 0)
+        {
+            if (!remainder.StartsWith('/'))
+            {
+                return false;
+            }
+        }
+
+        if (!ownGroupNames.Contains(groupToken))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractTrailingParentheses(
+        string? topic,
+        out string baseTopic,
+        out string inner)
+    {
+        baseTopic = "";
+        inner = "";
         if (string.IsNullOrWhiteSpace(topic))
         {
             return false;
         }
 
-        if (knownScopes.Count == 0)
-        {
-            return false;
-        }
         var trimmed = topic.TrimEnd();
         if (!trimmed.EndsWith(')'))
         {
             return false;
         }
+
         int depth = 0;
         int open = -1;
         for (int i = trimmed.Length - 1; i >= 0; i--)
@@ -226,17 +405,37 @@ internal static class RegistryTopicScope
                 }
             }
         }
+
         if (open < 0)
         {
             return false;
         }
+
         var innerLength = trimmed.Length - open - 2;
-        var inner = trimmed.Substring(startIndex: open + 1, length: innerLength)
+        var extractedInner = trimmed.Substring(startIndex: open + 1, length: innerLength)
             .Trim();
-        if (inner.Length == 0)
+        if (extractedInner.Length == 0)
         {
             return false;
         }
+
+        baseTopic = trimmed.Substring(startIndex: 0, length: open)
+            .TrimEnd();
+        inner = extractedInner;
+        return true;
+    }
+
+    private static bool TryMatchKnownScope(
+        string inner,
+        IReadOnlyCollection<string> knownScopes,
+        out string matchedScope)
+    {
+        matchedScope = "";
+        if (knownScopes.Count == 0)
+        {
+            return false;
+        }
+
         foreach (var known in knownScopes)
         {
             if (string.IsNullOrWhiteSpace(known))
@@ -244,16 +443,15 @@ internal static class RegistryTopicScope
                 continue;
             }
             if (string.Equals(
-                    inner,
-                    known,
+                    a: inner,
+                    b: known,
                     StringComparison.OrdinalIgnoreCase))
             {
-                baseTopic = trimmed.Substring(startIndex: 0, length: open)
-                    .TrimEnd();
-                scope = known;
+                matchedScope = known;
                 return true;
             }
         }
+
         var normalizedInner = NormalizeAlias(inner);
         foreach (var known in knownScopes)
         {
@@ -261,20 +459,17 @@ internal static class RegistryTopicScope
             {
                 continue;
             }
-            string a = normalizedInner;
-            string b = NormalizeAlias(known);
-            var comparisonType = StringComparison.OrdinalIgnoreCase;
+            var normalizedKnown = NormalizeAlias(known);
             if (string.Equals(
-                    a,
-                    b,
-                    comparisonType))
+                    a: normalizedInner,
+                    b: normalizedKnown,
+                    StringComparison.OrdinalIgnoreCase))
             {
-                baseTopic = trimmed.Substring(startIndex: 0, length: open)
-                    .TrimEnd();
-                scope = known;
+                matchedScope = known;
                 return true;
             }
         }
+
         return false;
     }
 

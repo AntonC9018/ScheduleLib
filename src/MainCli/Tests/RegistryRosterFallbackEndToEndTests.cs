@@ -48,6 +48,11 @@ public sealed class RegistryRosterFallbackEndToEndTests
         }
     }
 
+    private sealed class EmptyTopics : ILessonTopics
+    {
+        public string? Get(in AttendanceLookupKey key) => null;
+    }
+
     private sealed class TestNavigator(CourseId course, GroupLink[] groups) : IRegistrySyncNavigator
     {
         public Dictionary<Uri, string[]> Rosters { get; } = [];
@@ -168,19 +173,22 @@ public sealed class RegistryRosterFallbackEndToEndTests
         public CourseId Course { get; }
         public GroupId Dj2502 { get; }
         public GroupId Dj2503 { get; }
+        public GroupId Dj2504 { get; }
 
         private Harness(
             ServiceProvider provider,
             HostScope<LoadedSchedule> scope,
             CourseId course,
             GroupId dj2502,
-            GroupId dj2503)
+            GroupId dj2503,
+            GroupId dj2504)
         {
             Provider = provider;
             Scope = scope;
             Course = course;
             Dj2502 = dj2502;
             Dj2503 = dj2503;
+            Dj2504 = dj2504;
         }
 
         public static async Task<Harness> Create(
@@ -199,6 +207,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
             var course = builder.Course("Progr. C++");
             var dj2502 = builder.Group("DJ2502(ru)");
             var dj2503 = builder.Group("DJ2503(en)");
+            var dj2504 = builder.Group("DJ2504(ro)");
             var teacher = builder.Teacher("Anton Curmanschii");
 
             if (includeHostCurs)
@@ -315,7 +324,8 @@ public sealed class RegistryRosterFallbackEndToEndTests
                 scope: scope,
                 course: course,
                 dj2502: dj2502,
-                dj2503: dj2503);
+                dj2503: dj2503,
+                dj2504: dj2504);
         }
 
         public void EnableDeletePolicy()
@@ -333,7 +343,8 @@ public sealed class RegistryRosterFallbackEndToEndTests
             TestNavigator navigator,
             StudentAttendanceList attendance,
             RegistrySyncDiagnostics diagnostics,
-            bool hasAttendanceSources = true)
+            bool hasAttendanceSources = true,
+            ILessonTopics? lessonTopics = null)
         {
             var handler = Scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
             var filter = Scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
@@ -344,7 +355,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
                     Navigator = navigator,
                     Attendance = attendance,
                     HasAttendanceSources = hasAttendanceSources,
-                    LessonTopics = new NumberedTopics(),
+                    LessonTopics = lessonTopics ?? new NumberedTopics(),
                     Semester = Semester.Sem1,
                     Diagnostics = diagnostics,
                     LessonFilter = filter,
@@ -885,7 +896,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
                 date: "07.09.2026 08:00",
                 shortDate: "07.09.26 08:00",
                 mode: "laborator",
-                topic: "Obsolete Own Lab",
+                topic: "Obsolete Own Lab (optional)",
                 marks: ["a"]),
             Row(
                 id: 2,
@@ -893,6 +904,13 @@ public sealed class RegistryRosterFallbackEndToEndTests
                 shortDate: "01.09.26 11:30",
                 mode: "laborator",
                 topic: "Lab 1 (DJ2503 (en))",
+                marks: ["a"]),
+            Row(
+                id: 3,
+                date: "08.09.2026 11:30",
+                shortDate: "08.09.26 11:30",
+                mode: "laborator",
+                topic: "Lab 1 (DJ2599 (en))",
                 marks: ["a"]),
         ];
 
@@ -913,6 +931,135 @@ public sealed class RegistryRosterFallbackEndToEndTests
             });
 
         var deletion = Assert.Single(planned);
-        Assert.Equal(expected: "Obsolete Own Lab", actual: deletion.Topic);
+        Assert.Equal(expected: "Obsolete Own Lab (optional)", actual: deletion.Topic);
+    }
+
+    [Fact]
+    public async Task UnmatchedEarlierHostDoesNotBlockLaterUniqueHostFallback()
+    {
+        await using var h = await Harness.Create(includeHostCurs: false);
+        var primaryEnLink = SingleLink(h.Dj2503, "https://registry.test/dj2501-en");
+        var unrelatedHostLink = SingleLink(h.Dj2504, "https://registry.test/dj2504");
+        var matchingHostLink = SingleLink(h.Dj2502, "https://registry.test/dj2502");
+        var sub1Link = SingleLink(h.Dj2502, "https://registry.test/dj2502-s1", new SubGroup("I"));
+        var navigator = new TestNavigator(h.Course, [primaryEnLink, unrelatedHostLink, matchingHostLink, sub1Link]);
+        navigator.Rosters[primaryEnLink.Uri] = ["English One"];
+        navigator.Rosters[unrelatedHostLink.Uri] = ["Romanian One"];
+        navigator.Rosters[matchingHostLink.Uri] = ["Russian One", "Straggler One"];
+        navigator.Rosters[sub1Link.Uri] = ["Russian One"];
+
+        var attendance = BuildSheetAttendance(
+            h.Course,
+            [h.Dj2503],
+            LessonType.Lab,
+            ["English One", "Straggler One"],
+            datedColumns: [new DatedColumn(new DateOnly(year: 2026, month: 9, day: 1), [Attendance.Present, Attendance.NotPresent])]);
+
+        var actions = await h.Plan(navigator, attendance, new RegistrySyncDiagnostics());
+        var matchingHostActions = actions.Where(action => action.Destination == matchingHostLink.Uri.ToString())
+            .ToArray();
+
+        Assert.NotEmpty(matchingHostActions);
+        Assert.Contains(matchingHostActions, action => action.Topic == "Lab 1 (DJ2503 (en))");
+    }
+
+    [Fact]
+    public async Task MissingTopicOnFallbackLabEmitsScopedPlaceholderAndStaysIdempotent()
+    {
+        await using var h = await Harness.Create(includeHostCurs: false);
+        var hostLink = SingleLink(h.Dj2502, "https://registry.test/dj2502");
+        var primaryEnLink = SingleLink(h.Dj2503, "https://registry.test/dj2501-en");
+        var sub1Link = SingleLink(h.Dj2502, "https://registry.test/dj2502-s1", new SubGroup("I"));
+        var navigator = new TestNavigator(h.Course, [hostLink, primaryEnLink, sub1Link]);
+        navigator.Rosters[hostLink.Uri] = ["Russian One", "Straggler One"];
+        navigator.Rosters[primaryEnLink.Uri] = ["English One"];
+        navigator.Rosters[sub1Link.Uri] = ["Russian One"];
+
+        var attendance = BuildSheetAttendance(
+            h.Course,
+            [h.Dj2503],
+            LessonType.Lab,
+            ["English One", "Straggler One"],
+            datedColumns: [new DatedColumn(new DateOnly(year: 2026, month: 9, day: 1), [Attendance.Present, Attendance.NotPresent])]);
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var firstActions = await h.Plan(
+            navigator,
+            attendance,
+            diagnostics,
+            lessonTopics: new EmptyTopics());
+        var firstFallback = Assert.Single(
+            firstActions,
+            action => action.Destination == hostLink.Uri.ToString()
+                && action.Date == new DateTime(year: 2026, month: 9, day: 1, hour: 11, minute: 30, second: 0));
+        Assert.Equal(expected: "(DJ2503 (en))", actual: firstFallback.Topic);
+        Assert.Contains(diagnostics.Items, item => item.Kind == RegistrySyncDiagnosticKind.MissingLessonTopics);
+
+        navigator.LessonsByUri[hostLink.Uri] =
+        [
+            Row(
+                id: 10,
+                date: "01.09.2026 11:30",
+                shortDate: "01.09.26 11:30",
+                mode: "laborator",
+                topic: "(DJ2503 (en))",
+                marks: ["", "a"]),
+        ];
+
+        var secondActions = await h.Plan(
+            navigator,
+            attendance,
+            new RegistrySyncDiagnostics(),
+            lessonTopics: new EmptyTopics());
+        Assert.DoesNotContain(
+            secondActions,
+            action => action.Destination == hostLink.Uri.ToString()
+                && action.Date == new DateTime(year: 2026, month: 9, day: 1, hour: 11, minute: 30, second: 0));
+    }
+
+    [Fact]
+    public async Task MergedForeignFallbackScopeExcludedFromOwnDeleteReconciliation()
+    {
+        await using var h = await Harness.Create(includeHostCurs: true, sharedCursWithDj2503: false);
+        h.EnableDeletePolicy();
+        var hostLink = SingleLink(h.Dj2502, "https://registry.test/dj2502");
+        var primaryEnLink = SingleLink(h.Dj2503, "https://registry.test/dj2501-en");
+        var sub1Link = SingleLink(h.Dj2502, "https://registry.test/dj2502-s1", new SubGroup("I"));
+        var navigator = new TestNavigator(h.Course, [hostLink, primaryEnLink, sub1Link]);
+        navigator.Rosters[hostLink.Uri] = ["Russian One"];
+        navigator.Rosters[primaryEnLink.Uri] = ["English One"];
+        navigator.Rosters[sub1Link.Uri] = ["Russian One"];
+        navigator.LessonsByUri[hostLink.Uri] =
+        [
+            Row(
+                id: 1,
+                date: "03.09.2026 13:15",
+                shortDate: "03.09.26 13:15",
+                mode: "curs",
+                topic: "Lecture 1 (DJ2502 (ru))",
+                marks: [""]),
+            Row(
+                id: 2,
+                date: "01.09.2026 11:30",
+                shortDate: "01.09.26 11:30",
+                mode: "laborator",
+                topic: "Lab 1 (DJ2503 (en), DJ2504 (ro))",
+                marks: [""]),
+        ];
+
+        var attendance = BuildSheetAttendance(
+            h.Course,
+            [h.Dj2503],
+            LessonType.Lab,
+            ["English One"],
+            datedColumns: [new DatedColumn(new DateOnly(year: 2026, month: 9, day: 1), [Attendance.Present])]);
+
+        var actions = await h.Plan(navigator, attendance, new RegistrySyncDiagnostics());
+        var hostActions = actions.Where(action => action.Destination == hostLink.Uri.ToString())
+            .ToArray();
+
+        Assert.DoesNotContain(hostActions, action => action.Kind == RegistrySyncActionKind.Delete);
+        var sept3CursDate = new DateTime(year: 2026, month: 9, day: 3, hour: 13, minute: 15, second: 0);
+        Assert.DoesNotContain(hostActions, action => action.Date == sept3CursDate);
     }
 }

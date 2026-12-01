@@ -16,7 +16,10 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 {
     private readonly record struct MovedLessonTimeKey(DateTime DateTime, LessonType RegistryLessonType);
 
-    private readonly record struct ScannedGroup(ScanLessonResult ScanResult, Uri AddLessonLink);
+    private readonly record struct ScannedGroup(
+        ScanLessonResult ScanResult,
+        Uri AddLessonLink,
+        int Generation);
 
     private readonly record struct AttendanceStreamKey(
         LessonType Type,
@@ -25,7 +28,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 
     private readonly record struct FallbackSourceRemapKey(
         StudentsLookupKey SourceKey,
-        RegistryRosterFallbackKey AssignmentKey);
+        RegistryRosterFallbackAssignment Assignment);
 
     // TODO:
     // Figure out what to do with this abstraction,
@@ -131,7 +134,11 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
         return actions;
     }
 
-    /// <summary>Reconciles one course/group at a time; false stops before scanning another group.</summary>
+    /// <summary>
+    /// Reconciles one course/group at a time; returning false stops before planning further groups.
+    /// When a group has cross-list roster fallback candidates, peer rosters within the same course
+    /// may be read to verify uniqueness before invoking the callback for that group.
+    /// </summary>
     public async Task PlanGroups(
         RunParams p,
         Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
@@ -240,17 +247,21 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 : destinations;
             var scannedGroups = new Dictionary<Uri, ScannedGroup>();
             var cachedRosters = new Dictionary<Uri, HtmlStudent[]>();
-            var failedOrSkippedDestinations = new HashSet<Uri>();
+            var unavailableRosterUris = new HashSet<Uri>();
+            int callbackGeneration = 0;
 
             async Task<ScannedGroup> GetOrScanGroupAsync(Uri groupUri)
             {
                 if (scannedGroups.TryGetValue(groupUri, out var cached))
                 {
-                    return cached;
+                    if (cached.Generation == callbackGeneration)
+                    {
+                        return cached;
+                    }
                 }
 
                 var (scan, addUri) = await QueryExistingLessonInstancesOfGroup(groupUri);
-                var result = new ScannedGroup(scan, addUri);
+                var result = new ScannedGroup(scan, addUri, callbackGeneration);
                 scannedGroups[groupUri] = result;
                 cachedRosters[groupUri] = scan.Students;
                 return result;
@@ -263,7 +274,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     return cachedRoster;
                 }
 
-                if (failedOrSkippedDestinations.Contains(peerUri))
+                if (unavailableRosterUris.Contains(peerUri))
                 {
                     return null;
                 }
@@ -275,7 +286,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 }
                 catch (Exception error) when (error is IOException or HttpRequestException or InvalidOperationException)
                 {
-                    failedOrSkippedDestinations.Add(peerUri);
+                    unavailableRosterUris.Add(peerUri);
                     return null;
                 }
             }
@@ -305,16 +316,15 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         && fallbackPlanner.HasPotentiallyUncoveredDisjointSourceForHost(
                             group,
                             cachedRosters,
-                            failedOrSkippedDestinations);
+                            unavailableRosterUris);
                     if (!canHostFallback)
                     {
-                        failedOrSkippedDestinations.Add(group.Uri);
                         continue;
                     }
                 }
                 var matchedGroupPartition = selection.AttendancePartition;
 
-                var (scanResult, addLessonUri) = await GetOrScanGroupAsync(group.Uri);
+                var (scanResult, addLessonUri, _) = await GetOrScanGroupAsync(group.Uri);
                 if (hasOwnLessons && scanResult.Students.Length == 0)
                 {
                     p.Diagnostics?.ReportEmptyRegistryRoster(
@@ -329,13 +339,12 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         group,
                         scanResult.Students,
                         TryGetPeerRosterAsync,
-                        failedOrSkippedDestinations,
+                        unavailableRosterUris,
                         p.Diagnostics);
                 }
 
                 if (!hasOwnLessons && fallbackAssignments.Count == 0)
                 {
-                    failedOrSkippedDestinations.Add(group.Uri);
                     continue;
                 }
 
@@ -369,7 +378,9 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     PlanFallbackDestination(destinationActions, fallbackAssignments);
                 }
 
-                if (!await onGroupPlanned(destinationActions))
+                bool shouldContinue = await onGroupPlanned(destinationActions);
+                callbackGeneration++;
+                if (!shouldContinue)
                 {
                     return;
                 }
@@ -408,7 +419,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     catch (MissingSemesterDateRangeException)
                     {
                         studentCoverageComplete = false;
-                        failedOrSkippedDestinations.Add(group.Uri);
+                        unavailableRosterUris.Add(group.Uri);
                         p.Diagnostics?.ReportMissingScheduleDates(
                             course: _schedule.Get(courseLink.CourseId).FullName,
                             @group: group.Groups.Value.ToString(_schedule));
@@ -667,21 +678,40 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         destinations,
                         routed,
                         group.Groups.Value);
-                    bool HasExistingForeignScopedRemoteRows()
+                    var ownGroupNames = group.Groups.Value
+                        .Select(id => _schedule.Get(id).Name)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    bool IsForeignRemoteRow(RemoteLessonInstance remote)
                     {
-                        if (foreignScopes.Length == 0)
+                        if (RegistryTopicScope.TrySplit(
+                                topic: remote.Topic,
+                                knownScopes,
+                                baseTopic: out _,
+                                scope: out var splitScope))
                         {
-                            return false;
+                            if (sessionPlanner.ResolveScope(remote, splitScope!) is not null)
+                            {
+                                return false;
+                            }
                         }
 
+                        if (RegistryTopicScope.IsForeignScopedTopic(
+                                topic: remote.Topic,
+                                foreignKnownScopes: foreignScopes,
+                                ownKnownScopes: null,
+                                ownGroupNames: ownGroupNames))
+                        {
+                            return true;
+                        }
+
+                        return false;
+                    }
+
+                    bool HasExistingForeignScopedRemoteRows()
+                    {
                         foreach (var remote in scanResult.Lessons)
                         {
-                            if (RegistryTopicScope.TrySplit(
-                                    topic: remote.Topic,
-                                    foreignScopes,
-                                    baseTopic: out _,
-                                    scope: out var scope)
-                                && sessionPlanner.ResolveScope(remote, scope!) is null)
+                            if (IsForeignRemoteRow(remote))
                             {
                                 return true;
                             }
@@ -706,7 +736,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         catch (MissingSemesterDateRangeException)
                         {
                             studentCoverageComplete = false;
-                            failedOrSkippedDestinations.Add(group.Uri);
+                            unavailableRosterUris.Add(group.Uri);
                             p.Diagnostics?.ReportMissingScheduleDates(
                                 course: _schedule.Get(courseLink.CourseId).FullName,
                                 @group: group.Groups.Value.ToString(_schedule));
@@ -743,6 +773,11 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 
                     bool IsIncludedInReconciliation(RemoteLessonInstance remote)
                     {
+                        if (IsForeignRemoteRow(remote))
+                        {
+                            return false;
+                        }
+
                         if (RegistryTopicScope.TrySplit(
                                 topic: remote.Topic,
                                 knownScopes,
@@ -879,7 +914,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     }
 
                     using var fallbackWithTimes = datedFallback.ToRentedBuffer();
-                    var fallbackRemapHelpers = new Dictionary<RegistryRosterFallbackKey, StudentNameRemapHelper>();
+                    var fallbackRemapHelpers = new Dictionary<RegistryRosterFallbackAssignment, StudentNameRemapHelper>();
                     var fallbackSourceRemapHelpers = new Dictionary<FallbackSourceRemapKey, StudentNameRemapHelper>();
                     var fallbackAttendanceIndexes = new Dictionary<RegistryRosterFallbackKey, int>();
                     using var fallbackBuffer = new RentedBuffer<LessonInstance>(fallbackWithTimes.Len);
@@ -892,7 +927,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             groups: assignment.Key.Audience,
                             groupPartition: assignment.Key.Partition,
                             lessonType: assignment.Key.LessonType));
-                        fallbackRemapHelpers[assignment.Key] = StudentNameRemapHelper.Create(
+                        fallbackRemapHelpers[assignment] = StudentNameRemapHelper.Create(
                             scanResult.Students,
                             studentNames,
                             [],
@@ -933,11 +968,11 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             StudentNameRemapHelper effectiveHelper;
                             if (dayWithNames.StudentNames.Count == 0)
                             {
-                                effectiveHelper = fallbackRemapHelpers[assignment.Key];
+                                effectiveHelper = fallbackRemapHelpers[assignment];
                             }
                             else if (dayWithNames.SourceKey is { } sourceKey)
                             {
-                                var cacheKey = new FallbackSourceRemapKey(sourceKey, assignment.Key);
+                                var cacheKey = new FallbackSourceRemapKey(sourceKey, assignment);
                                 if (!fallbackSourceRemapHelpers.TryGetValue(cacheKey, out effectiveHelper))
                                 {
                                     effectiveHelper = StudentNameRemapHelper.Create(
@@ -1021,6 +1056,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         knownScopes: fallbackKnownScopes,
                         remoteInstances: fallbackRemoteInstances,
                         labelScopes: true,
+                        requireScopeLabel: true,
                         reportedPartition: GroupPartitionKey.All,
                         targetActions: targetActions);
                 }
@@ -1031,7 +1067,8 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     RemoteLessonInstance[] remoteInstances,
                     bool labelScopes,
                     GroupPartitionKey reportedPartition,
-                    List<RegistrySyncAction> targetActions)
+                    List<RegistrySyncAction> targetActions,
+                    bool requireScopeLabel = false)
                 {
                     var localInstances = sessionPlanner.LocalInstances;
                     var unresolvedAssessments = new List<RemoteLessonInstance>();
@@ -1054,7 +1091,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             date: assessment.DateTime);
                     }
 
-                    var arrangedLocal = new List<LessonInstance>();
+                    var missingTopics = 0;
                     var equationCommands = new List<LessonEquationCommand>();
                     var consumedRemote = new HashSet<Uri>();
                     var preparedBuckets = sessionPlanner.PrepareBuckets(
@@ -1075,23 +1112,27 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             bucket.Reservation,
                             resolveSessionTopic,
                             sessionPlanner.TopicGroups);
+                        missingTopics += arrangedAudience.Local.Count(lesson => string.IsNullOrWhiteSpace(lesson.Topic));
                         var labelledLocal = arrangedAudience.Local.Select(lesson =>
                             {
                                 if (labelScopes)
                                 {
+                                    var scope = sessionPlanner.Scope(lesson);
+                                    var labelledTopic = requireScopeLabel && string.IsNullOrWhiteSpace(lesson.Topic)
+                                        ? $"({scope})"
+                                        : RegistryTopicScope.Append(
+                                            topic: lesson.Topic,
+                                            scope: scope,
+                                            knownScopes);
                                     return lesson with
                                     {
-                                        Topic = RegistryTopicScope.Append(
-                                            topic: lesson.Topic,
-                                            scope: sessionPlanner.Scope(lesson),
-                                            knownScopes),
+                                        Topic = labelledTopic,
                                     };
                                 }
 
                                 return lesson;
                             })
                             .ToArray();
-                        arrangedLocal.AddRange(labelledLocal);
                         var collection =
                             RegistryScopeReconciliation.Derive(
                                 _schedule,
@@ -1108,7 +1149,6 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     equationCommands.AddRange(remoteInstances.Where(remote => !consumedRemote.Contains(remote.ViewUri)
                             && !RegistryAssessmentTopics.IsAssessment(remote.Topic))
                         .Select(LessonEquationCommand.Delete));
-                    var missingTopics = arrangedLocal.Count(lesson => string.IsNullOrWhiteSpace(lesson.Topic));
                     if (missingTopics != 0)
                     {
                         p.Diagnostics?.ReportMissingLessonTopics(
