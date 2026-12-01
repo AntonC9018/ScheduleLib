@@ -159,8 +159,34 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 }
                 var courseName = _schedule.Get(course.CourseId).FullName;
                 var groupNames = group.Groups.Value.ToString(_schedule);
+                var foreignScopes = BuildForeignKnownScopes(
+                    _schedule,
+                    config,
+                    destinations,
+                    routed,
+                    group.Groups.Value);
                 var remote = await ReadLessons(group.Uri);
-                var unwanted = remote.Where(lesson => lesson.LessonType == LessonType.Lab)
+                var unwanted = remote.Where(lesson =>
+                    {
+                        if (lesson.LessonType != LessonType.Lab)
+                        {
+                            return false;
+                        }
+
+                        if (foreignScopes.Length != 0)
+                        {
+                            if (RegistryTopicScope.TrySplit(
+                                    topic: lesson.Topic,
+                                    foreignScopes,
+                                    baseTopic: out _,
+                                    scope: out _))
+                            {
+                                return false;
+                            }
+                        }
+
+                        return true;
+                    })
                     .ToArray();
                 var marks = unwanted.Sum(lesson => lesson.Attendance.Count(IsRecordedMark));
                 diagnostics.ReportUnsafeRegistryLabCleanup(

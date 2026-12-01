@@ -253,6 +253,7 @@ public sealed class RegistrySyncDiagnosticTests
     [InlineData(RegistrySyncDiagnosticKind.RegistryLabFallbackPreserved, "\"registry-lab-fallback-preserved\"")]
     [InlineData(RegistrySyncDiagnosticKind.UnsafeRegistryLabCleanup, "\"unsafe-registry-lab-cleanup\"")]
     [InlineData(RegistrySyncDiagnosticKind.UnmatchedAttendanceDate, "\"unmatched-attendance-date\"")]
+    [InlineData(RegistrySyncDiagnosticKind.RegistryRosterFallbackSkipped, "\"registry-roster-fallback-skipped\"")]
     public void CategoryJsonKeepsTheWireName(
         RegistrySyncDiagnosticKind kind,
         string json)

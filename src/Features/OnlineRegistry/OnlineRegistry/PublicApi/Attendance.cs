@@ -533,7 +533,10 @@ public readonly struct AllStudentAttendanceListBuilder()
     }
 }
 
-internal readonly record struct StudentNameSource(StudentsLookupKey Key, NamesInDb Names);
+internal readonly record struct StudentNameSource(
+    StudentsLookupKey Key,
+    NamesInDb Names,
+    bool HasAttendanceData = true);
 
 public readonly record struct AttendanceDayWithNames(
     StudentsLookupKey? SourceKey,
@@ -605,10 +608,10 @@ public readonly struct StudentAttendanceList
             if (TryGetContainingSharedList(key: key, sharedKey: out var preferredKey, sharedList: out var preferredShared)
                 && IsDatedSheet(preferredShared))
             {
-                yield return new(preferredKey, preferredShared.StudentNames);
+                yield return new(preferredKey, preferredShared.StudentNames, HasAttendanceData(preferredShared));
                 if (TryGetExactOrNormalized(key: key, matchedKey: out var exactAlsoKey, list: out var exactAlsoList))
                 {
-                    yield return new(exactAlsoKey, exactAlsoList.StudentNames);
+                    yield return new(exactAlsoKey, exactAlsoList.StudentNames, HasAttendanceData(exactAlsoList));
                 }
 
                 yield break;
@@ -617,13 +620,13 @@ public readonly struct StudentAttendanceList
 
         if (TryGetExactOrNormalized(key: key, matchedKey: out var exactKey, list: out var list))
         {
-            yield return new(exactKey, list.StudentNames);
+            yield return new(exactKey, list.StudentNames, HasAttendanceData(list));
             yield break;
         }
 
         if (TryGetContainingSharedList(key: key, sharedKey: out var sharedKey, sharedList: out var shared))
         {
-            yield return new(sharedKey, shared.StudentNames);
+            yield return new(sharedKey, shared.StudentNames, HasAttendanceData(shared));
             yield break;
         }
 
@@ -634,8 +637,28 @@ public readonly struct StudentAttendanceList
 
         foreach (var parent in ParentLists(key))
         {
-            yield return new(parent.SourceKey, parent.Attendance.StudentNames);
+            yield return new(parent.SourceKey, parent.Attendance.StudentNames, HasAttendanceData(parent.Attendance));
         }
+    }
+
+    private static bool HasAttendanceData(BetterAttendances list)
+    {
+        if (list.BoundColumnsByOccurrence is { } boundColumns)
+        {
+            if (boundColumns.Count > 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        if (list.Attendance.DayCount > 0)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static bool IsDatedSheet(BetterAttendances list)
@@ -1070,20 +1093,34 @@ internal readonly struct StudentNameRemapHelper
         DbToHtmlIndexMap = dbToHtmlIndexMap;
     }
 
-    internal static StudentNameRemapHelper Create(
-        HtmlStudent[] namesInHtml,
-        NamesInDb namesInDb,
-        List<Name> outNotFoundIndices,
-        IReadOnlyDictionary<string, string>? studentNames = null,
-        ISet<Name>? matchedNames = null)
+    internal static Dictionary<Name, Name> BuildAliases(IReadOnlyDictionary<string, string>? studentNames)
     {
         var aliases = new Dictionary<Name, Name>(Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance);
-        foreach (var alias in studentNames ?? new Dictionary<string, string>())
+        if (studentNames is null)
+        {
+            return aliases;
+        }
+
+        foreach (var alias in studentNames)
         {
             var aliasKey = StudentNameParser.Parse(alias.Key);
             var aliasValue = StudentNameParser.Parse(alias.Value);
             aliases.Add(key: aliasKey, value: aliasValue);
         }
+
+        return aliases;
+    }
+
+    internal static StudentNameRemapHelper Create(
+        HtmlStudent[] namesInHtml,
+        NamesInDb namesInDb,
+        List<Name> outNotFoundIndices,
+        IReadOnlyDictionary<string, string>? studentNames = null,
+        ISet<Name>? matchedNames = null,
+        IReadOnlySet<Name>? allowedSourceNames = null,
+        bool excludeExpelled = false)
+    {
+        var aliases = BuildAliases(studentNames);
 
         var dbToHtmlIndexMap = new OptionalIndex[namesInDb.Count];
         var count = namesInHtml.Length;
@@ -1091,9 +1128,22 @@ internal readonly struct StudentNameRemapHelper
 
         for (int i = 0; i < namesInHtml.Length; i++)
         {
+            if (excludeExpelled)
+            {
+                if (namesInHtml[i].IsExpelled)
+                {
+                    continue;
+                }
+            }
+
             var parser = new SequenceReader(namesInHtml[i].Name);
             var name = StudentNameParser.Parse(ref parser);
             var sourceName = aliases.GetValueOrDefault(key: name, defaultValue: name);
+            if (allowedSourceNames is not null && !allowedSourceNames.Contains(sourceName))
+            {
+                continue;
+            }
+
             var remappedIndex = namesInDb.NameToIndex(sourceName);
             if (!remappedIndex.IsInvalid)
             {
@@ -1117,6 +1167,45 @@ internal readonly struct StudentNameRemapHelper
             }
         }
         return new(count, dbToHtmlIndexMap);
+    }
+
+    internal static void MatchActiveRosterNames(
+        HtmlStudent[] roster,
+        IReadOnlySet<Name> candidateNames,
+        Dictionary<Name, Name> aliases,
+        out HashSet<Name> matchedNames,
+        out HashSet<Name> ambiguousNames)
+    {
+        var comparer = Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance;
+        matchedNames = new HashSet<Name>(comparer);
+        ambiguousNames = new HashSet<Name>(comparer);
+        if (candidateNames.Count == 0 || roster.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var student in roster)
+        {
+            if (student.IsExpelled)
+            {
+                continue;
+            }
+
+            var parser = new SequenceReader(student.Name);
+            var name = StudentNameParser.Parse(ref parser);
+            var sourceName = aliases.GetValueOrDefault(key: name, defaultValue: name);
+            if (!candidateNames.Contains(sourceName))
+            {
+                continue;
+            }
+
+            if (!matchedNames.Add(sourceName))
+            {
+                ambiguousNames.Add(sourceName);
+            }
+        }
+
+        matchedNames.ExceptWith(ambiguousNames);
     }
 
     public Attendance[] RemapToHtml(ImmutableArray<Attendance> attendanceInDb)

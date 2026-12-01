@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using ScheduleLib.Builders;
 using ScheduleLib.Dates;
 using ScheduleLib.Helper;
+using ScheduleLib.Parsing;
 
 namespace ScheduleLib.OnlineRegistry;
 
@@ -14,6 +15,17 @@ namespace ScheduleLib.OnlineRegistry;
 public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 {
     private readonly record struct MovedLessonTimeKey(DateTime DateTime, LessonType RegistryLessonType);
+
+    private readonly record struct ScannedGroup(ScanLessonResult ScanResult, Uri AddLessonLink);
+
+    private readonly record struct AttendanceStreamKey(
+        LessonType Type,
+        GroupPartitionKey Partition,
+        LessonGroups Audience);
+
+    private readonly record struct FallbackSourceRemapKey(
+        StudentsLookupKey SourceKey,
+        RegistryRosterFallbackKey AssignmentKey);
 
     // TODO:
     // Figure out what to do with this abstraction,
@@ -209,21 +221,77 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 destinations,
                 p.Diagnostics,
                 out var hasUnresolvedAudience);
+            var baseKnownScopes = BuildCourseKnownScopes(
+                _schedule,
+                config,
+                destinations,
+                routed);
+            var fallbackPlanner = p.HasAttendanceSources && !hasUnresolvedAudience
+                ? RegistryRosterFallback.Create(
+                    _schedule,
+                    config,
+                    courseLink.CourseId,
+                    destinations,
+                    routed,
+                    boundAttendance)
+                : null;
+            var orderedDestinations = fallbackPlanner is { HasCandidates: true }
+                ? RegistryRosterFallback.OrderDestinations(destinations, routed, _schedule)
+                : destinations;
+            var scannedGroups = new Dictionary<Uri, ScannedGroup>();
+            var cachedRosters = new Dictionary<Uri, HtmlStudent[]>();
+            var failedOrSkippedDestinations = new HashSet<Uri>();
+
+            async Task<ScannedGroup> GetOrScanGroupAsync(Uri groupUri)
+            {
+                if (scannedGroups.TryGetValue(groupUri, out var cached))
+                {
+                    return cached;
+                }
+
+                var (scan, addUri) = await QueryExistingLessonInstancesOfGroup(groupUri);
+                var result = new ScannedGroup(scan, addUri);
+                scannedGroups[groupUri] = result;
+                cachedRosters[groupUri] = scan.Students;
+                return result;
+            }
+
+            async Task<HtmlStudent[]?> TryGetPeerRosterAsync(Uri peerUri)
+            {
+                if (cachedRosters.TryGetValue(peerUri, out var cachedRoster))
+                {
+                    return cachedRoster;
+                }
+
+                if (failedOrSkippedDestinations.Contains(peerUri))
+                {
+                    return null;
+                }
+
+                try
+                {
+                    var scanned = await GetOrScanGroupAsync(peerUri);
+                    return scanned.ScanResult.Students;
+                }
+                catch (Exception error) when (error is IOException or HttpRequestException or InvalidOperationException)
+                {
+                    failedOrSkippedDestinations.Add(peerUri);
+                    return null;
+                }
+            }
+
             var studentCoverage = new RegistryStudentCoverage(boundAttendance, config.StudentNames);
             var studentCoverageComplete = !hasUnresolvedAudience;
-            foreach (var destination in destinations)
+            foreach (var destination in orderedDestinations)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var group = destination.Group;
                 var selection = destination.Selection;
-                var filter = new LessonSearchFilter(
-                    courseLink.CourseId,
-                    group.Groups,
-                    group.GroupPartition);
                 var audiences = routed[group.Uri];
                 var lessons = selection.Lessons.Where(audiences.ContainsKey)
                     .ToList();
-                if (lessons.Count == 0)
+                var hasOwnLessons = lessons.Count > 0;
+                if (!hasOwnLessons)
                 {
                     if (selection.Lessons.Count == 0)
                     {
@@ -233,119 +301,77 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                             partition: group.GroupPartition);
                     }
 
-                    continue;
+                    bool canHostFallback = fallbackPlanner is { HasCandidates: true }
+                        && fallbackPlanner.HasPotentiallyUncoveredDisjointSourceForHost(
+                            group,
+                            cachedRosters,
+                            failedOrSkippedDestinations);
+                    if (!canHostFallback)
+                    {
+                        failedOrSkippedDestinations.Add(group.Uri);
+                        continue;
+                    }
                 }
                 var matchedGroupPartition = selection.AttendancePartition;
 
-                var (scanResult, addLessonUri) = await QueryExistingLessonInstancesOfGroup(group.Uri);
-                if (scanResult.Students.Length == 0)
+                var (scanResult, addLessonUri) = await GetOrScanGroupAsync(group.Uri);
+                if (hasOwnLessons && scanResult.Students.Length == 0)
                 {
                     p.Diagnostics?.ReportEmptyRegistryRoster(
                         course: _schedule.Get(courseLink.CourseId).FullName,
                         @group: group.Groups.Value.ToString(_schedule));
                 }
 
-                foreach (var lessonId in lessons)
+                IReadOnlyList<RegistryRosterFallbackAssignment> fallbackAssignments = [];
+                if (fallbackPlanner is { HasCandidates: true })
                 {
-                    var lesson = _schedule.Get(lessonId).Lesson;
-                    foreach (var parent in audiences[lessonId])
-                    {
-                        coverage?.CoverLesson(
-                            lessonId,
-                            parent,
-                            ProjectPartition(lesson, parent),
-                            config.GroupMatchRules);
-                    }
+                    fallbackAssignments = await fallbackPlanner.ResolveForHostAsync(
+                        group,
+                        scanResult.Students,
+                        TryGetPeerRosterAsync,
+                        failedOrSkippedDestinations,
+                        p.Diagnostics);
                 }
 
-                LessonWithDate[] datedLessons;
-                try
+                if (!hasOwnLessons && fallbackAssignments.Count == 0)
                 {
-                    datedLessons = timeline.GetSorted(lessons);
-                }
-                catch (MissingSemesterDateRangeException)
-                {
-                    studentCoverageComplete = false;
-                    p.Diagnostics?.ReportMissingScheduleDates(
-                        course: _schedule.Get(courseLink.CourseId).FullName,
-                        @group: group.Groups.Value.ToString(_schedule));
+                    failedOrSkippedDestinations.Add(group.Uri);
                     continue;
                 }
-                using var lessonsWithTimes = datedLessons.ToRentedBuffer();
 
-                var remapHelpers =
-                    new Dictionary<(LessonType Type, GroupPartitionKey Partition, LessonGroups Audience),
-                        StudentNameRemapHelper>();
-                var attendanceIndexes =
-                    new Dictionary<(LessonType Type, GroupPartitionKey Partition, LessonGroups Audience), int>();
-                using var outputBuffer = new RentedBuffer<LessonInstance>(lessonsWithTimes.Len);
-                var outputBuilder = outputBuffer.Builder();
-                foreach (ref var x in lessonsWithTimes.Span)
+                var destinationActions = new List<RegistrySyncAction>();
+                var fallbackMatchedNamesOnHost = new HashSet<Name>(
+                    Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance);
+                foreach (var assignment in fallbackAssignments)
                 {
-                    var lesson = _schedule.Get(x.LessonId).Lesson;
-                    var key = (lesson.Type, Partition: AttendancePartition(lesson),
-                        Audience: audiences[x.LessonId].Ordered());
-                    if (remapHelpers.ContainsKey(key))
+                    fallbackMatchedNamesOnHost.UnionWith(assignment.AllowedSourceNames);
+                    if (p.HasAttendanceSources)
                     {
-                        continue;
+                        var routedKey = new StudentsLookupKey(
+                            courseId: assignment.Key.CourseId,
+                            groups: assignment.Key.Audience,
+                            groupPartition: assignment.Key.Partition,
+                            lessonType: assignment.Key.LessonType);
+                        studentCoverage.ObserveFallbackSourceMatches(routedKey, assignment.AllowedSourceNames);
                     }
-
-                    var studentNames = boundAttendance.StudentNames(new StudentsLookupKey(
-                        courseId: courseLink.CourseId,
-                        groups: key.Audience,
-                        groupPartition: key.Partition,
-                        lessonType: key.Type));
-
-                    if (p.HasAttendanceSources && studentNames.Count == 0)
-                    {
-                        p.Diagnostics?.ReportMissingAttendanceSheet(
-                            course: _schedule.Get(courseLink.CourseId).FullName,
-                            @group: group.Groups.Value.ToString(_schedule),
-                            lessonType: key.Type,
-                            partition: key.Partition);
-                    }
-
-                    remapHelpers[key] = StudentNameRemapHelper.Create(
-                        scanResult.Students,
-                        studentNames,
-                        [],
-                        config.StudentNames);
                 }
 
-                if (p.HasAttendanceSources)
+                if (hasOwnLessons)
                 {
-                    if (remapHelpers.Count != 0)
-                    {
-                        var membershipKeys = selection.Lessons.Select(id =>
-                        {
-                            StudentsLookupKey AttendanceKey()
-                            {
-                                var lesson = _schedule.Get(id).Lesson;
-                                var audience = new LessonGroups();
-                                foreach (var parent in lesson.Groups.Where(group.Groups.Value.Contains))
-                                {
-                                    audience.Add(parent);
-                                }
+                    PlanOwnDestination(
+                        destinationActions,
+                        fallbackMatchedNamesOnHost,
+                        hasFallbackAssignments: fallbackAssignments.Count > 0);
+                }
 
-                                return new StudentsLookupKey(
-                                    audience.Ordered(),
-                                    AttendancePartition(lesson),
-                                    courseLink.CourseId,
-                                    lesson.Type);
-                            }
+                if (fallbackAssignments.Count > 0)
+                {
+                    PlanFallbackDestination(destinationActions, fallbackAssignments);
+                }
 
-                            return AttendanceKey();
-                        });
-                        studentCoverage.Observe(
-                            scanResult.Students,
-                            routedKeys: remapHelpers.Keys.Select(key =>
-                                new StudentsLookupKey(
-                                    key.Audience,
-                                    key.Partition,
-                                    courseLink.CourseId,
-                                    key.Type)),
-                            membershipKeys: membershipKeys);
-                    }
+                if (!await onGroupPlanned(destinationActions))
+                {
+                    return;
                 }
 
                 GroupPartitionKey AttendancePartition(LessonData lesson)
@@ -356,558 +382,864 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         lesson);
                 }
 
-                var sourceRemapHelpers = new Dictionary<StudentsLookupKey, StudentNameRemapHelper>();
-
-                ProcessAll(ref outputBuilder);
-
-                [SuppressMessage(category: "ReSharper", checkId: "AccessToDisposedClosure")]
-                void ProcessAll(ref SpanBuilder<LessonInstance> outputBuilder)
+                void PlanOwnDestination(
+                    List<RegistrySyncAction> targetActions,
+                    HashSet<Name> extraMatchedNames,
+                    bool hasFallbackAssignments)
                 {
-                    var sp = lessonsWithTimes.Span;
-                    for (int i = 0; i < sp.Length; i++)
+                    foreach (var lessonId in lessons)
                     {
-                        var l = _schedule.Get(sp[i].LessonId);
-                        var dbLessonType = l.Lesson.Type;
-                        var attendanceKey = (Type: dbLessonType, Partition: AttendancePartition(l.Lesson),
-                            Audience: audiences[sp[i].LessonId].Ordered());
-                        var attendanceIndex = attendanceIndexes.GetValueOrDefault(attendanceKey);
-
-                        var registryLessonType = dbLessonType;
-                        if (dbLessonType == LessonType.Prelegere)
+                        var lesson = _schedule.Get(lessonId).Lesson;
+                        foreach (var parent in audiences[lessonId])
                         {
-                            registryLessonType = LessonType.Curs;
+                            coverage?.CoverLesson(
+                                lessonId,
+                                parent,
+                                ProjectPartition(lesson, parent),
+                                config.GroupMatchRules);
                         }
-
-                        var lessonInstance = MapLesson(
-                            x: sp[i],
-                            dbLessonType: dbLessonType,
-                            registryLessonType: registryLessonType,
-                            attendanceIndex: attendanceIndex,
-                            remapHelper: remapHelpers[attendanceKey]);
-                        outputBuilder.Add(lessonInstance);
-
-                        attendanceIndexes[attendanceKey] = attendanceIndex + 1;
-                    }
-                }
-
-                StudentNameRemapHelper ResolveRemapHelper(
-                    AttendanceDayWithNames dayWithNames,
-                    StudentNameRemapHelper fallbackHelper)
-                {
-                    if (dayWithNames.StudentNames.Count == 0)
-                    {
-                        return fallbackHelper;
                     }
 
-                    if (dayWithNames.SourceKey is { } sourceKey)
-                    {
-                        if (!sourceRemapHelpers.TryGetValue(sourceKey, out var cached))
-                        {
-                            cached = StudentNameRemapHelper.Create(
-                                scanResult.Students,
-                                dayWithNames.StudentNames,
-                                [],
-                                config.StudentNames);
-                            sourceRemapHelpers[sourceKey] = cached;
-                        }
-
-                        return cached;
-                    }
-
-                    return StudentNameRemapHelper.Create(
-                        scanResult.Students,
-                        dayWithNames.StudentNames,
-                        [],
-                        config.StudentNames);
-                }
-
-                [SuppressMessage(category: "ReSharper", checkId: "AccessToDisposedClosure")]
-                LessonInstance MapLesson(
-                    in LessonWithDate x,
-                    LessonType dbLessonType,
-                    LessonType registryLessonType,
-                    int attendanceIndex,
-                    StudentNameRemapHelper remapHelper)
-                {
-                    var lesson = _schedule.Get(x.LessonId);
-                    var courseId = lesson.Lesson.Course;
-
-                    var orderedGroups = audiences[x.LessonId].Ordered();
-                    var groupPartition = AttendancePartition(lesson.Lesson);
-                    var key = new AttendanceLookupKey(
-                        groups: new FoundGroups
-                        {
-                            Value = orderedGroups,
-                            IsWildcard = false,
-                        },
-                        groupPartition: groupPartition,
-                        courseId: courseId,
-                        lessonType: dbLessonType,
-                        dayIndex: attendanceIndex,
-                        dateTime: x.DateTime);
-                    var dayWithNames = boundAttendance.GetWithNames(key with
-                    {
-                        ActiveGroups = key.Groups.Value,
-                    });
-                    var effectiveRemapHelper = ResolveRemapHelper(dayWithNames, remapHelper);
-
-                    var attendanceForHtml = effectiveRemapHelper.RemapToHtml(dayWithNames.Attendance.AsArray());
-                    UpdateAttendanceForRegistry(attendanceForHtml, scanResult.Students);
-
-
-                    return new LessonInstance
-                    {
-                        DateTime = x.DateTime,
-                        LessonId = x.LessonId,
-                        Attendance = attendanceForHtml,
-                        Topic = null,
-                        RegistryLessonType = registryLessonType,
-                    };
-                }
-
-                var knownScopes = destinations.SelectMany(candidate =>
-                    {
-                        var lessonScopes = candidate.Selection.Lessons.Select(id =>
-                            RegistryTopicScope.Format(
-                                _schedule,
-                                _schedule.Get(id).Lesson.Groups,
-                                RegistryLessonRouting.ProjectPartition(
-                                    config,
-                                    _schedule,
-                                    _schedule.Get(id).Lesson)));
-                        return lessonScopes;
-                    })
-                    .Concat(destinations.SelectMany(candidate =>
-                    {
-                        var lessonScopes = routed[candidate.Group.Uri].Select(entry =>
-                        {
-                            var lessonData = _schedule.Get(entry.Key).Lesson;
-                            var partition = RegistryLessonRouting.ProjectPartition(
-                                config,
-                                _schedule,
-                                lessonData);
-                            return RegistryTopicScope.Format(
-                                _schedule,
-                                entry.Value,
-                                partition);
-                        });
-                        return lessonScopes;
-                    }))
-                    .Concat(destinations.SelectMany(candidate =>
-                    {
-                        var lessonScopes = candidate.Selection.Lessons.Select(id =>
-                            RegistryTopicScope.Format(
-                                _schedule,
-                                _schedule.Get(id).Lesson.Groups,
-                                _schedule.Get(id).Lesson.GroupPartitionKey));
-                        return lessonScopes;
-                    }))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-
-                bool RequiresScopeLabels()
-                {
-                    if (group.Groups.IsWildcard)
-                    {
-                        return true;
-                    }
-
-                    if (group.Groups.IsCombined)
-                    {
-                        return true;
-                    }
-
-                    if (!group.Groups.Value.IsSingleGroup)
-                    {
-                        return true;
-                    }
-
-                    bool HasMismatchedLabPartition(AnyLessonId id)
-                    {
-                        var lesson = _schedule.Get(id).Lesson;
-                        if (lesson.Type != LessonType.Lab)
-                        {
-                            return false;
-                        }
-
-                        if (AttendancePartition(lesson) != group.GroupPartition)
-                        {
-                            return true;
-                        }
-
-                        return false;
-                    }
-
-                    if (lessons.Any(HasMismatchedLabPartition))
-                    {
-                        return true;
-                    }
-
-                    return false;
-                }
-
-                var labelScopes = RequiresScopeLabels();
-                var rawLocalInstances = outputBuilder.Complete()
-                    .ToArray();
-                var sessionPlanner = new RegistrySessionPlanner(
-                    _schedule,
-                    config,
-                    timeline,
-                    courseLink.CourseId,
-                    group,
-                    audiences,
-                    p.Diagnostics,
-                    rawLocalInstances,
-                    knownScopes);
-                var localInstances = sessionPlanner.LocalInstances;
-                knownScopes = sessionPlanner.KnownScopes;
-
-                var movedLessons = selection.Lessons.Except(lessons)
-                    .ToList();
-                var movedTimesByType = new HashSet<MovedLessonTimeKey>();
-                var movedDatesAnyType = new HashSet<DateTime>();
-                if (movedLessons.Count != 0)
-                {
-                    LessonWithDate[] movedOccurrences;
+                    LessonWithDate[] datedLessons;
                     try
                     {
-                        movedOccurrences = timeline.GetOriginalAndEffective(movedLessons);
+                        datedLessons = timeline.GetSorted(lessons);
                     }
                     catch (MissingSemesterDateRangeException)
                     {
                         studentCoverageComplete = false;
+                        failedOrSkippedDestinations.Add(group.Uri);
                         p.Diagnostics?.ReportMissingScheduleDates(
                             course: _schedule.Get(courseLink.CourseId).FullName,
                             @group: group.Groups.Value.ToString(_schedule));
-                        continue;
+                        return;
                     }
+                    using var lessonsWithTimes = datedLessons.ToRentedBuffer();
 
-                    foreach (var moved in movedOccurrences)
+                    var remapHelpers = new Dictionary<AttendanceStreamKey, StudentNameRemapHelper>();
+                    var attendanceIndexes = new Dictionary<AttendanceStreamKey, int>();
+                    using var outputBuffer = new RentedBuffer<LessonInstance>(lessonsWithTimes.Len);
+                    var outputBuilder = outputBuffer.Builder();
+                    foreach (ref var x in lessonsWithTimes.Span)
                     {
-                        var movedLesson = _schedule.Get(moved.LessonId).Lesson;
-                        var movedType = SharedLessonSession.NormalizeRegistryType(movedLesson.Type);
-                        movedTimesByType.Add(new MovedLessonTimeKey(moved.DateTime, movedType));
-                        movedDatesAnyType.Add(moved.DateTime);
-                    }
-                }
-
-                bool HasSuppressedLectureWithoutLocalLecture()
-                {
-                    bool hasSuppressedLecture = movedLessons.Any(id =>
-                        SharedLessonSession.NormalizeRegistryType(_schedule.Get(id).Lesson.Type) == LessonType.Curs);
-                    if (!hasSuppressedLecture)
-                    {
-                        return false;
-                    }
-
-                    if (localInstances.All(local => local.RegistryLessonType != LessonType.Curs))
-                    {
-                        return true;
-                    }
-
-                    return false;
-                }
-
-                var protectAllRemoteLectures = HasSuppressedLectureWithoutLocalLecture();
-
-                bool IsIncludedInReconciliation(RemoteLessonInstance remote)
-                {
-                    if (RegistryTopicScope.TrySplit(
-                            topic: remote.Topic,
-                            knownScopes,
-                            baseTopic: out _,
-                            scope: out var scope))
-                    {
-                        if (sessionPlanner.ResolveScope(remote, scope!) is not null)
+                        var lesson = _schedule.Get(x.LessonId).Lesson;
+                        var key = new AttendanceStreamKey(
+                            Type: lesson.Type,
+                            Partition: AttendancePartition(lesson),
+                            Audience: audiences[x.LessonId].Ordered());
+                        if (remapHelpers.ContainsKey(key))
                         {
-                            return true;
+                            continue;
                         }
 
-                        return false;
-                    }
+                        var studentNames = boundAttendance.StudentNames(new StudentsLookupKey(
+                            courseId: courseLink.CourseId,
+                            groups: key.Audience,
+                            groupPartition: key.Partition,
+                            lessonType: key.Type));
 
-                    if (protectAllRemoteLectures && remote.LessonType == LessonType.Curs)
-                    {
-                        return false;
-                    }
-
-                    bool MatchesMovedLesson()
-                    {
-                        if (remote.LessonType == LessonType.Unspecified)
+                        if (p.HasAttendanceSources && studentNames.Count == 0)
                         {
-                            if (movedDatesAnyType.Contains(remote.DateTime))
+                            p.Diagnostics?.ReportMissingAttendanceSheet(
+                                course: _schedule.Get(courseLink.CourseId).FullName,
+                                @group: group.Groups.Value.ToString(_schedule),
+                                lessonType: key.Type,
+                                partition: key.Partition);
+                        }
+
+                        remapHelpers[key] = StudentNameRemapHelper.Create(
+                            scanResult.Students,
+                            studentNames,
+                            [],
+                            config.StudentNames);
+                    }
+
+                    if (p.HasAttendanceSources)
+                    {
+                        if (remapHelpers.Count != 0)
+                        {
+                            var membershipKeys = selection.Lessons.Select(id =>
                             {
-                                return true;
-                            }
-
-                            return false;
-                        }
-
-                        var key = new MovedLessonTimeKey(remote.DateTime, remote.LessonType);
-                        if (movedTimesByType.Contains(key))
-                        {
-                            return true;
-                        }
-
-                        return false;
-                    }
-
-                    if (!MatchesMovedLesson())
-                    {
-                        return true;
-                    }
-
-                    bool MatchesLocalLessonTimeAndType(LessonInstance local)
-                    {
-                        if (local.DateTime != remote.DateTime)
-                        {
-                            return false;
-                        }
-
-                        if (remote.LessonType == LessonType.Unspecified)
-                        {
-                            // Only release an unspecified row on a moved timestamp when a local lesson
-                            // of the same type as the moved lesson stays routed here (not a coincident lab).
-                            var localKey = new MovedLessonTimeKey(local.DateTime, local.RegistryLessonType);
-                            if (movedTimesByType.Contains(localKey))
-                            {
-                                return true;
-                            }
-
-                            return false;
-                        }
-
-                        if (local.RegistryLessonType == remote.LessonType)
-                        {
-                            return true;
-                        }
-
-                        return false;
-                    }
-
-                    if (localInstances.Any(MatchesLocalLessonTimeAndType))
-                    {
-                        return true;
-                    }
-
-                    return false;
-                }
-
-                // Exclude remote rows demonstrably routed to another destination (labs or lectures),
-                // protecting their existing topics and attendance from deletion or cross-type overwrite.
-                var remoteInstances = scanResult.Lessons.Where(IsIncludedInReconciliation)
-                    .OrderBy(remote => remote.DateTime)
-                    .ToArray();
-                var unresolvedAssessments = new List<RemoteLessonInstance>();
-                var inferredTypes = new Dictionary<Uri, LessonType>();
-                var owners = RegistryScopeReconciliation.Assign(
-                    _schedule,
-                    localInstances,
-                    remoteInstances,
-                    knownScopes,
-                    sessionPlanner.Scope,
-                    config.EquationCommandsDerivation,
-                    unresolvedAssessments.Add,
-                    sessionPlanner.ResolveScope,
-                    inferredTypes);
-                foreach (var assessment in unresolvedAssessments)
-                {
-                    p.Diagnostics?.ReportAmbiguousRegistryAssessment(
-                        course: _schedule.Get(courseLink.CourseId).FullName,
-                        @group: group.Groups.Value.ToString(_schedule),
-                        date: assessment.DateTime);
-                }
-
-                var arrangedLocal = new List<LessonInstance>();
-                var equationCommands = new List<LessonEquationCommand>();
-                var consumedRemote = new HashSet<Uri>();
-                var preparedBuckets = sessionPlanner.PrepareBuckets(
-                    remoteInstances,
-                    owners,
-                    unresolvedAssessments,
-                    consumedRemote,
-                    out var reservedSessions);
-                var resolveSessionTopic = sessionPlanner.BuildSessionTopicResolver(
-                    preparedBuckets,
-                    reservedSessions,
-                    p.LessonTopics);
-
-                foreach (var bucket in preparedBuckets)
-                {
-                    var arrangedAudience = RegistryAssessments.AssignRegularTopics(
-                        bucket.Local,
-                        bucket.Reservation,
-                        resolveSessionTopic,
-                        sessionPlanner.TopicGroups);
-                    var labelledLocal = arrangedAudience.Local.Select(lesson =>
-                        {
-                            if (labelScopes)
-                            {
-                                return lesson with
+                                StudentsLookupKey AttendanceKey()
                                 {
-                                    Topic = RegistryTopicScope.Append(
-                                        topic: lesson.Topic,
-                                        scope: sessionPlanner.Scope(lesson),
-                                        knownScopes),
-                                };
+                                    var lesson = _schedule.Get(id).Lesson;
+                                    var audience = new LessonGroups();
+                                    foreach (var parent in lesson.Groups.Where(group.Groups.Value.Contains))
+                                    {
+                                        audience.Add(parent);
+                                    }
+
+                                    return new StudentsLookupKey(
+                                        audience.Ordered(),
+                                        AttendancePartition(lesson),
+                                        courseLink.CourseId,
+                                        lesson.Type);
+                                }
+
+                                return AttendanceKey();
+                            });
+                            studentCoverage.Observe(
+                                scanResult.Students,
+                                routedKeys: remapHelpers.Keys.Select(key =>
+                                    new StudentsLookupKey(
+                                        key.Audience,
+                                        key.Partition,
+                                        courseLink.CourseId,
+                                        key.Type)),
+                                membershipKeys: membershipKeys,
+                                extraMatchedNames: extraMatchedNames);
+                        }
+                    }
+
+                    var sourceRemapHelpers = new Dictionary<StudentsLookupKey, StudentNameRemapHelper>();
+
+                    ProcessAll(ref outputBuilder);
+
+                    [SuppressMessage(category: "ReSharper", checkId: "AccessToDisposedClosure")]
+                    void ProcessAll(ref SpanBuilder<LessonInstance> outputBuilder)
+                    {
+                        var sp = lessonsWithTimes.Span;
+                        for (int i = 0; i < sp.Length; i++)
+                        {
+                            var l = _schedule.Get(sp[i].LessonId);
+                            var dbLessonType = l.Lesson.Type;
+                            var attendanceKey = new AttendanceStreamKey(
+                                Type: dbLessonType,
+                                Partition: AttendancePartition(l.Lesson),
+                                Audience: audiences[sp[i].LessonId].Ordered());
+                            var attendanceIndex = attendanceIndexes.GetValueOrDefault(attendanceKey);
+
+                            var registryLessonType = dbLessonType;
+                            if (dbLessonType == LessonType.Prelegere)
+                            {
+                                registryLessonType = LessonType.Curs;
                             }
 
-                            return lesson;
-                        })
+                            var lessonInstance = MapLesson(
+                                x: sp[i],
+                                dbLessonType: dbLessonType,
+                                registryLessonType: registryLessonType,
+                                attendanceIndex: attendanceIndex,
+                                remapHelper: remapHelpers[attendanceKey]);
+                            outputBuilder.Add(lessonInstance);
+
+                            attendanceIndexes[attendanceKey] = attendanceIndex + 1;
+                        }
+                    }
+
+                    StudentNameRemapHelper ResolveRemapHelper(
+                        AttendanceDayWithNames dayWithNames,
+                        StudentNameRemapHelper fallbackHelper)
+                    {
+                        if (dayWithNames.StudentNames.Count == 0)
+                        {
+                            return fallbackHelper;
+                        }
+
+                        if (dayWithNames.SourceKey is { } sourceKey)
+                        {
+                            if (!sourceRemapHelpers.TryGetValue(sourceKey, out var cached))
+                            {
+                                cached = StudentNameRemapHelper.Create(
+                                    scanResult.Students,
+                                    dayWithNames.StudentNames,
+                                    [],
+                                    config.StudentNames);
+                                sourceRemapHelpers[sourceKey] = cached;
+                            }
+
+                            return cached;
+                        }
+
+                        return StudentNameRemapHelper.Create(
+                            scanResult.Students,
+                            dayWithNames.StudentNames,
+                            [],
+                            config.StudentNames);
+                    }
+
+                    [SuppressMessage(category: "ReSharper", checkId: "AccessToDisposedClosure")]
+                    LessonInstance MapLesson(
+                        in LessonWithDate x,
+                        LessonType dbLessonType,
+                        LessonType registryLessonType,
+                        int attendanceIndex,
+                        StudentNameRemapHelper remapHelper)
+                    {
+                        var lesson = _schedule.Get(x.LessonId);
+                        var courseId = lesson.Lesson.Course;
+
+                        var orderedGroups = audiences[x.LessonId].Ordered();
+                        var groupPartition = AttendancePartition(lesson.Lesson);
+                        var key = new AttendanceLookupKey(
+                            groups: new FoundGroups
+                            {
+                                Value = orderedGroups,
+                                IsWildcard = false,
+                            },
+                            groupPartition: groupPartition,
+                            courseId: courseId,
+                            lessonType: dbLessonType,
+                            dayIndex: attendanceIndex,
+                            dateTime: x.DateTime);
+                        var dayWithNames = boundAttendance.GetWithNames(key with
+                        {
+                            ActiveGroups = key.Groups.Value,
+                        });
+                        var effectiveRemapHelper = ResolveRemapHelper(dayWithNames, remapHelper);
+
+                        var attendanceForHtml = effectiveRemapHelper.RemapToHtml(dayWithNames.Attendance.AsArray());
+                        UpdateAttendanceForRegistry(attendanceForHtml, scanResult.Students);
+
+                        return new LessonInstance
+                        {
+                            DateTime = x.DateTime,
+                            LessonId = x.LessonId,
+                            Attendance = attendanceForHtml,
+                            Topic = null,
+                            RegistryLessonType = registryLessonType,
+                        };
+                    }
+
+                    bool RequiresScopeLabels()
+                    {
+                        if (hasFallbackAssignments)
+                        {
+                            return true;
+                        }
+
+                        if (group.Groups.IsWildcard)
+                        {
+                            return true;
+                        }
+
+                        if (group.Groups.IsCombined)
+                        {
+                            return true;
+                        }
+
+                        if (!group.Groups.Value.IsSingleGroup)
+                        {
+                            return true;
+                        }
+
+                        bool HasMismatchedLabPartition(AnyLessonId id)
+                        {
+                            var lesson = _schedule.Get(id).Lesson;
+                            if (lesson.Type != LessonType.Lab)
+                            {
+                                return false;
+                            }
+
+                            if (AttendancePartition(lesson) != group.GroupPartition)
+                            {
+                                return true;
+                            }
+
+                            return false;
+                        }
+
+                        if (lessons.Any(HasMismatchedLabPartition))
+                        {
+                            return true;
+                        }
+
+                        return false;
+                    }
+
+                    var rawLocalInstances = outputBuilder.Complete()
                         .ToArray();
-                    arrangedLocal.AddRange(labelledLocal);
-                    var list = equationCommands;
-                    var collection =
-                        RegistryScopeReconciliation.Derive(
-                            _schedule,
-                            labelledLocal,
-                            arrangedAudience.Remote,
-                            owners,
-                            sessionPlanner.Scope,
-                            config.EquationCommandsDerivation,
-                            inferredTypes);
-                    list.AddRange(collection);
-                }
-                // Unowned ordinary extras retain the configured policy; assessments are protected.
-                equationCommands.AddRange(remoteInstances.Where(remote => !consumedRemote.Contains(remote.ViewUri)
-                        && !RegistryAssessmentTopics.IsAssessment(remote.Topic))
-                    .Select(LessonEquationCommand.Delete));
-                var missingTopics = arrangedLocal.Count(lesson => string.IsNullOrWhiteSpace(lesson.Topic));
-                if (missingTopics != 0)
-                {
-                    p.Diagnostics?.ReportMissingLessonTopics(
-                        course: _schedule.Get(courseLink.CourseId).FullName,
-                        @group: group.Groups.Value.ToString(_schedule),
-                        count: missingTopics,
-                        partition: matchedGroupPartition);
+                    var sessionPlanner = new RegistrySessionPlanner(
+                        _schedule,
+                        config,
+                        timeline,
+                        courseLink.CourseId,
+                        group,
+                        audiences,
+                        p.Diagnostics,
+                        rawLocalInstances,
+                        baseKnownScopes);
+                    var localInstances = sessionPlanner.LocalInstances;
+                    var knownScopes = sessionPlanner.KnownScopes;
+                    var foreignScopes = BuildForeignKnownScopes(
+                        _schedule,
+                        config,
+                        destinations,
+                        routed,
+                        group.Groups.Value);
+                    bool HasExistingForeignScopedRemoteRows()
+                    {
+                        if (foreignScopes.Length == 0)
+                        {
+                            return false;
+                        }
+
+                        foreach (var remote in scanResult.Lessons)
+                        {
+                            if (RegistryTopicScope.TrySplit(
+                                    topic: remote.Topic,
+                                    foreignScopes,
+                                    baseTopic: out _,
+                                    scope: out var scope)
+                                && sessionPlanner.ResolveScope(remote, scope!) is null)
+                            {
+                                return true;
+                            }
+                        }
+
+                        return false;
+                    }
+
+                    var labelScopes = RequiresScopeLabels() || HasExistingForeignScopedRemoteRows();
+
+                    var movedLessons = selection.Lessons.Except(lessons)
+                        .ToList();
+                    var movedTimesByType = new HashSet<MovedLessonTimeKey>();
+                    var movedDatesAnyType = new HashSet<DateTime>();
+                    if (movedLessons.Count != 0)
+                    {
+                        LessonWithDate[] movedOccurrences;
+                        try
+                        {
+                            movedOccurrences = timeline.GetOriginalAndEffective(movedLessons);
+                        }
+                        catch (MissingSemesterDateRangeException)
+                        {
+                            studentCoverageComplete = false;
+                            failedOrSkippedDestinations.Add(group.Uri);
+                            p.Diagnostics?.ReportMissingScheduleDates(
+                                course: _schedule.Get(courseLink.CourseId).FullName,
+                                @group: group.Groups.Value.ToString(_schedule));
+                            return;
+                        }
+
+                        foreach (var moved in movedOccurrences)
+                        {
+                            var movedLesson = _schedule.Get(moved.LessonId).Lesson;
+                            var movedType = SharedLessonSession.NormalizeRegistryType(movedLesson.Type);
+                            movedTimesByType.Add(new MovedLessonTimeKey(moved.DateTime, movedType));
+                            movedDatesAnyType.Add(moved.DateTime);
+                        }
+                    }
+
+                    bool HasSuppressedLectureWithoutLocalLecture()
+                    {
+                        bool hasSuppressedLecture = movedLessons.Any(id =>
+                            SharedLessonSession.NormalizeRegistryType(_schedule.Get(id).Lesson.Type) == LessonType.Curs);
+                        if (!hasSuppressedLecture)
+                        {
+                            return false;
+                        }
+
+                        if (localInstances.All(local => local.RegistryLessonType != LessonType.Curs))
+                        {
+                            return true;
+                        }
+
+                        return false;
+                    }
+
+                    var protectAllRemoteLectures = HasSuppressedLectureWithoutLocalLecture();
+
+                    bool IsIncludedInReconciliation(RemoteLessonInstance remote)
+                    {
+                        if (RegistryTopicScope.TrySplit(
+                                topic: remote.Topic,
+                                knownScopes,
+                                baseTopic: out _,
+                                scope: out var scope))
+                        {
+                            if (sessionPlanner.ResolveScope(remote, scope!) is not null)
+                            {
+                                return true;
+                            }
+
+                            return false;
+                        }
+
+                        if (protectAllRemoteLectures && remote.LessonType == LessonType.Curs)
+                        {
+                            return false;
+                        }
+
+                        bool MatchesMovedLesson()
+                        {
+                            if (remote.LessonType == LessonType.Unspecified)
+                            {
+                                if (movedDatesAnyType.Contains(remote.DateTime))
+                                {
+                                    return true;
+                                }
+
+                                return false;
+                            }
+
+                            var key = new MovedLessonTimeKey(remote.DateTime, remote.LessonType);
+                            if (movedTimesByType.Contains(key))
+                            {
+                                return true;
+                            }
+
+                            return false;
+                        }
+
+                        if (!MatchesMovedLesson())
+                        {
+                            return true;
+                        }
+
+                        bool MatchesLocalLessonTimeAndType(LessonInstance local)
+                        {
+                            if (local.DateTime != remote.DateTime)
+                            {
+                                return false;
+                            }
+
+                            if (remote.LessonType == LessonType.Unspecified)
+                            {
+                                // Only release an unspecified row on a moved timestamp when a local lesson
+                                // of the same type as the moved lesson stays routed here (not a coincident lab).
+                                var localKey = new MovedLessonTimeKey(local.DateTime, local.RegistryLessonType);
+                                if (movedTimesByType.Contains(localKey))
+                                {
+                                    return true;
+                                }
+
+                                return false;
+                            }
+
+                            if (local.RegistryLessonType == remote.LessonType)
+                            {
+                                return true;
+                            }
+
+                            return false;
+                        }
+
+                        if (localInstances.Any(MatchesLocalLessonTimeAndType))
+                        {
+                            return true;
+                        }
+
+                        return false;
+                    }
+
+                    // Exclude remote rows demonstrably routed to another destination (labs or lectures),
+                    // protecting their existing topics and attendance from deletion or cross-type overwrite.
+                    var remoteInstances = scanResult.Lessons.Where(IsIncludedInReconciliation)
+                        .OrderBy(remote => remote.DateTime)
+                        .ToArray();
+                    ReconcileAndAppendActions(
+                        sessionPlanner: sessionPlanner,
+                        knownScopes: knownScopes,
+                        remoteInstances: remoteInstances,
+                        labelScopes: labelScopes,
+                        reportedPartition: matchedGroupPartition,
+                        targetActions: targetActions);
                 }
 
-                var actions = new List<RegistrySyncAction>();
-                foreach (var command in equationCommands)
+                void PlanFallbackDestination(
+                    List<RegistrySyncAction> targetActions,
+                    IReadOnlyList<RegistryRosterFallbackAssignment> assignments)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (config.CommandProcessingConfig.HasLog(command.Type)
-                        || config.CommandProcessingConfig.HasDryRun(command.Type))
+                    var fallbackAudiences = new Dictionary<AnyLessonId, LessonGroups>();
+                    var assignmentByLesson = new Dictionary<AnyLessonId, RegistryRosterFallbackAssignment>();
+                    var fallbackLessons = new List<AnyLessonId>();
+                    foreach (var assignment in assignments)
                     {
-                        DateTime ReportedLessonDate()
+                        foreach (var lessonId in assignment.Lessons)
+                        {
+                            if (fallbackAudiences.TryAdd(lessonId, assignment.Key.Audience))
+                            {
+                                assignmentByLesson[lessonId] = assignment;
+                                fallbackLessons.Add(lessonId);
+                            }
+                        }
+                    }
+
+                    fallbackLessons.Sort((a, b) =>
+                    {
+                        int regCompare = a.Regularity.CompareTo(b.Regularity);
+                        if (regCompare != 0)
+                        {
+                            return regCompare;
+                        }
+
+                        return a.Id.CompareTo(b.Id);
+                    });
+
+                    LessonWithDate[] datedFallback;
+                    try
+                    {
+                        datedFallback = timeline.GetSorted(fallbackLessons);
+                    }
+                    catch (MissingSemesterDateRangeException)
+                    {
+                        return;
+                    }
+
+                    using var fallbackWithTimes = datedFallback.ToRentedBuffer();
+                    var fallbackRemapHelpers = new Dictionary<RegistryRosterFallbackKey, StudentNameRemapHelper>();
+                    var fallbackSourceRemapHelpers = new Dictionary<FallbackSourceRemapKey, StudentNameRemapHelper>();
+                    var fallbackAttendanceIndexes = new Dictionary<RegistryRosterFallbackKey, int>();
+                    using var fallbackBuffer = new RentedBuffer<LessonInstance>(fallbackWithTimes.Len);
+                    var fallbackBuilder = fallbackBuffer.Builder();
+
+                    foreach (var assignment in assignments)
+                    {
+                        var studentNames = boundAttendance.StudentNames(new StudentsLookupKey(
+                            courseId: assignment.Key.CourseId,
+                            groups: assignment.Key.Audience,
+                            groupPartition: assignment.Key.Partition,
+                            lessonType: assignment.Key.LessonType));
+                        fallbackRemapHelpers[assignment.Key] = StudentNameRemapHelper.Create(
+                            scanResult.Students,
+                            studentNames,
+                            [],
+                            config.StudentNames,
+                            matchedNames: null,
+                            allowedSourceNames: assignment.AllowedSourceNames,
+                            excludeExpelled: true);
+                    }
+
+                    [SuppressMessage(category: "ReSharper", checkId: "AccessToDisposedClosure")]
+                    void BuildFallbackInstances(ref SpanBuilder<LessonInstance> builder)
+                    {
+                        var sp = fallbackWithTimes.Span;
+                        for (int i = 0; i < sp.Length; i++)
+                        {
+                            var occurrence = sp[i];
+                            var assignment = assignmentByLesson[occurrence.LessonId];
+                            var dbLessonType = assignment.Key.LessonType;
+                            var attendanceIndex = fallbackAttendanceIndexes.GetValueOrDefault(assignment.Key);
+                            var registryLessonType = SharedLessonSession.NormalizeRegistryType(dbLessonType);
+
+                            var lookupKey = new AttendanceLookupKey(
+                                groups: new FoundGroups
+                                {
+                                    Value = assignment.Key.Audience,
+                                    IsWildcard = false,
+                                },
+                                groupPartition: assignment.Key.Partition,
+                                courseId: assignment.Key.CourseId,
+                                lessonType: dbLessonType,
+                                dayIndex: attendanceIndex,
+                                dateTime: occurrence.DateTime);
+                            var dayWithNames = boundAttendance.GetWithNames(lookupKey with
+                            {
+                                ActiveGroups = lookupKey.Groups.Value,
+                            });
+
+                            StudentNameRemapHelper effectiveHelper;
+                            if (dayWithNames.StudentNames.Count == 0)
+                            {
+                                effectiveHelper = fallbackRemapHelpers[assignment.Key];
+                            }
+                            else if (dayWithNames.SourceKey is { } sourceKey)
+                            {
+                                var cacheKey = new FallbackSourceRemapKey(sourceKey, assignment.Key);
+                                if (!fallbackSourceRemapHelpers.TryGetValue(cacheKey, out effectiveHelper))
+                                {
+                                    effectiveHelper = StudentNameRemapHelper.Create(
+                                        scanResult.Students,
+                                        dayWithNames.StudentNames,
+                                        [],
+                                        config.StudentNames,
+                                        matchedNames: null,
+                                        allowedSourceNames: assignment.AllowedSourceNames,
+                                        excludeExpelled: true);
+                                    fallbackSourceRemapHelpers[cacheKey] = effectiveHelper;
+                                }
+                            }
+                            else
+                            {
+                                effectiveHelper = StudentNameRemapHelper.Create(
+                                    scanResult.Students,
+                                    dayWithNames.StudentNames,
+                                    [],
+                                    config.StudentNames,
+                                    matchedNames: null,
+                                    allowedSourceNames: assignment.AllowedSourceNames,
+                                    excludeExpelled: true);
+                            }
+
+                            var attendanceForHtml = effectiveHelper.RemapToHtml(dayWithNames.Attendance.AsArray());
+                            UpdateAttendanceForRegistry(attendanceForHtml, scanResult.Students);
+                            builder.Add(new LessonInstance
+                            {
+                                DateTime = occurrence.DateTime,
+                                LessonId = occurrence.LessonId,
+                                Attendance = attendanceForHtml,
+                                Topic = null,
+                                RegistryLessonType = registryLessonType,
+                            });
+                            fallbackAttendanceIndexes[assignment.Key] = attendanceIndex + 1;
+                        }
+                    }
+
+                    BuildFallbackInstances(ref fallbackBuilder);
+                    var fallbackRawLocal = fallbackBuilder.Complete()
+                        .ToArray();
+                    var fallbackSessionPlanner = new RegistrySessionPlanner(
+                        _schedule,
+                        config,
+                        timeline,
+                        courseLink.CourseId,
+                        group,
+                        fallbackAudiences,
+                        p.Diagnostics,
+                        fallbackRawLocal,
+                        baseKnownScopes);
+                    var fallbackKnownScopes = fallbackSessionPlanner.KnownScopes;
+
+                    // Fallback reconciliation only sees remote rows explicitly carrying a fallback scope;
+                    // unscoped rows, own rows, and retired scopes are never adopted or deleted here.
+                    var fallbackRemoteInstances = scanResult.Lessons
+                        .Where(remote =>
+                        {
+                            if (!RegistryTopicScope.TrySplit(
+                                    topic: remote.Topic,
+                                    fallbackKnownScopes,
+                                    baseTopic: out _,
+                                    scope: out var scope))
+                            {
+                                return false;
+                            }
+
+                            if (fallbackSessionPlanner.ResolveScope(remote, scope!) is not null)
+                            {
+                                return true;
+                            }
+
+                            return false;
+                        })
+                        .OrderBy(remote => remote.DateTime)
+                        .ToArray();
+
+                    ReconcileAndAppendActions(
+                        sessionPlanner: fallbackSessionPlanner,
+                        knownScopes: fallbackKnownScopes,
+                        remoteInstances: fallbackRemoteInstances,
+                        labelScopes: true,
+                        reportedPartition: GroupPartitionKey.All,
+                        targetActions: targetActions);
+                }
+
+                void ReconcileAndAppendActions(
+                    RegistrySessionPlanner sessionPlanner,
+                    string[] knownScopes,
+                    RemoteLessonInstance[] remoteInstances,
+                    bool labelScopes,
+                    GroupPartitionKey reportedPartition,
+                    List<RegistrySyncAction> targetActions)
+                {
+                    var localInstances = sessionPlanner.LocalInstances;
+                    var unresolvedAssessments = new List<RemoteLessonInstance>();
+                    var inferredTypes = new Dictionary<Uri, LessonType>();
+                    var owners = RegistryScopeReconciliation.Assign(
+                        _schedule,
+                        localInstances,
+                        remoteInstances,
+                        knownScopes,
+                        sessionPlanner.Scope,
+                        config.EquationCommandsDerivation,
+                        unresolvedAssessments.Add,
+                        sessionPlanner.ResolveScope,
+                        inferredTypes);
+                    foreach (var assessment in unresolvedAssessments)
+                    {
+                        p.Diagnostics?.ReportAmbiguousRegistryAssessment(
+                            course: _schedule.Get(courseLink.CourseId).FullName,
+                            @group: group.Groups.Value.ToString(_schedule),
+                            date: assessment.DateTime);
+                    }
+
+                    var arrangedLocal = new List<LessonInstance>();
+                    var equationCommands = new List<LessonEquationCommand>();
+                    var consumedRemote = new HashSet<Uri>();
+                    var preparedBuckets = sessionPlanner.PrepareBuckets(
+                        remoteInstances,
+                        owners,
+                        unresolvedAssessments,
+                        consumedRemote,
+                        out var reservedSessions);
+                    var resolveSessionTopic = sessionPlanner.BuildSessionTopicResolver(
+                        preparedBuckets,
+                        reservedSessions,
+                        p.LessonTopics);
+
+                    foreach (var bucket in preparedBuckets)
+                    {
+                        var arrangedAudience = RegistryAssessments.AssignRegularTopics(
+                            bucket.Local,
+                            bucket.Reservation,
+                            resolveSessionTopic,
+                            sessionPlanner.TopicGroups);
+                        var labelledLocal = arrangedAudience.Local.Select(lesson =>
+                            {
+                                if (labelScopes)
+                                {
+                                    return lesson with
+                                    {
+                                        Topic = RegistryTopicScope.Append(
+                                            topic: lesson.Topic,
+                                            scope: sessionPlanner.Scope(lesson),
+                                            knownScopes),
+                                    };
+                                }
+
+                                return lesson;
+                            })
+                            .ToArray();
+                        arrangedLocal.AddRange(labelledLocal);
+                        var collection =
+                            RegistryScopeReconciliation.Derive(
+                                _schedule,
+                                labelledLocal,
+                                arrangedAudience.Remote,
+                                owners,
+                                sessionPlanner.Scope,
+                                config.EquationCommandsDerivation,
+                                inferredTypes);
+                        equationCommands.AddRange(collection);
+                    }
+
+                    // Unowned ordinary extras retain the configured policy; assessments are protected.
+                    equationCommands.AddRange(remoteInstances.Where(remote => !consumedRemote.Contains(remote.ViewUri)
+                            && !RegistryAssessmentTopics.IsAssessment(remote.Topic))
+                        .Select(LessonEquationCommand.Delete));
+                    var missingTopics = arrangedLocal.Count(lesson => string.IsNullOrWhiteSpace(lesson.Topic));
+                    if (missingTopics != 0)
+                    {
+                        p.Diagnostics?.ReportMissingLessonTopics(
+                            course: _schedule.Get(courseLink.CourseId).FullName,
+                            @group: group.Groups.Value.ToString(_schedule),
+                            count: missingTopics,
+                            partition: reportedPartition);
+                    }
+
+                    foreach (var command in equationCommands)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (config.CommandProcessingConfig.HasLog(command.Type)
+                            || config.CommandProcessingConfig.HasDryRun(command.Type))
+                        {
+                            DateTime ReportedLessonDate()
+                            {
+                                if (command.HasAll)
+                                {
+                                    return command.Local.DateTime;
+                                }
+                                return command.Remote.DateTime;
+                            }
+
+                            var commandName = command.Type.ToString();
+                            var dateTime = ReportedLessonDate();
+                            var dateString = dateTime.ToString("dd.MM.yy");
+                            var lessonName = _schedule.Get(courseLink.CourseId).FullName;
+                            var groupName = group.Groups.Value.ToString(_schedule);
+                            LessonType lessonType;
+                            if (command.HasAll)
+                            {
+                                lessonType = _schedule.Get(command.Local.LessonId).Lesson.Type;
+                            }
+                            else
+                            {
+                                lessonType = command.Remote.LessonType;
+                            }
+                            LogCommandBeforeExecution(
+                                CommandName: commandName,
+                                DateString: dateString,
+                                LessonName: lessonName,
+                                GroupName: groupName,
+                                lessonType);
+                        }
+                        var date = command.HasAll ? command.Local.DateTime : command.Remote.DateTime;
+
+                        bool IsProcessingEnabled()
+                        {
+                            if (!config.CommandProcessingConfig.HasProcess(command.Type))
+                            {
+                                return false;
+                            }
+
+                            if (!config.CommandProcessingConfig.HasDryRun(command.Type))
+                            {
+                                return true;
+                            }
+
+                            return false;
+                        }
+
+                        var enabled = explicitApply || IsProcessingEnabled();
+                        string? omission = enabled ? null : "Disabled by configured processing flags.";
+                        if (command.Type == LessonEquationCommandType.Delete)
+                        {
+                            var policy = _errorHandler.ExtraLessonInstanceFound(date);
+                            if (policy != ExtraLessonInstanceAction.Delete)
+                            {
+                                enabled = false;
+                                omission = policy == ExtraLessonInstanceAction.LeaveAlone
+                                    ? "Extra lesson left alone by configured policy."
+                                    : "DeleteWithoutDataLoss is unsupported; extra lesson omitted.";
+                            }
+                        }
+                        var captured = command;
+
+                        string? ReportedLessonTopic()
                         {
                             if (command.HasAll)
                             {
-                                return command.Local.DateTime;
+                                return command.Local.Topic;
                             }
-                            return command.Remote.DateTime;
+                            return command.Remote.Topic;
                         }
 
-                        var commandName = command.Type.ToString();
-                        var dateTime = ReportedLessonDate();
-                        var dateString = dateTime.ToString("dd.MM.yy");
-                        var lessonName = _schedule.Get(courseLink.CourseId).FullName;
-                        var groupName = group.Groups.Value.ToString(_schedule);
-                        LessonType lessonType;
-                        if (command.HasAll)
+                        int? ReportedAttendanceCount()
                         {
-                            lessonType = _schedule.Get(command.Local.LessonId).Lesson.Type;
+                            if (command.HasAll)
+                            {
+                                return command.Local.Attendance?.Length;
+                            }
+                            return command.Remote.Attendance.Length;
                         }
-                        else
+
+                        var actionKind = command.Type switch
                         {
-                            lessonType = command.Remote.LessonType;
-                        }
-                        LogCommandBeforeExecution(
-                            CommandName: commandName,
-                            DateString: dateString,
-                            LessonName: lessonName,
-                            GroupName: groupName,
-                            lessonType);
+                            LessonEquationCommandType.Create => RegistrySyncActionKind.Create,
+                            LessonEquationCommandType.Update => RegistrySyncActionKind.Update,
+                            LessonEquationCommandType.Delete => RegistrySyncActionKind.Delete,
+                            _ => throw new ArgumentOutOfRangeException(
+                                nameof(command.Type),
+                                command.Type,
+                                null),
+                        };
+
+                        var courseName = _schedule.Get(courseLink.CourseId).FullName;
+                        var groupNames = group.Groups.Value.ToString(_schedule);
+                        var topic = ReportedLessonTopic();
+                        var attendanceCount = ReportedAttendanceCount();
+                        targetActions.Add(new(
+                            kind: actionKind,
+                            destination: group.Uri.ToString(),
+                            course: courseName,
+                            groups: groupNames,
+                            date,
+                            topic: topic,
+                            attendanceCount,
+                            enabled,
+                            omission: omission,
+                            async token =>
+                            {
+                                token.ThrowIfCancellationRequested();
+                                await RegistryActionGuard.Run(onSubmissionStarted => HandleCommand(
+                                        captured,
+                                        addLessonUri,
+                                        scanResult.Students,
+                                        onSubmissionStarted)
+                                    .AsTask());
+                            }));
                     }
-                    var date = command.HasAll ? command.Local.DateTime : command.Remote.DateTime;
-
-                    bool IsProcessingEnabled()
-                    {
-                        if (!config.CommandProcessingConfig.HasProcess(command.Type))
-                        {
-                            return false;
-                        }
-
-                        if (!config.CommandProcessingConfig.HasDryRun(command.Type))
-                        {
-                            return true;
-                        }
-
-                        return false;
-                    }
-
-                    var enabled = explicitApply || IsProcessingEnabled();
-                    string? omission = enabled ? null : "Disabled by configured processing flags.";
-                    if (command.Type == LessonEquationCommandType.Delete)
-                    {
-                        var policy = _errorHandler.ExtraLessonInstanceFound(date);
-                        if (policy != ExtraLessonInstanceAction.Delete)
-                        {
-                            enabled = false;
-                            omission = policy == ExtraLessonInstanceAction.LeaveAlone
-                                ? "Extra lesson left alone by configured policy."
-                                : "DeleteWithoutDataLoss is unsupported; extra lesson omitted.";
-                        }
-                    }
-                    var captured = command;
-
-                    string? ReportedLessonTopic()
-                    {
-                        if (command.HasAll)
-                        {
-                            return command.Local.Topic;
-                        }
-                        return command.Remote.Topic;
-                    }
-
-                    int? ReportedAttendanceCount()
-                    {
-                        if (command.HasAll)
-                        {
-                            return command.Local.Attendance?.Length;
-                        }
-                        return command.Remote.Attendance.Length;
-                    }
-
-                    var actionKind = command.Type switch
-                    {
-                        LessonEquationCommandType.Create => RegistrySyncActionKind.Create,
-                        LessonEquationCommandType.Update => RegistrySyncActionKind.Update,
-                        LessonEquationCommandType.Delete => RegistrySyncActionKind.Delete,
-                        _ => throw new ArgumentOutOfRangeException(
-                            nameof(command.Type),
-                            command.Type,
-                            null),
-                    };
-
-                    var courseName = _schedule.Get(courseLink.CourseId).FullName;
-                    var groupNames = group.Groups.Value.ToString(_schedule);
-                    var topic = ReportedLessonTopic();
-                    var attendanceCount = ReportedAttendanceCount();
-                    actions.Add(new(
-                        kind: actionKind,
-                        destination: group.Uri.ToString(),
-                        course: courseName,
-                        groups: groupNames,
-                        date,
-                        topic: topic,
-                        attendanceCount,
-                        enabled,
-                        omission: omission,
-                        async token =>
-                        {
-                            token.ThrowIfCancellationRequested();
-                            await RegistryActionGuard.Run(onSubmissionStarted => HandleCommand(
-                                    captured,
-                                    addLessonUri,
-                                    scanResult.Students,
-                                    onSubmissionStarted)
-                                .AsTask());
-                        }));
-                }
-                if (!await onGroupPlanned(actions))
-                {
-                    return;
                 }
             }
 
@@ -1110,6 +1442,79 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 },
             });
             return (lessons, addLessonLink);
+        }
+    }
+
+    private static string[] BuildCourseKnownScopes(
+        Schedule schedule,
+        BuiltRegistryConfig config,
+        IReadOnlyList<RegistryLessonDestination> destinations,
+        IReadOnlyDictionary<Uri, Dictionary<AnyLessonId, LessonGroups>> routed)
+    {
+        var scopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var candidate in destinations)
+        {
+            foreach (var id in candidate.Selection.Lessons)
+            {
+                var lesson = schedule.Get(id).Lesson;
+                var projected = RegistryLessonRouting.ProjectPartition(config, schedule, lesson);
+                scopes.Add(RegistryTopicScope.Format(schedule, lesson.Groups, projected));
+                scopes.Add(RegistryTopicScope.Format(schedule, lesson.Groups, lesson.GroupPartitionKey));
+            }
+
+            foreach (var entry in routed[candidate.Group.Uri])
+            {
+                var lessonData = schedule.Get(entry.Key).Lesson;
+                var partition = RegistryLessonRouting.ProjectPartition(config, schedule, lessonData);
+                scopes.Add(RegistryTopicScope.Format(schedule, entry.Value, partition));
+            }
+        }
+
+        return scopes.ToArray();
+    }
+
+    private static string[] BuildForeignKnownScopes(
+        Schedule schedule,
+        BuiltRegistryConfig config,
+        IReadOnlyList<RegistryLessonDestination> destinations,
+        IReadOnlyDictionary<Uri, Dictionary<AnyLessonId, LessonGroups>> routed,
+        LessonGroups hostGroups)
+    {
+        var scopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var candidate in destinations)
+        {
+            foreach (var entry in routed[candidate.Group.Uri])
+            {
+                if (SharesAnyGroup(left: hostGroups, right: entry.Value))
+                {
+                    continue;
+                }
+
+                var lessonData = schedule.Get(entry.Key).Lesson;
+                if (SharesAnyGroup(left: hostGroups, right: lessonData.Groups))
+                {
+                    continue;
+                }
+
+                var partition = RegistryLessonRouting.ProjectPartition(config, schedule, lessonData);
+                scopes.Add(RegistryTopicScope.Format(schedule, entry.Value, partition));
+                scopes.Add(RegistryTopicScope.Format(schedule, lessonData.Groups, partition));
+            }
+        }
+
+        return scopes.ToArray();
+
+        static bool SharesAnyGroup(LessonGroups left, LessonGroups right)
+        {
+            foreach (var id in left)
+            {
+                if (right.Contains(id))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 

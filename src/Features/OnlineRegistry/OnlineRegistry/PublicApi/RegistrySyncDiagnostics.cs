@@ -27,6 +27,14 @@ public enum RegistrySyncDiagnosticKind
     RegistryLabRoutingUnresolved,
     RegistryLabFallbackPreserved,
     UnsafeRegistryLabCleanup,
+    RegistryRosterFallbackSkipped,
+}
+
+public enum RegistryRosterFallbackSkipReason
+{
+    AmbiguousHost,
+    OwnGroupSubgroupEnrollment,
+    AmbiguousStudentName,
 }
 
 public static class RegistrySyncDiagnosticKindExtensions
@@ -56,6 +64,7 @@ public static class RegistrySyncDiagnosticKindExtensions
             RegistrySyncDiagnosticKind.RegistryLabRoutingUnresolved => "registry-lab-routing-unresolved",
             RegistrySyncDiagnosticKind.RegistryLabFallbackPreserved => "registry-lab-fallback-preserved",
             RegistrySyncDiagnosticKind.UnsafeRegistryLabCleanup => "unsafe-registry-lab-cleanup",
+            RegistrySyncDiagnosticKind.RegistryRosterFallbackSkipped => "registry-roster-fallback-skipped",
             _ => throw new ArgumentOutOfRangeException(
                 nameof(kind),
                 kind,
@@ -297,6 +306,42 @@ public sealed class RegistrySyncDiagnostics
             @group: group,
             detail:
             $"No attendance rows were loaded for {lessonType} ({DescribePartition(partition)}). Configure or correct the attendance worksheet for this course/group partition.");
+    }
+
+    public void ReportRegistryRosterFallbackSkipped(
+        string? course,
+        string? group,
+        LessonType lessonType,
+        GroupPartitionKey partition,
+        RegistryRosterFallbackSkipReason reason,
+        IReadOnlyCollection<Name> students)
+    {
+        if (students.Count == 0)
+        {
+            return;
+        }
+
+        var studentList = DescribeStudents(students);
+        var partitionText = DescribePartition(partition);
+        var reasonText = reason switch
+        {
+            RegistryRosterFallbackSkipReason.AmbiguousHost =>
+                "multiple disjoint whole-group registry lists contain these students",
+            RegistryRosterFallbackSkipReason.OwnGroupSubgroupEnrollment =>
+                "these students are already enrolled in another subgroup list of their own group",
+            RegistryRosterFallbackSkipReason.AmbiguousStudentName =>
+                "multiple active roster entries on the candidate fallback list match the same student name",
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(reason),
+                reason,
+                null),
+        };
+        Add(
+            RegistrySyncDiagnosticKind.RegistryRosterFallbackSkipped,
+            course: course,
+            @group: group,
+            detail:
+            $"Skipped cross-list roster fallback for {lessonType} ({partitionText}) because {reasonText}: {studentList}.");
     }
 
     public void ReportUnmatchedAttendanceDate(
