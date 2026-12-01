@@ -43,11 +43,17 @@ internal sealed class RegistryRosterFallback
         public HashSet<Name> AttendanceNames { get; } = new(NameComparer);
     }
 
+    private readonly record struct HostResolutionKey(SourceGroup Group, Uri WholeGroupHostUri);
+
+    /// <summary>The list that receives a source group's fallback entries, and the students it covers.</summary>
+    private sealed record HostResolution(Uri TargetUri, HashSet<Name> Students);
+
     private readonly Schedule _schedule;
     private readonly IReadOnlyList<RegistryLessonDestination> _destinations;
     private readonly Dictionary<Name, Name> _aliases;
     private readonly List<SourceGroup> _sourceGroups;
     private readonly Dictionary<RegistryRosterFallbackKey, List<AnyLessonId>> _attendanceStreamLessons;
+    private readonly Dictionary<HostResolutionKey, HostResolution?> _hostResolutions = [];
 
     private RegistryRosterFallback(
         Schedule schedule,
@@ -261,14 +267,11 @@ internal sealed class RegistryRosterFallback
         IReadOnlyDictionary<Uri, HtmlStudent[]> cachedRosters,
         IReadOnlySet<Uri> failedOrSkippedDestinations)
     {
-        if (!IsEligibleHost(hostGroup))
-        {
-            return false;
-        }
-
+        var wholeGroupHosts = WholeGroupHostsFor(hostGroup);
         foreach (var group in _sourceGroups)
         {
-            if (!IsDisjointEligibleHost(hostGroup, group))
+            bool hasDisjointWholeGroupHost = wholeGroupHosts.Any(wholeHost => IsDisjointEligibleHost(wholeHost, group));
+            if (!hasDisjointWholeGroupHost)
             {
                 continue;
             }
@@ -287,6 +290,11 @@ internal sealed class RegistryRosterFallback
         return false;
     }
 
+    /// <summary>
+    /// Fallback entries for a source group go to the smallest list of the disjoint host group that
+    /// contains every uncovered student: one of its subgroup lists when a single list holds them
+    /// all, otherwise its whole-group list.
+    /// </summary>
     internal async Task<IReadOnlyList<RegistryRosterFallbackAssignment>> ResolveForHostAsync(
         GroupLink hostGroup,
         HtmlStudent[] hostRoster,
@@ -294,11 +302,6 @@ internal sealed class RegistryRosterFallback
         IReadOnlySet<Uri> failedOrSkippedDestinations,
         RegistrySyncDiagnostics? diagnostics)
     {
-        if (!IsEligibleHost(hostGroup))
-        {
-            return [];
-        }
-
         if (hostRoster.Length == 0)
         {
             return [];
@@ -309,168 +312,289 @@ internal sealed class RegistryRosterFallback
             return [];
         }
 
+        var wholeGroupHosts = WholeGroupHostsFor(hostGroup);
         var assignments = new List<RegistryRosterFallbackAssignment>();
         foreach (var group in _sourceGroups)
         {
-            if (!IsDisjointEligibleHost(hostGroup, group))
-            {
-                continue;
-            }
-
             if (HasSkippedPrimaryDestination(group, failedOrSkippedDestinations))
             {
                 continue;
             }
 
-            StudentNameRemapHelper.MatchActiveRosterNames(
-                hostRoster,
-                group.AttendanceNames,
-                _aliases,
-                matchedNames: out var hostMatched,
-                ambiguousNames: out var hostAmbiguous);
-            if (hostMatched.Count == 0 && hostAmbiguous.Count == 0)
+            foreach (var wholeHost in wholeGroupHosts)
             {
-                continue;
-            }
-
-            var primaryCovered = new HashSet<Name>(NameComparer);
-            bool primaryComplete = true;
-            foreach (var primaryUri in group.PrimaryDestinationUris)
-            {
-                var primaryRoster = await getRosterAsync(primaryUri);
-                if (primaryRoster is null)
-                {
-                    primaryComplete = false;
-                    break;
-                }
-
-                CollectActiveMatches(primaryRoster, group.AttendanceNames, primaryCovered);
-            }
-
-            if (!primaryComplete)
-            {
-                continue;
-            }
-
-            hostMatched.ExceptWith(primaryCovered);
-            hostAmbiguous.ExceptWith(primaryCovered);
-            if (hostAmbiguous.Count > 0)
-            {
-                ReportSkipped(
-                    diagnostics,
-                    group.Key,
-                    RegistryRosterFallbackSkipReason.AmbiguousStudentName,
-                    hostAmbiguous);
-            }
-
-            if (hostMatched.Count == 0)
-            {
-                continue;
-            }
-
-            var ownGroupSubgroupSkipped = new HashSet<Name>(NameComparer);
-            bool subgroupComplete = true;
-            foreach (var candidate in _destinations)
-            {
-                if (!IsOwnGroupSiblingSubgroup(candidate.Group, group))
+                if (!IsDisjointEligibleHost(wholeHost, group))
                 {
                     continue;
                 }
 
-                if (failedOrSkippedDestinations.Contains(candidate.Group.Uri))
+                var resolutionKey = new HostResolutionKey(group, wholeHost.Uri);
+                if (!_hostResolutions.TryGetValue(resolutionKey, out var resolution))
                 {
-                    subgroupComplete = false;
-                    break;
+                    resolution = await ResolveHostAsync(
+                        group,
+                        wholeHost,
+                        getRosterAsync,
+                        failedOrSkippedDestinations,
+                        diagnostics);
+                    _hostResolutions[resolutionKey] = resolution;
                 }
 
-                var subgroupRoster = await getRosterAsync(candidate.Group.Uri);
-                if (subgroupRoster is null)
-                {
-                    subgroupComplete = false;
-                    break;
-                }
-
-                CollectActiveMatches(subgroupRoster, hostMatched, ownGroupSubgroupSkipped);
-            }
-
-            if (!subgroupComplete)
-            {
-                continue;
-            }
-
-            if (ownGroupSubgroupSkipped.Count > 0)
-            {
-                hostMatched.ExceptWith(ownGroupSubgroupSkipped);
-                ReportSkipped(
-                    diagnostics,
-                    group.Key,
-                    RegistryRosterFallbackSkipReason.OwnGroupSubgroupEnrollment,
-                    ownGroupSubgroupSkipped);
-            }
-
-            if (hostMatched.Count == 0)
-            {
-                continue;
-            }
-
-            var ambiguousHostSkipped = new HashSet<Name>(NameComparer);
-            bool peerHostsComplete = true;
-            foreach (var candidate in _destinations)
-            {
-                if (candidate.Group.Uri == hostGroup.Uri)
+                if (resolution is null || resolution.TargetUri != hostGroup.Uri)
                 {
                     continue;
                 }
 
-                if (!IsDisjointEligibleHost(candidate.Group, group))
-                {
-                    continue;
-                }
-
-                if (failedOrSkippedDestinations.Contains(candidate.Group.Uri))
-                {
-                    peerHostsComplete = false;
-                    break;
-                }
-
-                var peerRoster = await getRosterAsync(candidate.Group.Uri);
-                if (peerRoster is null)
-                {
-                    peerHostsComplete = false;
-                    break;
-                }
-
-                CollectActiveMatches(peerRoster, hostMatched, ambiguousHostSkipped);
+                assignments.Add(new RegistryRosterFallbackAssignment(
+                    Key: group.Key,
+                    Lessons: group.Lessons,
+                    AttendanceStreamLessons: _attendanceStreamLessons[group.Key],
+                    AllowedSourceNames: resolution.Students));
             }
-
-            if (!peerHostsComplete)
-            {
-                continue;
-            }
-
-            if (ambiguousHostSkipped.Count > 0)
-            {
-                hostMatched.ExceptWith(ambiguousHostSkipped);
-                ReportSkipped(
-                    diagnostics,
-                    group.Key,
-                    RegistryRosterFallbackSkipReason.AmbiguousHost,
-                    ambiguousHostSkipped);
-            }
-
-            if (hostMatched.Count == 0)
-            {
-                continue;
-            }
-
-            assignments.Add(new RegistryRosterFallbackAssignment(
-                Key: group.Key,
-                Lessons: group.Lessons,
-                AttendanceStreamLessons: _attendanceStreamLessons[group.Key],
-                AllowedSourceNames: hostMatched));
         }
 
         return assignments;
+    }
+
+    private async Task<HostResolution?> ResolveHostAsync(
+        SourceGroup group,
+        GroupLink wholeHost,
+        Func<Uri, Task<HtmlStudent[]?>> getRosterAsync,
+        IReadOnlySet<Uri> failedOrSkippedDestinations,
+        RegistrySyncDiagnostics? diagnostics)
+    {
+        var wholeHostRoster = await getRosterAsync(wholeHost.Uri);
+        if (wholeHostRoster is null || wholeHostRoster.Length == 0)
+        {
+            return null;
+        }
+
+        StudentNameRemapHelper.MatchActiveRosterNames(
+            wholeHostRoster,
+            group.AttendanceNames,
+            _aliases,
+            matchedNames: out var hostMatched,
+            ambiguousNames: out var hostAmbiguous);
+        if (hostMatched.Count == 0 && hostAmbiguous.Count == 0)
+        {
+            return null;
+        }
+
+        var primaryCovered = new HashSet<Name>(NameComparer);
+        bool primaryComplete = true;
+        foreach (var primaryUri in group.PrimaryDestinationUris)
+        {
+            var primaryRoster = await getRosterAsync(primaryUri);
+            if (primaryRoster is null)
+            {
+                primaryComplete = false;
+                break;
+            }
+
+            CollectActiveMatches(primaryRoster, group.AttendanceNames, primaryCovered);
+        }
+
+        if (!primaryComplete)
+        {
+            return null;
+        }
+
+        hostMatched.ExceptWith(primaryCovered);
+        hostAmbiguous.ExceptWith(primaryCovered);
+        if (hostAmbiguous.Count > 0)
+        {
+            ReportSkipped(
+                diagnostics,
+                group.Key,
+                RegistryRosterFallbackSkipReason.AmbiguousStudentName,
+                hostAmbiguous);
+        }
+
+        if (hostMatched.Count == 0)
+        {
+            return null;
+        }
+
+        var ownGroupSubgroupSkipped = new HashSet<Name>(NameComparer);
+        bool subgroupComplete = true;
+        foreach (var candidate in _destinations)
+        {
+            if (!IsOwnGroupSiblingSubgroup(candidate.Group, group))
+            {
+                continue;
+            }
+
+            if (failedOrSkippedDestinations.Contains(candidate.Group.Uri))
+            {
+                subgroupComplete = false;
+                break;
+            }
+
+            var subgroupRoster = await getRosterAsync(candidate.Group.Uri);
+            if (subgroupRoster is null)
+            {
+                subgroupComplete = false;
+                break;
+            }
+
+            CollectActiveMatches(subgroupRoster, hostMatched, ownGroupSubgroupSkipped);
+        }
+
+        if (!subgroupComplete)
+        {
+            return null;
+        }
+
+        if (ownGroupSubgroupSkipped.Count > 0)
+        {
+            hostMatched.ExceptWith(ownGroupSubgroupSkipped);
+            ReportSkipped(
+                diagnostics,
+                group.Key,
+                RegistryRosterFallbackSkipReason.OwnGroupSubgroupEnrollment,
+                ownGroupSubgroupSkipped);
+        }
+
+        if (hostMatched.Count == 0)
+        {
+            return null;
+        }
+
+        var ambiguousHostSkipped = new HashSet<Name>(NameComparer);
+        bool peerHostsComplete = true;
+        foreach (var candidate in _destinations)
+        {
+            if (candidate.Group.Uri == wholeHost.Uri)
+            {
+                continue;
+            }
+
+            if (!IsDisjointEligibleHost(candidate.Group, group))
+            {
+                continue;
+            }
+
+            if (failedOrSkippedDestinations.Contains(candidate.Group.Uri))
+            {
+                peerHostsComplete = false;
+                break;
+            }
+
+            var peerRoster = await getRosterAsync(candidate.Group.Uri);
+            if (peerRoster is null)
+            {
+                peerHostsComplete = false;
+                break;
+            }
+
+            CollectActiveMatches(peerRoster, hostMatched, ambiguousHostSkipped);
+        }
+
+        if (!peerHostsComplete)
+        {
+            return null;
+        }
+
+        if (ambiguousHostSkipped.Count > 0)
+        {
+            hostMatched.ExceptWith(ambiguousHostSkipped);
+            ReportSkipped(
+                diagnostics,
+                group.Key,
+                RegistryRosterFallbackSkipReason.AmbiguousHost,
+                ambiguousHostSkipped);
+        }
+
+        if (hostMatched.Count == 0)
+        {
+            return null;
+        }
+
+        var targetUri = wholeHost.Uri;
+        int targetSize = CountActive(wholeHostRoster);
+        foreach (var candidate in _destinations)
+        {
+            if (!IsSubgroupListOf(candidate: candidate.Group, wholeHost: wholeHost))
+            {
+                continue;
+            }
+
+            if (failedOrSkippedDestinations.Contains(candidate.Group.Uri))
+            {
+                return null;
+            }
+
+            var candidateRoster = await getRosterAsync(candidate.Group.Uri);
+            if (candidateRoster is null)
+            {
+                return null;
+            }
+
+            var contained = new HashSet<Name>(NameComparer);
+            CollectActiveMatches(candidateRoster, hostMatched, contained);
+            if (contained.Count < hostMatched.Count)
+            {
+                continue;
+            }
+
+            int candidateSize = CountActive(candidateRoster);
+            if (candidateSize < targetSize)
+            {
+                targetUri = candidate.Group.Uri;
+                targetSize = candidateSize;
+            }
+        }
+
+        return new HostResolution(TargetUri: targetUri, Students: hostMatched);
+    }
+
+    private IReadOnlyList<GroupLink> WholeGroupHostsFor(GroupLink hostGroup)
+    {
+        if (IsEligibleHost(hostGroup))
+        {
+            return [hostGroup];
+        }
+
+        return _destinations
+            .Select(destination => destination.Group)
+            .Where(candidate => IsEligibleHost(candidate) && IsSubgroupListOf(candidate: hostGroup, wholeHost: candidate))
+            .ToArray();
+    }
+
+    private static bool IsSubgroupListOf(GroupLink candidate, GroupLink wholeHost)
+    {
+        if (candidate.Uri == wholeHost.Uri)
+        {
+            return false;
+        }
+
+        if (candidate.Groups.IsWildcard || candidate.Groups.IsCombined || candidate.IsAdditionalCourses)
+        {
+            return false;
+        }
+
+        if (candidate.GroupPartition.SubGroup == SubGroup.All)
+        {
+            return false;
+        }
+
+        var candidateGroups = candidate.Groups.Value.Ordered();
+        if (!candidateGroups.IsSingleGroup)
+        {
+            return false;
+        }
+
+        if (candidateGroups[0] != wholeHost.Groups.Value.Ordered()[0])
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static int CountActive(HtmlStudent[] roster)
+    {
+        return roster.Count(student => !student.IsExpelled);
     }
 
     private bool AreAllAttendanceNamesCoveredByCachedPrimaryRosters(

@@ -581,6 +581,46 @@ public sealed class RegistryRosterFallbackEndToEndTests
     }
 
     [Fact]
+    public async Task CrossListFallbackUsesSubgroupListHoldingEveryUncoveredStudent()
+    {
+        await using var h = await Harness.Create(includeHostCurs: true, sharedCursWithDj2503: false);
+        var hostLink = SingleLink(h.Dj2502, "https://registry.test/dj2502");
+        var primaryEnLink = SingleLink(h.Dj2503, "https://registry.test/dj2501-en");
+        var sub1Link = SingleLink(h.Dj2502, "https://registry.test/dj2502-s1", new SubGroup("I"));
+        var sub2Link = SingleLink(h.Dj2502, "https://registry.test/dj2502-s2", new SubGroup("II"));
+        var navigator = new TestNavigator(h.Course, [hostLink, primaryEnLink, sub1Link, sub2Link]);
+        navigator.Rosters[hostLink.Uri] = ["Russian One", "Straggler One", "Russian Two"];
+        navigator.Rosters[primaryEnLink.Uri] = ["English One"];
+        navigator.Rosters[sub1Link.Uri] = ["Russian One"];
+        navigator.Rosters[sub2Link.Uri] = ["Straggler One", "Russian Two"];
+
+        var sept1 = new DateOnly(year: 2026, month: 9, day: 1);
+        var attendance = BuildSheetAttendance(
+            h.Course,
+            [h.Dj2503],
+            LessonType.Lab,
+            ["English One", "Straggler One"],
+            datedColumns: [new DatedColumn(sept1, [Attendance.Present, Attendance.NotPresent])]);
+
+        var actions = await h.Plan(navigator, attendance, new RegistrySyncDiagnostics());
+
+        var sept1LabDate = new DateTime(year: 2026, month: 9, day: 1, hour: 11, minute: 30, second: 0);
+        Assert.DoesNotContain(
+            actions,
+            action => action.Destination == hostLink.Uri.ToString() && action.Date == sept1LabDate);
+        var fallbackCreate = Assert.Single(
+            actions,
+            action => action.Destination == sub2Link.Uri.ToString()
+                && action.Kind == RegistrySyncActionKind.Create
+                && action.Date == sept1LabDate);
+        Assert.Equal(expected: "Lab 1 (DJ2503 (en))", actual: fallbackCreate.Topic);
+
+        await fallbackCreate.Execute(CancellationToken.None);
+        var submitted = Assert.Single(navigator.Submissions);
+        Assert.Equal(expected: ["a", ""], actual: submitted.Marks);
+    }
+
+    [Fact]
     public async Task ParallelTimestampMovedLabAndSameDateUnscopedAssessmentStayProtectedFromFallback()
     {
         await using var h = await Harness.Create(includeHostCurs: true, parallelMovedLab: true);

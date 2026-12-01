@@ -34,6 +34,9 @@ guidance for missing language-subgroup lists such as `DJ2502(en)`):
   ordinary list for the same course (for example, `DJ2503` English C++ students
   enrolled on `DJ2502ru`), write separate scoped entries (`Topic (scope)`) for
   that audience onto that host list.
+- When one subgroup list of the host group contains every uncovered student,
+  host the scoped entries on the smallest such list instead of the whole-group
+  list (owner decision, 2026-12-02).
 - Fill attendance marks on fallback entries only for the matched uncovered
   students, leaving every other student on the host list blank (`Attendance.None`).
 - Reconcile fallback entries in a separate pass that only matches remote rows
