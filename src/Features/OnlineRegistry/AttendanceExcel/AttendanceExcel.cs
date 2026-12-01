@@ -1343,6 +1343,10 @@ public sealed partial class AttendanceListsExcelParser
                         }
 
                         list.AddLessonTypes(types);
+                        if (defaultLessonType != LessonType.None)
+                        {
+                            list.EnableTypedDatedColumnSplit();
+                        }
                     }
                     if (p.DateMode == AttendanceDateMode.ValidateAndBind)
                     {

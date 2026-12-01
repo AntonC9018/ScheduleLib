@@ -156,6 +156,7 @@ public sealed class StudentAttendanceListBuilder()
     private List<LessonType>? _lessonTypesPerDay = null;
     private List<AttendanceDate>? _datesPerDay = null;
     private string? _sheetName = null;
+    private bool _splitTypedDatedColumns = false;
 
     private const int NoMaxCount = -1;
     private int _maxCountHint = NoMaxCount;
@@ -165,6 +166,7 @@ public sealed class StudentAttendanceListBuilder()
         _lessonTypesPerDay = null;
         _datesPerDay = null;
         _sheetName = null;
+        _splitTypedDatedColumns = false;
         _allNames.Clear();
         _students.Clear();
         _maxCountHint = NoMaxCount;
@@ -173,6 +175,11 @@ public sealed class StudentAttendanceListBuilder()
     public void SetSheetName(string sheetName)
     {
         _sheetName = sheetName;
+    }
+
+    internal void EnableTypedDatedColumnSplit()
+    {
+        _splitTypedDatedColumns = true;
     }
 
     public void AddLessonTypes(ReadOnlySpan<LessonType> lessonTypes)
@@ -212,13 +219,15 @@ public sealed class StudentAttendanceListBuilder()
         public readonly ImmutableArray<LessonType>? LessonTypes;
         public readonly ImmutableArray<AttendanceDate>? Dates;
         public readonly string? SheetName;
+        internal readonly bool SplitTypedDatedColumns;
 
         internal Result(
             ImmutableArray<Name> Names,
             AttendanceLists Attendance,
             ImmutableArray<LessonType>? LessonTypes,
             ImmutableArray<AttendanceDate>? Dates,
-            string? SheetName = null)
+            string? SheetName = null,
+            bool SplitTypedDatedColumns = false)
         {
             Debug.Assert(Names.Length == Attendance.StudentCount);
             if (LessonTypes is { } lt)
@@ -235,6 +244,7 @@ public sealed class StudentAttendanceListBuilder()
             this.LessonTypes = LessonTypes;
             this.Dates = Dates;
             this.SheetName = SheetName;
+            this.SplitTypedDatedColumns = SplitTypedDatedColumns;
         }
     }
 
@@ -344,7 +354,8 @@ public sealed class StudentAttendanceListBuilder()
                 a,
                 lessonTypes,
                 dates,
-                _sheetName);
+                _sheetName,
+                _splitTypedDatedColumns);
             return ret;
         }
     }
@@ -354,6 +365,11 @@ public readonly record struct AttendanceListEntry(StudentAttendanceListBuilder B
 
 public readonly struct AllStudentAttendanceListBuilder()
 {
+    private readonly record struct DeferredTypedSplit(
+        StudentsLookupKey Key,
+        StudentAttendanceListBuilder.Result Result,
+        NamesInDb Names);
+
     private readonly Dictionary<StudentsLookupKey, StudentAttendanceListBuilder> _values = new();
 
     public AttendanceListEntry TryList(StudentsLookupKey key)
@@ -383,6 +399,9 @@ public readonly struct AllStudentAttendanceListBuilder()
         Attendance? missingDaysFiller = null)
     {
         var map = new Dictionary<StudentsLookupKey, StudentAttendanceList.BetterAttendances>();
+        var deferredSplits = new List<DeferredTypedSplit>();
+        int nextSourceSheetId = 1;
+
         foreach (var (key, builder) in _values)
         {
             var x = builder.Build(missingDaysFiller);
@@ -400,17 +419,17 @@ public readonly struct AllStudentAttendanceListBuilder()
                     return false;
                 }
 
-                if (x.LessonTypes is null)
+                if (x.SplitTypedDatedColumns)
                 {
-                    return true;
+                    if (x.LessonTypes is { } types && types.Contains(LessonType.None))
+                    {
+                        return true;
+                    }
+
+                    return false;
                 }
 
-                if (x.LessonTypes.Value.Contains(LessonType.None))
-                {
-                    return true;
-                }
-
-                return false;
+                return true;
             }
 
             bool isMixedDatedSheet = IsMixedDatedSheet();
@@ -425,57 +444,9 @@ public readonly struct AllStudentAttendanceListBuilder()
                 }
             }
 
-            if (!isMixedDatedSheet && x.LessonTypes is { } lessonTypes)
+            if (!isMixedDatedSheet && x.LessonTypes is { })
             {
-                // TODO:
-                // the only immutable array allocation should happen here,
-                // it's also happening in StudentAttendanceListBuilder.Build
-                using var buffer = OneForEach
-                    .Enum<LessonType>()
-                    .RentArray<ImmutableArray<DayAttendanceList>.Builder?>();
-                var perLessonTypeBuilders = buffer.Span;
-                perLessonTypeBuilders.Clear();
-
-                for (int day = 0; day < lessonTypes.Length; day++)
-                {
-                    var lessonType = lessonTypes[day];
-                    ref var perLessonBuilder = ref perLessonTypeBuilders[lessonType];
-                    if (perLessonBuilder == null)
-                    {
-                        perLessonBuilder = ImmutableArray.CreateBuilder<DayAttendanceList>();
-                    }
-
-                    var attendanceList = x.Attendance.Day(day);
-                    perLessonBuilder.Add(attendanceList);
-                }
-
-                foreach (var lessonType in lessonTypes.Distinct())
-                {
-                    var perLessonBuilder = perLessonTypeBuilders[lessonType];
-                    Debug.Assert(perLessonBuilder != null);
-
-                    var lessonKey = key with
-                    {
-                        LessonType = lessonType,
-                    };
-
-                    var attendance = new AttendanceLists(perLessonBuilder.DrainToImmutable());
-                    ImmutableArray<AttendanceDate>? filteredDates = null;
-                    if (x.Dates is { } dates)
-                    {
-                        filteredDates = lessonTypes.Select((type, index) => (Type: type, Index: index))
-                            .Where(column => column.Type == lessonType)
-                            .Select(column => dates[column.Index])
-                            .ToImmutableArray();
-                    }
-
-                    var value = new StudentAttendanceList.BetterAttendances(
-                        Attendance: attendance,
-                        StudentNames: namesDb,
-                        Dates: filteredDates,
-                        SheetName: x.SheetName);
-                    map.Add(lessonKey, value);
-                }
+                deferredSplits.Add(new DeferredTypedSplit(key, x, namesDb));
             }
             else
             {
@@ -486,6 +457,76 @@ public readonly struct AllStudentAttendanceListBuilder()
                     ColumnLessonTypes: x.LessonTypes,
                     SheetName: x.SheetName);
                 map.Add(key, value);
+            }
+        }
+
+        foreach (var split in deferredSplits)
+        {
+            var key = split.Key;
+            var x = split.Result;
+            var namesDb = split.Names;
+            var lessonTypes = x.LessonTypes!.Value;
+            int? sourceSheetId = null;
+            if (x.Dates is not null)
+            {
+                sourceSheetId = nextSourceSheetId;
+                nextSourceSheetId += 1;
+            }
+
+            // TODO:
+            // the only immutable array allocation should happen here,
+            // it's also happening in StudentAttendanceListBuilder.Build
+            using var buffer = OneForEach
+                .Enum<LessonType>()
+                .RentArray<ImmutableArray<DayAttendanceList>.Builder?>();
+            var perLessonTypeBuilders = buffer.Span;
+            perLessonTypeBuilders.Clear();
+
+            for (int day = 0; day < lessonTypes.Length; day++)
+            {
+                var lessonType = lessonTypes[day];
+                ref var perLessonBuilder = ref perLessonTypeBuilders[lessonType];
+                if (perLessonBuilder == null)
+                {
+                    perLessonBuilder = ImmutableArray.CreateBuilder<DayAttendanceList>();
+                }
+
+                var attendanceList = x.Attendance.Day(day);
+                perLessonBuilder.Add(attendanceList);
+            }
+
+            foreach (var lessonType in lessonTypes.Distinct())
+            {
+                var perLessonBuilder = perLessonTypeBuilders[lessonType];
+                Debug.Assert(perLessonBuilder != null);
+
+                var lessonKey = key with
+                {
+                    LessonType = lessonType,
+                };
+                if (map.ContainsKey(lessonKey))
+                {
+                    // A dedicated sheet for this exact audience and type takes precedence.
+                    continue;
+                }
+
+                var attendance = new AttendanceLists(perLessonBuilder.DrainToImmutable());
+                ImmutableArray<AttendanceDate>? filteredDates = null;
+                if (x.Dates is { } dates)
+                {
+                    filteredDates = lessonTypes.Select((type, index) => (Type: type, Index: index))
+                        .Where(column => column.Type == lessonType)
+                        .Select(column => dates[column.Index])
+                        .ToImmutableArray();
+                }
+
+                var value = new StudentAttendanceList.BetterAttendances(
+                    Attendance: attendance,
+                    StudentNames: namesDb,
+                    Dates: filteredDates,
+                    SheetName: x.SheetName,
+                    SourceSheetId: sourceSheetId);
+                map.Add(lessonKey, value);
             }
         }
         return new(map);
@@ -504,7 +545,8 @@ public readonly struct StudentAttendanceList
         ImmutableArray<LessonType>? ColumnLessonTypes = null,
         string? SheetName = null,
         ImmutableDictionary<DateTime, int>? BoundColumnsByOccurrence = null,
-        bool IsLabMergeProjection = false);
+        bool IsLabMergeProjection = false,
+        int? SourceSheetId = null);
 
     private readonly record struct ParentAttendance(GroupId Parent, BetterAttendances Attendance);
 

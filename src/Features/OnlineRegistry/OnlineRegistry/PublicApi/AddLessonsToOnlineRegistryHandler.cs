@@ -34,6 +34,20 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
         LessonGroups Groups,
         GroupPartitionKey Partition);
 
+    private readonly record struct MemberTopicSequenceKey(
+        LessonType SourceType,
+        LessonGroups Groups,
+        GroupPartitionKey Partition);
+
+    private readonly record struct SessionMemberTopicKey(
+        SessionInstanceKey Session,
+        AnyLessonId MemberId);
+
+    private readonly record struct PreparedAudienceBucket(
+        LessonInstance[] Local,
+        RemoteLessonInstance[] Remote,
+        RegistryAssessments.ReservedAssessments Reservation);
+
     private static Attendance[]? MergeSessionAttendance(LessonInstance[] lessons)
     {
         Attendance[]? combined = null;
@@ -770,7 +784,21 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 var movedDatesAnyType = new HashSet<DateTime>();
                 if (movedLessons.Count != 0)
                 {
-                    foreach (var moved in timeline.GetSorted(movedLessons))
+                    LessonWithDate[] movedOccurrences;
+                    try
+                    {
+                        movedOccurrences = timeline.GetOriginalAndEffective(movedLessons);
+                    }
+                    catch (MissingSemesterDateRangeException)
+                    {
+                        studentCoverageComplete = false;
+                        p.Diagnostics?.ReportMissingScheduleDates(
+                            course: _schedule.Get(courseLink.CourseId).FullName,
+                            @group: group.Groups.Value.ToString(_schedule));
+                        continue;
+                    }
+
+                    foreach (var moved in movedOccurrences)
                     {
                         var movedLesson = _schedule.Get(moved.LessonId).Lesson;
                         var movedType = SharedLessonSession.NormalizeRegistryType(movedLesson.Type);
@@ -830,7 +858,15 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 
                         if (remote.LessonType == LessonType.Unspecified)
                         {
-                            return true;
+                            // Only release an unspecified row on a moved timestamp when a local lesson
+                            // of the same type as the moved lesson stays routed here (not a coincident lab).
+                            var localKey = new MovedLessonTimeKey(local.DateTime, local.RegistryLessonType);
+                            if (movedTimesByType.Contains(localKey))
+                            {
+                                return true;
+                            }
+
+                            return false;
                         }
 
                         if (local.RegistryLessonType == remote.LessonType)
@@ -885,33 +921,198 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     return new AudienceTopicBucketKey(Groups: groups, Partition: partition);
                 }
 
-                string? ResolveSessionTopic(LessonInstance lesson, int topicIndex)
+                bool MemberParticipatesIn(LessonInstance local, AudienceTopicBucketKey memberKey)
                 {
-                    foreach (var memberId in SessionMembers(lesson))
+                    foreach (var memberId in SessionMembers(local))
                     {
                         var memberLesson = _schedule.Get(memberId).Lesson;
-                        var memberGroups = audiences[memberId].Ordered();
-                        var memberPartition = AttendancePartition(memberLesson);
-                        var memberTopic = p.LessonTopics.Get(new AttendanceLookupKey(
-                            groups: new FoundGroups
-                            {
-                                Value = memberGroups,
-                                IsWildcard = false,
-                            },
-                            groupPartition: memberPartition,
-                            courseId: courseLink.CourseId,
-                            lessonType: memberLesson.Type,
-                            dayIndex: topicIndex,
-                            dateTime: lesson.DateTime));
-                        if (memberTopic is not null)
+                        var key = new AudienceTopicBucketKey(
+                            Groups: audiences[memberId].Ordered(),
+                            Partition: AttendancePartition(memberLesson));
+                        if (key == memberKey)
                         {
-                            return memberTopic;
+                            return true;
                         }
                     }
 
-                    return null;
+                    return false;
                 }
 
+                IReadOnlyList<RegistryAssessmentRule> FindRulesForMember(AudienceTopicBucketKey memberKey)
+                {
+                    if (memberKey.Groups.IsSingleGroup)
+                    {
+                        return RegistryAssessments.Find(
+                            config.Assessments,
+                            _schedule,
+                            courseLink.CourseId,
+                            memberKey.Groups,
+                            memberKey.Partition);
+                    }
+
+                    var combined = new List<RegistryAssessmentRule>();
+                    foreach (var parent in memberKey.Groups)
+                    {
+                        var singleParent = new LessonGroups { parent };
+                        var parentRules = RegistryAssessments.Find(
+                            config.Assessments,
+                            _schedule,
+                            courseLink.CourseId,
+                            in singleParent,
+                            memberKey.Partition);
+                        combined.AddRange(parentRules);
+                    }
+
+                    return combined;
+                }
+
+                bool TryResolveBucketAssessmentRules(
+                    AudienceTopicBucketKey bucketKey,
+                    LessonInstance[] bucketLocal,
+                    out RegistryAssessmentRule[] resolvedRules)
+                {
+                    var memberKeys = new HashSet<AudienceTopicBucketKey> { bucketKey };
+                    foreach (var lesson in bucketLocal)
+                    {
+                        foreach (var memberId in SessionMembers(lesson))
+                        {
+                            var memberLesson = _schedule.Get(memberId).Lesson;
+                            var memberGroups = audiences[memberId].Ordered();
+                            var memberPartition = AttendancePartition(memberLesson);
+                            var memberKey = new AudienceTopicBucketKey(
+                                Groups: memberGroups,
+                                Partition: memberPartition);
+                            memberKeys.Add(memberKey);
+                        }
+                    }
+
+                    var candidatesByType = new Dictionary<LessonType, List<RegistryAssessmentRule>>();
+                    foreach (var memberKey in memberKeys)
+                    {
+                        foreach (var rule in FindRulesForMember(memberKey))
+                        {
+                            bool HasMatchingSessionInBucket()
+                            {
+                                foreach (var lesson in bucketLocal)
+                                {
+                                    if (lesson.RegistryLessonType != rule.LessonType)
+                                    {
+                                        continue;
+                                    }
+
+                                    if (MemberParticipatesIn(lesson, memberKey))
+                                    {
+                                        return true;
+                                    }
+                                }
+
+                                return false;
+                            }
+
+                            if (!HasMatchingSessionInBucket())
+                            {
+                                continue;
+                            }
+
+                            var applicableDates = new List<DateOnly>();
+                            foreach (var date in rule.Dates)
+                            {
+                                bool HasMemberSessionOnDate(LessonInstance[] scopeLessons)
+                                {
+                                    foreach (var lesson in scopeLessons)
+                                    {
+                                        if (lesson.RegistryLessonType != rule.LessonType)
+                                        {
+                                            continue;
+                                        }
+
+                                        if (DateOnly.FromDateTime(lesson.DateTime) != date)
+                                        {
+                                            continue;
+                                        }
+
+                                        if (MemberParticipatesIn(lesson, memberKey))
+                                        {
+                                            return true;
+                                        }
+                                    }
+
+                                    return false;
+                                }
+
+                                if (HasMemberSessionOnDate(bucketLocal))
+                                {
+                                    applicableDates.Add(date);
+                                    continue;
+                                }
+
+                                if (!HasMemberSessionOnDate(localInstances) && memberKey == bucketKey)
+                                {
+                                    applicableDates.Add(date);
+                                }
+                            }
+
+                            if (applicableDates.Count == 0)
+                            {
+                                continue;
+                            }
+
+                            if (!candidatesByType.TryGetValue(rule.LessonType, out var list))
+                            {
+                                list = [];
+                                candidatesByType[rule.LessonType] = list;
+                            }
+
+                            list.Add(new RegistryAssessmentRule
+                            {
+                                Course = rule.Course,
+                                Group = rule.Group,
+                                LessonType = rule.LessonType,
+                                SubGroup = rule.SubGroup,
+                                Specialization = rule.Specialization,
+                                Alternative = rule.Alternative,
+                                Dates = applicableDates,
+                            });
+                        }
+                    }
+
+                    var resolved = new List<RegistryAssessmentRule>();
+                    foreach (var pair in candidatesByType)
+                    {
+                        var distinctByDates = new List<RegistryAssessmentRule>();
+                        foreach (var candidate in pair.Value)
+                        {
+                            var sortedDates = candidate.Dates.Order()
+                                .ToArray();
+                            bool alreadyPresent = distinctByDates.Any(existing =>
+                                existing.Dates.Order()
+                                    .SequenceEqual(sortedDates));
+                            if (!alreadyPresent)
+                            {
+                                distinctByDates.Add(candidate);
+                            }
+                        }
+
+                        if (distinctByDates.Count > 1)
+                        {
+                            var conflictLesson = bucketLocal.First(lesson => lesson.RegistryLessonType == pair.Key);
+                            p.Diagnostics?.ReportAmbiguousRegistryAssessment(
+                                course: _schedule.Get(courseLink.CourseId).FullName,
+                                @group: group.Groups.Value.ToString(_schedule),
+                                date: conflictLesson.DateTime);
+                            resolvedRules = [];
+                            return false;
+                        }
+
+                        resolved.Add(distinctByDates[0]);
+                    }
+
+                    resolvedRules = resolved.ToArray();
+                    return true;
+                }
+
+                var preparedBuckets = new List<PreparedAudienceBucket>();
+                var reservedSessions = new HashSet<SessionInstanceKey>();
                 foreach (var audience in localInstances.GroupBy(TopicBucketOf))
                 {
                     var bucketScopes = audience.Select(Scope)
@@ -968,18 +1169,99 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     }
 
                     var local = audience.ToArray();
-                    var assessmentRules = RegistryAssessments.Find(
-                            config.Assessments,
-                            _schedule,
-                            courseLink.CourseId,
-                            audience.Key.Groups,
-                            audience.Key.Partition)
-                        .Where(rule => local.Any(lesson => lesson.RegistryLessonType == rule.LessonType))
-                        .ToArray();
-                    var arrangedAudience = RegistryAssessments.Arrange(
-                        local,
-                        remote,
-                        assessmentRules,
+                    if (!TryResolveBucketAssessmentRules(audience.Key, local, out var assessmentRules))
+                    {
+                        continue;
+                    }
+
+                    var reservation = RegistryAssessments.Reserve(local, remote, assessmentRules);
+                    foreach (var reservedIndex in reservation.Reserved.Keys)
+                    {
+                        var reservedLesson = local[reservedIndex];
+                        reservedSessions.Add(new SessionInstanceKey(
+                            reservedLesson.DateTime,
+                            reservedLesson.LessonId));
+                    }
+
+                    preparedBuckets.Add(new PreparedAudienceBucket(
+                        Local: local,
+                        Remote: remote,
+                        Reservation: reservation));
+                }
+
+                var memberTopicIndexes = new Dictionary<MemberTopicSequenceKey, int>();
+                var sessionMemberTopicIndexes = new Dictionary<SessionMemberTopicKey, int>();
+                var allPreparedSessions = preparedBuckets
+                    .SelectMany(bucket => bucket.Local)
+                    .OrderBy(lesson => lesson.DateTime)
+                    .ThenBy(lesson => lesson.RegistryLessonType)
+                    .ThenBy(Scope, StringComparer.Ordinal)
+                    .ToArray();
+                foreach (var lesson in allPreparedSessions)
+                {
+                    var sessionKey = new SessionInstanceKey(lesson.DateTime, lesson.LessonId);
+                    if (reservedSessions.Contains(sessionKey))
+                    {
+                        continue;
+                    }
+
+                    var advancedKeys = new HashSet<MemberTopicSequenceKey>();
+                    foreach (var memberId in SessionMembers(lesson))
+                    {
+                        var memberLesson = _schedule.Get(memberId).Lesson;
+                        var seqKey = new MemberTopicSequenceKey(
+                            SourceType: memberLesson.Type,
+                            Groups: audiences[memberId].Ordered(),
+                            Partition: AttendancePartition(memberLesson));
+                        int nextIndex = memberTopicIndexes.GetValueOrDefault(seqKey);
+                        sessionMemberTopicIndexes[new SessionMemberTopicKey(sessionKey, memberId)] = nextIndex;
+                        advancedKeys.Add(seqKey);
+                    }
+
+                    foreach (var seqKey in advancedKeys)
+                    {
+                        memberTopicIndexes[seqKey] = memberTopicIndexes.GetValueOrDefault(seqKey) + 1;
+                    }
+                }
+
+                string? ResolveSessionTopic(LessonInstance lesson, int fallbackTopicIndex)
+                {
+                    var sessionKey = new SessionInstanceKey(lesson.DateTime, lesson.LessonId);
+                    foreach (var memberId in SessionMembers(lesson))
+                    {
+                        var memberLesson = _schedule.Get(memberId).Lesson;
+                        var memberGroups = audiences[memberId].Ordered();
+                        var memberPartition = AttendancePartition(memberLesson);
+                        int topicIndex = sessionMemberTopicIndexes.TryGetValue(
+                            new SessionMemberTopicKey(sessionKey, memberId),
+                            out int resolvedIndex)
+                            ? resolvedIndex
+                            : fallbackTopicIndex;
+                        var memberTopic = p.LessonTopics.Get(new AttendanceLookupKey(
+                            groups: new FoundGroups
+                            {
+                                Value = memberGroups,
+                                IsWildcard = false,
+                            },
+                            groupPartition: memberPartition,
+                            courseId: courseLink.CourseId,
+                            lessonType: memberLesson.Type,
+                            dayIndex: topicIndex,
+                            dateTime: lesson.DateTime));
+                        if (memberTopic is not null)
+                        {
+                            return memberTopic;
+                        }
+                    }
+
+                    return null;
+                }
+
+                foreach (var bucket in preparedBuckets)
+                {
+                    var arrangedAudience = RegistryAssessments.AssignRegularTopics(
+                        bucket.Local,
+                        bucket.Reservation,
                         ResolveSessionTopic,
                         TopicGroups);
                     var labelledLocal = arrangedAudience.Local.Select(lesson =>
@@ -999,8 +1281,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         })
                         .ToArray();
                     arrangedLocal.AddRange(labelledLocal);
-                    var
-                        list = equationCommands;
+                    var list = equationCommands;
                     var collection =
                         RegistryScopeReconciliation.Derive(
                             _schedule,

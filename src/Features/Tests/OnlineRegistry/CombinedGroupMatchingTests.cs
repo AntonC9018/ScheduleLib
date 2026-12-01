@@ -368,6 +368,79 @@ public sealed class CombinedGroupMatchingTests
     }
 
     [Fact]
+    public void CombinedSpecializationExcludesWeeklyAndOneTimeCoScheduledAlternativeSymmetrically()
+    {
+        var fixture = new Fixture();
+        var otherCourse = fixture.Builder.Course("Other Elective");
+        var i2401 = fixture.Builder.Group("I2401");
+        var i2402 = fixture.Builder.Group("I2402");
+        var ia2401 = fixture.Builder.Group("IA2401");
+        var tuesdayDate = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 1);
+
+        // Weekly target course for I2401 overlapped by a one-time alternative course on Tuesday slot 2.
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Group(i2401);
+            lesson.Course(fixture.Course);
+            lesson.DayOfWeek(DayOfWeek.Tuesday);
+            lesson.TimeSlot(new TimeSlot(2));
+            lesson.Type(LessonType.Lab);
+            lesson.Specialization(Specialization.All);
+        });
+        var oneTimeAlt = fixture.Builder.OneTimeLesson();
+        oneTimeAlt.Group(i2401);
+        oneTimeAlt.Course(otherCourse);
+        oneTimeAlt.Date(tuesdayDate);
+        oneTimeAlt.TimeSlot(new TimeSlot(2));
+        oneTimeAlt.Type(LessonType.Lab);
+        oneTimeAlt.Specialization(Specialization.All);
+
+        // Symmetric order: one-time target course for I2402 overlapped by a weekly alternative course.
+        var oneTimeTarget = fixture.Builder.OneTimeLesson();
+        oneTimeTarget.Group(i2402);
+        oneTimeTarget.Course(fixture.Course);
+        oneTimeTarget.Date(tuesdayDate);
+        oneTimeTarget.TimeSlot(new TimeSlot(3));
+        oneTimeTarget.Type(LessonType.Lab);
+        oneTimeTarget.Specialization(Specialization.All);
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Group(i2402);
+            lesson.Course(otherCourse);
+            lesson.DayOfWeek(DayOfWeek.Tuesday);
+            lesson.TimeSlot(new TimeSlot(3));
+            lesson.Type(LessonType.Lab);
+            lesson.Specialization(Specialization.All);
+        });
+
+        // Control: IA2401 DA matches normally.
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Group(ia2401);
+            lesson.Course(fixture.Course);
+            lesson.DayOfWeek(DayOfWeek.Friday);
+            lesson.TimeSlot(new TimeSlot(4));
+            lesson.Type(LessonType.Curs);
+            lesson.Specialization(Specialization.DezvoltareaAplicatiilor);
+        });
+
+        var schedule = fixture.Build();
+        var group = Parse("I_IA24(SAWM)");
+        var partition = Resolver.Resolve(group);
+        var parents = GroupsNavigator.FindGroupMatch(
+            schedule,
+            fixture.Course,
+            partition,
+            group);
+
+        var matchedParent = Assert.Single(parents);
+        Assert.Equal(expected: ia2401.Id, actual: matchedParent);
+    }
+
+    [Fact]
     public void LectureAudienceScopesCrossSpecializationToDestinationParentsOnly()
     {
         var fixture = new Fixture();

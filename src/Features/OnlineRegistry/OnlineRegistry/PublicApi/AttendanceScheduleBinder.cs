@@ -23,6 +23,10 @@ internal static class AttendanceScheduleBinder
         StudentsLookupKey SourceKey,
         StudentAttendanceList.BetterAttendances Bound);
 
+    private readonly record struct SplitColumnOwner(
+        int SliceIndex,
+        int SliceColumnIndex);
+
     internal static StudentAttendanceList Bind(
         StudentAttendanceList rawAttendance,
         Schedule schedule,
@@ -72,7 +76,155 @@ internal static class AttendanceScheduleBinder
         }
 
         // Bind explicit single-type sheets first so they take precedence over mixed sheets.
+        var splitSheetGroups = new Dictionary<int, List<KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances>>>();
         foreach (var entry in typedEntries)
+        {
+            if (entry.Value.SourceSheetId is { } sourceSheetId)
+            {
+                if (!splitSheetGroups.TryGetValue(sourceSheetId, out var groupList))
+                {
+                    groupList = [];
+                    splitSheetGroups[sourceSheetId] = groupList;
+                }
+
+                groupList.Add(entry);
+                continue;
+            }
+
+            BindTypedEntry(entry);
+        }
+
+        foreach (var splitGroup in splitSheetGroups.Values)
+        {
+            if (splitGroup.Count == 1)
+            {
+                BindTypedEntry(splitGroup[0]);
+                continue;
+            }
+
+            BindSplitDatedSheetGroup(splitGroup);
+        }
+
+        var dedicatedKeys = new HashSet<StudentsLookupKey>(boundMap.Keys);
+
+        foreach (var entry in mixedEntries)
+        {
+            var labKey = entry.Key with
+            {
+                LessonType = LessonType.Lab,
+            };
+            var isLabSubgroupMerge = AttendanceLabMerges.TryDestination(
+                schedule,
+                labMerges,
+                labKey,
+                out var mergedLabPartition);
+            var labTargetPartition = isLabSubgroupMerge
+                ? mergedLabPartition
+                : entry.Key.GroupPartition;
+            var allSlots = ResolveEffectiveSlots(
+                schedule,
+                timeline,
+                entry.Key,
+                defaultPartition: entry.Key.GroupPartition,
+                labPartition: labTargetPartition);
+            var slots = FilterOutTypesCoveredByDedicatedSheets(
+                entry.Key,
+                entry.Value,
+                allSlots,
+                dedicatedKeys,
+                labTargetPartition);
+            var boundByDateTime = BindColumnsToSlots(
+                schedule,
+                entry.Key,
+                entry.Value,
+                slots,
+                diagnostics);
+
+            var coveredTypes = slots
+                .Select(slot => slot.OriginalType)
+                .Distinct()
+                .ToArray();
+            var slotByDateTime = new Dictionary<DateTime, EffectiveSlot>();
+            foreach (var slot in slots)
+            {
+                slotByDateTime.TryAdd(slot.DateTime, slot);
+            }
+
+            foreach (var coveredType in coveredTypes)
+            {
+                var typedKey = entry.Key with
+                {
+                    LessonType = coveredType,
+                };
+                var normalizedCovered = SharedLessonSession.NormalizeRegistryType(coveredType);
+                var effectivePartition = normalizedCovered == LessonType.Lab
+                    ? labTargetPartition
+                    : entry.Key.GroupPartition;
+                if (boundMap.ContainsKey(typedKey)
+                    || IsTypeCoveredByDedicatedSheet(
+                        entry.Key,
+                        normalizedCovered,
+                        effectivePartition,
+                        dedicatedKeys))
+                {
+                    continue;
+                }
+
+                var filteredBound = ImmutableDictionary.CreateBuilder<DateTime, int>();
+                foreach (var pair in boundByDateTime)
+                {
+                    if (!slotByDateTime.TryGetValue(pair.Key, out var slot))
+                    {
+                        continue;
+                    }
+
+                    if (slot.OriginalType == coveredType || slot.RegistryType == normalizedCovered)
+                    {
+                        filteredBound[pair.Key] = pair.Value;
+                    }
+                }
+
+                var published = entry.Value with
+                {
+                    BoundColumnsByOccurrence = filteredBound.ToImmutable(),
+                };
+                boundMap[typedKey] = published;
+
+                if (isLabSubgroupMerge && normalizedCovered == LessonType.Lab)
+                {
+                    var mergeTargetKey = typedKey with
+                    {
+                        GroupPartition = mergedLabPartition,
+                    };
+                    if (!mergedSubgroupSources.TryGetValue(mergeTargetKey, out var sources))
+                    {
+                        sources = [];
+                        mergedSubgroupSources[mergeTargetKey] = sources;
+                    }
+
+                    sources.Add(new BoundSubgroupSource(typedKey, published));
+                }
+            }
+        }
+
+        // Compose bound canonical subgroup sheets into whole-group merged lab targets.
+        foreach (var mergeEntry in mergedSubgroupSources)
+        {
+            if (boundMap.ContainsKey(mergeEntry.Key))
+            {
+                continue;
+            }
+
+            var orderedSources = mergeEntry.Value
+                .OrderBy(source => source.SourceKey.GroupPartition.SubGroup.Value, StringComparer.Ordinal)
+                .Select(source => source.Bound)
+                .ToArray();
+            boundMap[mergeEntry.Key] = ComposeBoundSubgroupSheets(orderedSources);
+        }
+
+        return new StudentAttendanceList(boundMap);
+
+        void BindTypedEntry(KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances> entry)
         {
             var isSubgroupMerge = AttendanceLabMerges.TryDestination(
                 schedule,
@@ -84,7 +236,8 @@ internal static class AttendanceScheduleBinder
                 schedule,
                 timeline,
                 entry.Key,
-                targetPartition);
+                defaultPartition: targetPartition,
+                labPartition: targetPartition);
             var bound = BindSheet(
                 schedule,
                 entry.Key,
@@ -109,91 +262,109 @@ internal static class AttendanceScheduleBinder
             }
         }
 
-        foreach (var entry in mixedEntries)
+        void BindSplitDatedSheetGroup(
+            List<KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances>> splitGroup)
         {
-            var allSlots = ResolveEffectiveSlots(
+            // Check date-wide untimed column overflow across all slices from the same worksheet.
+            var representativeKey = splitGroup[0].Key with
+            {
+                LessonType = LessonType.None,
+            };
+            var labKey = representativeKey with
+            {
+                LessonType = LessonType.Lab,
+            };
+            var isLabSubgroupMerge = AttendanceLabMerges.TryDestination(
+                schedule,
+                labMerges,
+                labKey,
+                out var mergedLabPartition);
+            var labTargetPartition = isLabSubgroupMerge
+                ? mergedLabPartition
+                : representativeKey.GroupPartition;
+            var combinedSlots = ResolveEffectiveSlots(
                 schedule,
                 timeline,
-                entry.Key,
-                entry.Key.GroupPartition);
-            var slots = FilterOutTypesCoveredByDedicatedSheets(
-                entry.Key,
-                entry.Value,
-                allSlots,
-                boundMap);
-            var boundByDateTime = BindColumnsToSlots(
+                representativeKey,
+                defaultPartition: representativeKey.GroupPartition,
+                labPartition: labTargetPartition);
+
+            var combinedDates = ImmutableArray.CreateBuilder<AttendanceDate>();
+            var combinedTypes = ImmutableArray.CreateBuilder<LessonType>();
+            var columnOwners = new List<SplitColumnOwner>();
+            for (int sliceIndex = 0; sliceIndex < splitGroup.Count; sliceIndex++)
+            {
+                var slice = splitGroup[sliceIndex];
+                var sliceDates = slice.Value.Dates!.Value;
+                for (int col = 0; col < sliceDates.Length; col++)
+                {
+                    combinedDates.Add(sliceDates[col]);
+                    combinedTypes.Add(slice.Key.LessonType);
+                    columnOwners.Add(new SplitColumnOwner(SliceIndex: sliceIndex, SliceColumnIndex: col));
+                }
+            }
+
+            var syntheticSheet = splitGroup[0].Value with
+            {
+                Dates = combinedDates.ToImmutable(),
+                ColumnLessonTypes = combinedTypes.ToImmutable(),
+            };
+            var boundCombined = BindColumnsToSlots(
                 schedule,
-                entry.Key,
-                entry.Value,
-                slots,
+                representativeKey,
+                syntheticSheet,
+                combinedSlots,
                 diagnostics);
 
-            var coveredTypes = slots
-                .Select(slot => slot.OriginalType)
-                .Distinct()
-                .ToArray();
-            var slotByDateTime = new Dictionary<DateTime, EffectiveSlot>();
-            foreach (var slot in slots)
+            var perSliceBound = new ImmutableDictionary<DateTime, int>.Builder[splitGroup.Count];
+            for (int sliceIndex = 0; sliceIndex < splitGroup.Count; sliceIndex++)
             {
-                slotByDateTime.TryAdd(slot.DateTime, slot);
+                perSliceBound[sliceIndex] = ImmutableDictionary.CreateBuilder<DateTime, int>();
             }
 
-            foreach (var coveredType in coveredTypes)
+            foreach (var pair in boundCombined)
             {
-                var typedKey = entry.Key with
-                {
-                    LessonType = coveredType,
-                };
-                if (boundMap.ContainsKey(typedKey))
-                {
-                    continue;
-                }
+                var owner = columnOwners[pair.Value];
+                perSliceBound[owner.SliceIndex][pair.Key] = owner.SliceColumnIndex;
+            }
 
-                var normalizedCovered = SharedLessonSession.NormalizeRegistryType(coveredType);
-                var filteredBound = ImmutableDictionary.CreateBuilder<DateTime, int>();
-                foreach (var pair in boundByDateTime)
+            for (int sliceIndex = 0; sliceIndex < splitGroup.Count; sliceIndex++)
+            {
+                var slice = splitGroup[sliceIndex];
+                var bound = slice.Value with
                 {
-                    if (!slotByDateTime.TryGetValue(pair.Key, out var slot))
+                    BoundColumnsByOccurrence = perSliceBound[sliceIndex].ToImmutable(),
+                };
+                boundMap[slice.Key] = bound;
+
+                if (AttendanceLabMerges.TryDestination(
+                        schedule,
+                        labMerges,
+                        slice.Key,
+                        out var sliceMergedPartition))
+                {
+                    var targetKey = slice.Key with
                     {
-                        continue;
+                        GroupPartition = sliceMergedPartition,
+                    };
+                    if (!mergedSubgroupSources.TryGetValue(targetKey, out var sources))
+                    {
+                        sources = [];
+                        mergedSubgroupSources[targetKey] = sources;
                     }
 
-                    if (slot.OriginalType == coveredType || slot.RegistryType == normalizedCovered)
-                    {
-                        filteredBound[pair.Key] = pair.Value;
-                    }
+                    sources.Add(new BoundSubgroupSource(slice.Key, bound));
                 }
-
-                boundMap[typedKey] = entry.Value with
-                {
-                    BoundColumnsByOccurrence = filteredBound.ToImmutable(),
-                };
             }
         }
-
-        // Compose bound canonical subgroup sheets into whole-group merged lab targets.
-        foreach (var mergeEntry in mergedSubgroupSources)
-        {
-            if (boundMap.ContainsKey(mergeEntry.Key))
-            {
-                continue;
-            }
-
-            var orderedSources = mergeEntry.Value
-                .OrderBy(source => source.SourceKey.GroupPartition.SubGroup.Value, StringComparer.Ordinal)
-                .Select(source => source.Bound)
-                .ToArray();
-            boundMap[mergeEntry.Key] = ComposeBoundSubgroupSheets(orderedSources);
-        }
-
-        return new StudentAttendanceList(boundMap);
     }
 
     private static EffectiveSlot[] FilterOutTypesCoveredByDedicatedSheets(
         StudentsLookupKey mixedKey,
         StudentAttendanceList.BetterAttendances sheet,
         EffectiveSlot[] slots,
-        Dictionary<StudentsLookupKey, StudentAttendanceList.BetterAttendances> boundMap)
+        HashSet<StudentsLookupKey> dedicatedKeys,
+        GroupPartitionKey labTargetPartition)
     {
         if (slots.Length == 0 || mixedKey.Groups.IsEmpty)
         {
@@ -220,7 +391,14 @@ internal static class AttendanceScheduleBinder
                 continue;
             }
 
-            if (IsTypeCoveredByDedicatedSheet(mixedKey, slot.RegistryType, boundMap))
+            var effectivePartition = slot.RegistryType == LessonType.Lab
+                ? labTargetPartition
+                : mixedKey.GroupPartition;
+            if (IsTypeCoveredByDedicatedSheet(
+                    mixedKey,
+                    slot.RegistryType,
+                    effectivePartition,
+                    dedicatedKeys))
             {
                 excludedTypes.Add(slot.RegistryType);
             }
@@ -245,16 +423,18 @@ internal static class AttendanceScheduleBinder
     private static bool IsTypeCoveredByDedicatedSheet(
         StudentsLookupKey mixedKey,
         LessonType normalizedType,
-        Dictionary<StudentsLookupKey, StudentAttendanceList.BetterAttendances> boundMap)
+        GroupPartitionKey effectivePartition,
+        HashSet<StudentsLookupKey> dedicatedKeys)
     {
-        foreach (var existingKey in boundMap.Keys)
+        foreach (var existingKey in dedicatedKeys)
         {
             if (existingKey.CourseId != mixedKey.CourseId)
             {
                 continue;
             }
 
-            if (existingKey.GroupPartition != mixedKey.GroupPartition)
+            if (existingKey.GroupPartition != mixedKey.GroupPartition
+                && existingKey.GroupPartition != effectivePartition)
             {
                 continue;
             }
@@ -282,7 +462,8 @@ internal static class AttendanceScheduleBinder
         Schedule schedule,
         EffectiveLessonTimeline timeline,
         StudentsLookupKey key,
-        GroupPartitionKey targetPartition)
+        GroupPartitionKey defaultPartition,
+        GroupPartitionKey labPartition)
     {
         var seen = new HashSet<EffectiveSlotKey>();
         var slots = new List<EffectiveSlot>();
@@ -298,7 +479,16 @@ internal static class AttendanceScheduleBinder
                 continue;
             }
 
-            if (timeline.ProjectedPartition(occ.LessonId) != targetPartition)
+            var normalizedType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
+            if (requestedNormalizedType != LessonType.None && normalizedType != requestedNormalizedType)
+            {
+                continue;
+            }
+
+            var expectedPartition = normalizedType == LessonType.Lab
+                ? labPartition
+                : defaultPartition;
+            if (timeline.ProjectedPartition(occ.LessonId) != expectedPartition)
             {
                 continue;
             }
@@ -316,12 +506,6 @@ internal static class AttendanceScheduleBinder
                 {
                     continue;
                 }
-            }
-
-            var normalizedType = SharedLessonSession.NormalizeRegistryType(lesson.Type);
-            if (requestedNormalizedType != LessonType.None && normalizedType != requestedNormalizedType)
-            {
-                continue;
             }
 
             if (seen.Add(new EffectiveSlotKey(occ.DateTime, normalizedType)))
@@ -615,6 +799,17 @@ internal static class AttendanceScheduleBinder
                 assignment);
         }
 
+        if (!matched
+            && untimedColumnPositions.All(pos => dayColumns[pos].TypeConstraint != LessonType.None))
+        {
+            matched = TryAssignFullyTypedByLessonType(
+                daySlots,
+                dayColumns,
+                untimedColumnPositions: untimedColumnPositions,
+                freeSlotIndices: freeSlotIndices,
+                assignment);
+        }
+
         if (!matched)
         {
             foreach (int pos in untimedColumnPositions)
@@ -746,6 +941,48 @@ internal static class AttendanceScheduleBinder
         }
 
         return false;
+    }
+
+    private static bool TryAssignFullyTypedByLessonType(
+        List<EffectiveSlot> daySlots,
+        List<SheetColumn> dayColumns,
+        List<int> untimedColumnPositions,
+        List<int> freeSlotIndices,
+        int[] assignment)
+    {
+        var nextSlotPosByType = new Dictionary<LessonType, int>();
+        var freeSlotsByType = new Dictionary<LessonType, List<int>>();
+        foreach (int slotIndex in freeSlotIndices)
+        {
+            var slotType = daySlots[slotIndex].RegistryType;
+            if (!freeSlotsByType.TryGetValue(slotType, out var list))
+            {
+                list = [];
+                freeSlotsByType[slotType] = list;
+            }
+
+            list.Add(slotIndex);
+        }
+
+        for (int i = 0; i < untimedColumnPositions.Count; i++)
+        {
+            var colType = dayColumns[untimedColumnPositions[i]].TypeConstraint;
+            if (!freeSlotsByType.TryGetValue(colType, out var slotsForType))
+            {
+                return false;
+            }
+
+            int pos = nextSlotPosByType.GetValueOrDefault(colType);
+            if (pos >= slotsForType.Count)
+            {
+                return false;
+            }
+
+            assignment[i] = slotsForType[pos];
+            nextSlotPosByType[colType] = pos + 1;
+        }
+
+        return true;
     }
 
     private static void ReportUnmatchedColumns(

@@ -25,6 +25,7 @@ internal sealed class EffectiveLessonTimeline
     private readonly Schedule _schedule;
     private readonly BuiltRegistryConfig _config;
     private readonly ImmutableArray<EffectiveOccurrence> _occurrences;
+    private readonly ImmutableArray<LessonWithDate> _removedOrOriginalOccurrences;
     private readonly HashSet<AnyLessonId> _missingDateRangeLessons;
     private readonly Dictionary<AnyLessonId, LogicalLessonKey> _logicalKeys;
 
@@ -32,12 +33,14 @@ internal sealed class EffectiveLessonTimeline
         Schedule schedule,
         BuiltRegistryConfig config,
         ImmutableArray<EffectiveOccurrence> occurrences,
+        ImmutableArray<LessonWithDate> removedOrOriginalOccurrences,
         HashSet<AnyLessonId> missingDateRangeLessons,
         Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys)
     {
         _schedule = schedule;
         _config = config;
         _occurrences = occurrences;
+        _removedOrOriginalOccurrences = removedOrOriginalOccurrences;
         _missingDateRangeLessons = missingDateRangeLessons;
         _logicalKeys = logicalKeys;
     }
@@ -119,6 +122,7 @@ internal sealed class EffectiveLessonTimeline
             }
         }
 
+        var removedOrOriginal = new List<LessonWithDate>();
         if (changes.Count > 0)
         {
             ApplyChanges(
@@ -129,6 +133,7 @@ internal sealed class EffectiveLessonTimeline
                 activeLessons,
                 logicalKeys,
                 occurrences,
+                removedOrOriginal,
                 changes);
         }
 
@@ -153,25 +158,14 @@ internal sealed class EffectiveLessonTimeline
             schedule,
             config,
             occurrences.ToImmutableArray(),
+            removedOrOriginal.ToImmutableArray(),
             missingDateRangeLessons,
             logicalKeys);
     }
 
     internal LessonWithDate[] GetSorted(IEnumerable<AnyLessonId> lessons)
     {
-        var lessonSet = new HashSet<AnyLessonId>();
-        foreach (var id in lessons)
-        {
-            if (_missingDateRangeLessons.Contains(id))
-            {
-                var lesson = _schedule.Get(id).Lesson;
-                var groupName = lesson.Groups.ToString(_schedule);
-                throw MissingSemesterDateRangeException.ForMissingRange(groupName);
-            }
-
-            lessonSet.Add(id);
-        }
-
+        var lessonSet = ValidateAndCollectLessons(lessons);
         if (lessonSet.Count == 0)
         {
             return [];
@@ -195,6 +189,77 @@ internal sealed class EffectiveLessonTimeline
         return result.ToArray();
     }
 
+    internal LessonWithDate[] GetOriginalAndEffective(IEnumerable<AnyLessonId> lessons)
+    {
+        var lessonSet = ValidateAndCollectLessons(lessons);
+        if (lessonSet.Count == 0)
+        {
+            return [];
+        }
+
+        var seen = new HashSet<(AnyLessonId LessonId, DateTime DateTime)>();
+        var result = new List<LessonWithDate>();
+
+        void AddUnique(AnyLessonId lessonId, DateTime dateTime)
+        {
+            if (!seen.Add((lessonId, dateTime)))
+            {
+                return;
+            }
+
+            result.Add(new LessonWithDate
+            {
+                LessonId = lessonId,
+                DateTime = dateTime,
+            });
+        }
+
+        foreach (var occurrence in _occurrences)
+        {
+            if (!lessonSet.Contains(occurrence.LessonId))
+            {
+                continue;
+            }
+
+            AddUnique(occurrence.LessonId, occurrence.DateTime);
+            if (occurrence.OriginalDateTime is { } originalDateTime && originalDateTime != occurrence.DateTime)
+            {
+                AddUnique(occurrence.LessonId, originalDateTime);
+            }
+        }
+
+        foreach (var removed in _removedOrOriginalOccurrences)
+        {
+            if (!lessonSet.Contains(removed.LessonId))
+            {
+                continue;
+            }
+
+            AddUnique(removed.LessonId, removed.DateTime);
+        }
+
+        result.Sort((left, right) => left.DateTime.CompareTo(right.DateTime));
+        return result.ToArray();
+    }
+
+    private HashSet<AnyLessonId> ValidateAndCollectLessons(IEnumerable<AnyLessonId> lessons)
+    {
+        var lessonSet = new HashSet<AnyLessonId>();
+        foreach (var id in lessons)
+        {
+            if (_missingDateRangeLessons.Contains(id))
+            {
+                var lesson = _schedule.Get(id).Lesson;
+                var groupName = lesson.Groups.ToString(_schedule);
+                throw MissingSemesterDateRangeException.ForMissingRange(groupName);
+            }
+
+            lessonSet.Add(id);
+        }
+
+        return lessonSet;
+    }
+
     internal GroupPartitionKey ProjectedPartition(AnyLessonId lessonId)
     {
         if (_logicalKeys.TryGetValue(lessonId, out var key))
@@ -214,6 +279,7 @@ internal sealed class EffectiveLessonTimeline
         List<AnyLessonId> activeLessons,
         Dictionary<AnyLessonId, LogicalLessonKey> logicalKeys,
         List<EffectiveOccurrence> occurrences,
+        List<LessonWithDate> removedOrOriginal,
         IReadOnlyList<LessonChangeRule> changes)
     {
         var modifiedOriginals = new HashSet<OccurrenceIdentity>();
@@ -302,6 +368,23 @@ internal sealed class EffectiveLessonTimeline
                     {
                         throw new ArgumentOutOfRangeException(nameof(changes), rule.Kind, "Unsupported lesson change kind.");
                     }
+            }
+        }
+
+        foreach (var modified in modifiedHistory)
+        {
+            removedOrOriginal.Add(new LessonWithDate
+            {
+                LessonId = modified.LessonId,
+                DateTime = modified.OriginalDateTime ?? modified.DateTime,
+            });
+            if (modified.OriginalDateTime is { } orig && orig != modified.DateTime)
+            {
+                removedOrOriginal.Add(new LessonWithDate
+                {
+                    LessonId = modified.LessonId,
+                    DateTime = modified.DateTime,
+                });
             }
         }
     }

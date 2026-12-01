@@ -1243,6 +1243,241 @@ public sealed class RegistryLabDestinationTests
         Assert.Equal(expected: ["a"], actual: navigator.SubmittedMarks[2]);
     }
 
+    [Fact]
+    public async Task SuppressedLectureMovedByLessonChangeStillProtectsOriginalTimestampRow()
+    {
+        await using var fixture = await Fixture.Create(ownLecture: true, ownLabs: true);
+        fixture.ConfigureDeletePolicy();
+        fixture.ConfigureLessonChanges(
+        [
+            new()
+            {
+                Id = "move-lecture-1",
+                Kind = LessonChangeKind.Reschedule,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    LessonType = LessonType.Curs,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                },
+                To = new()
+                {
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 3),
+                },
+            },
+        ]);
+
+        var navigator = fixture.Navigator(
+            wildcard: true,
+            combined: false,
+            includeExplicitDestination: true);
+        var explicitUri = new Uri("https://registry.test/explicit-group");
+        navigator.LessonsByUri[explicitUri] =
+        [
+            new(
+                1,
+                Date: "01.09.2026 08:00",
+                ShortDate: "01.09.26 08:00",
+                Mode: "",
+                Topic: "Legacy duplicate lecture",
+                Mark: "a"),
+        ];
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+
+        var explicitActions = plan
+            .Where(action => action.Destination == explicitUri.ToString())
+            .ToArray();
+        Assert.NotEmpty(explicitActions);
+        Assert.DoesNotContain(explicitActions, action => action.Kind == RegistrySyncActionKind.Delete);
+        Assert.DoesNotContain(explicitActions, action => action.Kind == RegistrySyncActionKind.Update);
+    }
+
+    [Theory]
+    [InlineData("", RegistrySyncActionKind.Create)]
+    [InlineData("laborator", RegistrySyncActionKind.Update)]
+    public async Task CoincidentRescheduledLabDoesNotReleaseUnspecifiedSuppressedLectureRow(
+        string remoteMode,
+        RegistrySyncActionKind expectedKind)
+    {
+        await using var fixture = await Fixture.Create(ownLecture: true, ownLabs: true);
+        fixture.ConfigureDeletePolicy();
+        fixture.ConfigureLessonChanges(
+        [
+            new()
+            {
+                Id = "move-lab-onto-lecture",
+                Kind = LessonChangeKind.Reschedule,
+                Match = new()
+                {
+                    Course = "Synthetic elective",
+                    Group = "IA2403",
+                    LessonType = LessonType.Lab,
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                },
+                To = new()
+                {
+                    Date = new DateOnly(
+                        year: 2026,
+                        month: 9,
+                        day: 1),
+                    Time = new TimeOnly(
+                        hour: 8,
+                        minute: 0),
+                },
+            },
+        ]);
+
+        var navigator = fixture.Navigator(
+            wildcard: true,
+            combined: false,
+            includeExplicitDestination: true);
+        var explicitUri = new Uri("https://registry.test/explicit-group");
+        navigator.LessonsByUri[explicitUri] =
+        [
+            new(
+                1,
+                Date: "01.09.2026 08:00",
+                ShortDate: "01.09.26 08:00",
+                Mode: remoteMode,
+                Topic: "Existing row",
+                Mark: "a"),
+        ];
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+
+        var slotTime = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var slotAction = Assert.Single(
+            plan,
+            action => action.Destination == explicitUri.ToString()
+                && action.Date == slotTime);
+        Assert.Equal(expected: expectedKind, actual: slotAction.Kind);
+    }
+
+    [Fact]
+    public async Task MergedSessionAppliesNonRepresentativeAssessmentRuleAndReportsConflicts()
+    {
+        await using var fixture = await Fixture.Create(
+            ownLecture: false,
+            ownLabs: true,
+            jointMergedLabs: true);
+        var assessmentDate = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 8);
+        fixture.ConfigureAssessments(
+        [
+            new()
+            {
+                Course = "Synthetic elective",
+                Group = "IA2404",
+                Specialization = "DezvoltareaAplicatiilor",
+                LessonType = LessonType.Lab,
+                Dates = [assessmentDate],
+            },
+        ]);
+
+        var navigator = fixture.Navigator(wildcard: true, combined: false);
+        var diagnostics = new RegistrySyncDiagnostics();
+        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: false);
+        Assert.DoesNotContain(
+            diagnostics.Items,
+            item => item.Kind == RegistrySyncDiagnosticKind.AmbiguousRegistryAssessment);
+
+        var assessmentAction = Assert.Single(
+            plan,
+            action => DateOnly.FromDateTime(action.Date) == assessmentDate);
+        Assert.Contains(
+            expectedSubstring: "Atestare 1",
+            actualString: assessmentAction.Topic,
+            StringComparison.Ordinal);
+
+        // Now add a conflicting assessment rule for the representative member on a different date.
+        var conflictingDate = new DateOnly(
+            year: 2026,
+            month: 9,
+            day: 15);
+        fixture.ConfigureAssessments(
+        [
+            new()
+            {
+                Course = "Synthetic elective",
+                Group = "IA2403",
+                Specialization = "DezvoltareaAplicatiilor",
+                LessonType = LessonType.Lab,
+                Dates = [conflictingDate],
+            },
+            new()
+            {
+                Course = "Synthetic elective",
+                Group = "IA2404",
+                Specialization = "DezvoltareaAplicatiilor",
+                LessonType = LessonType.Lab,
+                Dates = [assessmentDate],
+            },
+        ]);
+
+        var conflictDiagnostics = new RegistrySyncDiagnostics();
+        var conflictPlan = await fixture.Plan(navigator, conflictDiagnostics, explicitApply: false);
+        Assert.Contains(
+            conflictDiagnostics.Items,
+            item => item.Kind == RegistrySyncDiagnosticKind.AmbiguousRegistryAssessment);
+        Assert.Empty(conflictPlan);
+    }
+
+    [Fact]
+    public async Task MergedSessionUsesEachMembersOwnTopicSequenceIndex()
+    {
+        await using var fixture = await Fixture.Create(
+            ownLecture: false,
+            ownLabs: true,
+            jointMergedLabs: true,
+            secondGroupEarlierSoloLab: true);
+        var navigator = fixture.Navigator(wildcard: true, combined: false);
+        var diagnostics = new RegistrySyncDiagnostics();
+        var topics = new SecondGroupOnlyNumberedTopics(fixture.SecondGroup);
+        var plan = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: false,
+            topics: topics);
+
+        var tuesdayActions = plan
+            .Where(action => DateOnly.FromDateTime(action.Date) == new DateOnly(
+                year: 2026,
+                month: 9,
+                day: 1))
+            .OrderBy(action => action.Date)
+            .ToArray();
+        Assert.Equal(expected: 2, actual: tuesdayActions.Length);
+        // 08:00 is IA2404 solo lab (index 0 -> B-Topic-1); 09:45 is joint IA2403+IA2404 lab (IA2404 index 1 -> B-Topic-2).
+        Assert.Contains(
+            expectedSubstring: "B-Topic-1",
+            actualString: tuesdayActions[0].Topic,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            expectedSubstring: "B-Topic-2",
+            actualString: tuesdayActions[1].Topic,
+            StringComparison.Ordinal);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);
@@ -1265,11 +1500,15 @@ public sealed class RegistryLabDestinationTests
             _parents = parents;
         }
 
+        public GroupId SecondGroup => _parents[1];
+
         public static async Task<Fixture> Create(
             bool ownLecture,
             bool ownLabs,
             bool separateLectureSources = false,
-            bool sameDayLabs = false)
+            bool sameDayLabs = false,
+            bool jointMergedLabs = false,
+            bool secondGroupEarlierSoloLab = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -1307,12 +1546,56 @@ public sealed class RegistryLabDestinationTests
                     lesson.Group(group);
                     lesson.Specialization(Partition.Specialization);
                     lesson.Type(LessonType.Lab);
-                    var labDay = group == parents[0] || sameDayLabs ? DayOfWeek.Tuesday : DayOfWeek.Friday;
-                    var labSlotIndex = sameDayLabs && group == parents[1] ? 2 : 1;
+                    DayOfWeek LabDay()
+                    {
+                        if (group == parents[0])
+                        {
+                            return DayOfWeek.Tuesday;
+                        }
+
+                        if (sameDayLabs || jointMergedLabs)
+                        {
+                            return DayOfWeek.Tuesday;
+                        }
+
+                        return DayOfWeek.Friday;
+                    }
+
+                    int LabSlotIndex()
+                    {
+                        if (!sameDayLabs || jointMergedLabs)
+                        {
+                            return 1;
+                        }
+
+                        if (group == parents[1])
+                        {
+                            return 2;
+                        }
+
+                        return 1;
+                    }
+
+                    var labDay = LabDay();
+                    var labSlotIndex = LabSlotIndex();
                     var labTeacher = ownLabs ? teacher : other;
                     lesson.DayOfWeek(labDay);
                     lesson.TimeSlot(new TimeSlot(labSlotIndex));
                     lesson.Teacher(labTeacher);
+                });
+            }
+            if (secondGroupEarlierSoloLab)
+            {
+                var soloLabTeacher = ownLabs ? teacher : other;
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Group(parents[1]);
+                    lesson.Specialization(Partition.Specialization);
+                    lesson.Type(LessonType.Lab);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(TimeSlot.First);
+                    lesson.Teacher(soloLabTeacher);
                 });
             }
             if (separateLectureSources)
@@ -1527,6 +1810,17 @@ public sealed class RegistryLabDestinationTests
                     .Assessments);
         }
 
+        public void ConfigureAssessments(List<RegistryAssessmentRule> assessments)
+        {
+            var tree = _provider.GetRequiredService<TreeBuilder>();
+            var defaults = tree.Defaults;
+            var registryBuilder = defaults.Builder<RegistryConfig>();
+            registryBuilder.ConfigureValue(config =>
+            {
+                config.Assessments = assessments;
+            });
+        }
+
         public void ConfigureLessonChanges(List<LessonChangeRule> changes)
         {
             var tree = _provider.GetRequiredService<TreeBuilder>();
@@ -1631,6 +1925,19 @@ public sealed class RegistryLabDestinationTests
         public string? Get(in AttendanceLookupKey key) => $"Topic {key.DayIndex + 1}";
     }
 
+    private sealed class SecondGroupOnlyNumberedTopics(GroupId secondGroup) : ILessonTopics
+    {
+        public string? Get(in AttendanceLookupKey key)
+        {
+            if (key.Groups.Value.IsSingleGroup && key.Groups.Value[0] == secondGroup)
+            {
+                return $"B-Topic-{key.DayIndex + 1}";
+            }
+
+            return null;
+        }
+    }
+
     private sealed class Navigator(CourseId course, GroupLink group, params GroupLink[] additionalGroups)
         : IRegistrySyncNavigator
     {
@@ -1643,6 +1950,8 @@ public sealed class RegistryLabDestinationTests
             string Mark);
 
         public List<Lesson> Lessons { get; } = [];
+
+        public Dictionary<Uri, List<Lesson>> LessonsByUri { get; } = [];
 
         public bool UseSyntheticRoster { get; set; }
 
@@ -1745,6 +2054,21 @@ public sealed class RegistryLabDestinationTests
             if (FailDelete && DeleteCalls != 0 && uri == group.Uri)
             {
                 throw new IOException("Synthetic confirmation read failure.");
+            }
+
+            if (LessonsByUri.TryGetValue(uri, out var uriLessons))
+            {
+                if (uriLessons.Count != 0)
+                {
+                    var rows = string.Join(
+                        "",
+                        uriLessons.Select(lesson =>
+                            $"<tr><td><a href='https://registry.test/details/{lesson.Id}'>{lesson.Date}</a> {lesson.Mode}</td><td>1 {lesson.Topic}</td><td><a href='https://registry.test/edit/{lesson.Id}'>edit</a></td></tr>"));
+                    var headers = string.Join("", uriLessons.Select(lesson => $"<th>{lesson.ShortDate}, {lesson.Mode}</th>"));
+                    var marks = string.Join("", uriLessons.Select(lesson => $"<td>{lesson.Mark}</td>"));
+                    return await new HtmlParser().ParseDocumentAsync(
+                        $"<div><a href='https://registry.test/add'>Adaugare</a></div><table><tr><th>lesson</th></tr>{rows}</table><table><tr><th>NN</th><th>Name</th><th>Spec</th>{headers}</tr><tr><td>1</td><td>Synthetic Student</td><td>spec</td>{marks}</tr></table>");
+                }
             }
 
             if (Lessons.Count != 0 && uri == group.Uri)

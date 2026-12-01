@@ -643,6 +643,303 @@ public sealed class AttendanceScheduleBinderTests
         Assert.Equal(expected: [Attendance.MotivatedAbsent], actual: secondEffective);
     }
 
+    [Fact]
+    public void FullyTypedMixedSheetCoexistsWithDedicatedLabSheetWithoutDuplicateKeyError()
+    {
+        var fixture = BinderFixture.Create();
+        using var workbook = new XLWorkbook();
+
+        var mixedSheet = workbook.AddWorksheet("IA2403");
+        mixedSheet.Cell(row: 1, column: 1).Value = "Student";
+        mixedSheet.Cell(row: 1, column: 2).Value = "01.09 curs";
+        mixedSheet.Cell(row: 1, column: 3).Value = "01.09 lab";
+        mixedSheet.Cell(row: 2, column: 1).Value = "Popescu Ion";
+        mixedSheet.Cell(row: 2, column: 2).Value = "a";
+        mixedSheet.Cell(row: 2, column: 3).Value = "am";
+
+        var dedicatedLabSheet = workbook.AddWorksheet("IA2403 (lab)");
+        dedicatedLabSheet.Cell(row: 1, column: 1).Value = "Student";
+        dedicatedLabSheet.Cell(row: 1, column: 2).Value = "01.09";
+        dedicatedLabSheet.Cell(row: 2, column: 1).Value = "Popescu Ion";
+        dedicatedLabSheet.Cell(row: 2, column: 2).Value = "";
+
+        var raw = fixture.ReadWorkbook(workbook);
+        var diagnostics = new RegistrySyncDiagnostics();
+        var bound = fixture.Bind(raw, diagnostics: diagnostics);
+        Assert.Empty(diagnostics.Items);
+
+        var curs = fixture.Lookup(
+            bound,
+            [fixture.Ia2403, fixture.Ia2404],
+            LessonType.Curs,
+            new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1,
+                hour: 8,
+                minute: 0,
+                second: 0),
+            isWildcard: true);
+        var lab = fixture.Lookup(
+            bound,
+            [fixture.Ia2403],
+            LessonType.Lab,
+            new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1,
+                hour: 9,
+                minute: 45,
+                second: 0));
+
+        // Mixed sheet supplies Curs while dedicated Lab sheet takes precedence for Lab.
+        Assert.Equal(expected: [Attendance.NotPresent], actual: curs);
+        Assert.Equal(expected: [Attendance.Present], actual: lab);
+    }
+
+    [Fact]
+    public void OverfilledDateOnFullyTypedMixedSheetLeavesAllUntimedUnboundWhileControlBindsBoth()
+    {
+        var fixture = BinderFixture.Create();
+
+        using var overfilledWorkbook = new XLWorkbook();
+        var overfilledSheet = overfilledWorkbook.AddWorksheet("IA2403");
+        overfilledSheet.Cell(row: 1, column: 1).Value = "Student";
+        overfilledSheet.Cell(row: 1, column: 2).Value = "01.09 curs";
+        overfilledSheet.Cell(row: 1, column: 3).Value = "01.09 lab";
+        overfilledSheet.Cell(row: 1, column: 4).Value = "01.09 lab";
+        overfilledSheet.Cell(row: 2, column: 1).Value = "Popescu Ion";
+        overfilledSheet.Cell(row: 2, column: 2).Value = "a";
+        overfilledSheet.Cell(row: 2, column: 3).Value = "am";
+        overfilledSheet.Cell(row: 2, column: 4).Value = "";
+
+        var overfilledDiagnostics = new RegistrySyncDiagnostics();
+        var overfilledBound = fixture.Bind(
+            fixture.ReadWorkbook(overfilledWorkbook),
+            diagnostics: overfilledDiagnostics);
+
+        var cursDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var labDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 9,
+            minute: 45,
+            second: 0);
+
+        Assert.Equal(
+            expected: [Attendance.None],
+            actual: fixture.Lookup(
+                overfilledBound,
+                [fixture.Ia2403, fixture.Ia2404],
+                LessonType.Curs,
+                cursDate,
+                isWildcard: true));
+        Assert.Empty(fixture.Lookup(
+            overfilledBound,
+            [fixture.Ia2403],
+            LessonType.Curs,
+            cursDate));
+        Assert.Empty(fixture.Lookup(
+            overfilledBound,
+            [fixture.Ia2403],
+            LessonType.Lab,
+            labDate));
+        Assert.NotEmpty(overfilledDiagnostics.Items);
+        Assert.All(
+            overfilledDiagnostics.Items,
+            item => Assert.Equal(expected: RegistrySyncDiagnosticKind.UnmatchedAttendanceDate, actual: item.Kind));
+
+        using var controlWorkbook = new XLWorkbook();
+        var controlSheet = controlWorkbook.AddWorksheet("IA2403");
+        controlSheet.Cell(row: 1, column: 1).Value = "Student";
+        controlSheet.Cell(row: 1, column: 2).Value = "01.09 curs";
+        controlSheet.Cell(row: 1, column: 3).Value = "01.09 lab";
+        controlSheet.Cell(row: 2, column: 1).Value = "Popescu Ion";
+        controlSheet.Cell(row: 2, column: 2).Value = "a";
+        controlSheet.Cell(row: 2, column: 3).Value = "am";
+
+        var controlDiagnostics = new RegistrySyncDiagnostics();
+        var controlBound = fixture.Bind(
+            fixture.ReadWorkbook(controlWorkbook),
+            diagnostics: controlDiagnostics);
+        Assert.Empty(controlDiagnostics.Items);
+        Assert.Equal(
+            expected: [Attendance.NotPresent],
+            actual: fixture.Lookup(
+                controlBound,
+                [fixture.Ia2403, fixture.Ia2404],
+                LessonType.Curs,
+                cursDate,
+                isWildcard: true));
+        Assert.Equal(
+            expected: [Attendance.MotivatedAbsent],
+            actual: fixture.Lookup(
+                controlBound,
+                [fixture.Ia2403],
+                LessonType.Lab,
+                labDate));
+    }
+
+    [Fact]
+    public void DedicatedSharedCursSheetStaysAheadOfMixedSheetExplicitCursColumn()
+    {
+        var fixture = BinderFixture.Create();
+        using var workbook = new XLWorkbook();
+
+        var sharedCursSheet = workbook.AddWorksheet("Synthetic course (curs)");
+        sharedCursSheet.Cell(row: 1, column: 1).Value = "Student";
+        sharedCursSheet.Cell(row: 1, column: 2).Value = "01.09";
+        sharedCursSheet.Cell(row: 2, column: 1).Value = "Popescu Ion";
+        sharedCursSheet.Cell(row: 2, column: 2).Value = "a";
+
+        var mixedSheet = workbook.AddWorksheet("IA2403");
+        mixedSheet.Cell(row: 1, column: 1).Value = "Student";
+        mixedSheet.Cell(row: 1, column: 2).Value = "01.09 curs";
+        mixedSheet.Cell(row: 1, column: 3).Value = "01.09";
+        mixedSheet.Cell(row: 2, column: 1).Value = "Popescu Ion";
+        mixedSheet.Cell(row: 2, column: 2).Value = "am";
+        mixedSheet.Cell(row: 2, column: 3).Value = "na";
+
+        var raw = fixture.ReadWorkbook(workbook);
+        var diagnostics = new RegistrySyncDiagnostics();
+        var bound = fixture.Bind(raw, diagnostics: diagnostics);
+        Assert.Empty(diagnostics.Items);
+
+        var cursDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 8,
+            minute: 0,
+            second: 0);
+        var labDate = new DateTime(
+            year: 2026,
+            month: 9,
+            day: 1,
+            hour: 9,
+            minute: 45,
+            second: 0);
+
+        // Single-group lookup for IA2403 Curs must still hit the dedicated shared sheet, not the mixed sheet.
+        var singleGroupCurs = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Curs, cursDate);
+        var sharedCurs = fixture.Lookup(
+            bound,
+            [fixture.Ia2403, fixture.Ia2404],
+            LessonType.Curs,
+            cursDate,
+            isWildcard: true);
+        var lab = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Lab, labDate);
+
+        Assert.Equal(expected: [Attendance.NotPresent], actual: singleGroupCurs);
+        Assert.Equal(expected: [Attendance.NotPresent], actual: sharedCurs);
+        Assert.Equal(expected: [Attendance.NotApplicable], actual: lab);
+    }
+
+    [Fact]
+    public void MixedSubgroupSheetWithLabColumnBindsMergedLabAndComposesIntoWholeGroupLookup()
+    {
+        var fixture = BinderFixture.Create(splitSubGroupLab: true, splitSubGroupSeminar: true);
+        var labMerges = new List<RegistryLabMergeRule>
+        {
+            new()
+            {
+                Course = "Synthetic course",
+                Group = "IA2403",
+                SourceSubGroup = "I",
+            },
+        };
+
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            var sub1Partition = new GroupPartitionKey(new SubGroup("I"), Specialization.All);
+            var sub1 = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403 },
+                sub1Partition,
+                fixture.Course,
+                LessonType.None));
+            sub1.SetSheetName("IA2403 (I)");
+            sub1.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            sub1.AddLessonTypes([LessonType.Lab, LessonType.None]);
+            AddStudentDays(sub1, "Popescu Ion", [Attendance.NotPresent, Attendance.MotivatedAbsent]);
+
+            var sub2Partition = new GroupPartitionKey(new SubGroup("II"), Specialization.All);
+            var sub2 = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403 },
+                sub2Partition,
+                fixture.Course,
+                LessonType.Lab));
+            sub2.SetSheetName("IA2403 (II)");
+            sub2.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            AddStudentDays(sub2, "Rusu Ana", [Attendance.Present]);
+        });
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var bound = fixture.Bind(
+            raw,
+            labMerges: labMerges,
+            diagnostics: diagnostics);
+        Assert.Empty(diagnostics.Items);
+
+        var mergedLab = fixture.Lookup(
+            bound,
+            [fixture.Ia2403],
+            LessonType.Lab,
+            new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1,
+                hour: 9,
+                minute: 45,
+                second: 0));
+        var sub1Key = new AttendanceLookupKey(
+            new FoundGroups
+            {
+                Value = [fixture.Ia2403],
+                IsWildcard = false,
+            },
+            new GroupPartitionKey(new SubGroup("I"), Specialization.All),
+            fixture.Course,
+            LessonType.Seminar,
+            0,
+            new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1,
+                hour: 13,
+                minute: 15,
+                second: 0));
+        var sub1Seminar = bound.Get(sub1Key)
+            .AsArray()
+            .ToArray();
+
+        Assert.Equal(expected: [Attendance.NotPresent, Attendance.Present], actual: mergedLab);
+        Assert.Equal(expected: [Attendance.MotivatedAbsent], actual: sub1Seminar);
+    }
+
     private static void AddStudentDays(
         StudentAttendanceListBuilder sheet,
         string studentName,
@@ -690,7 +987,8 @@ public sealed class AttendanceScheduleBinderTests
         public static BinderFixture Create(
             bool twoLabsOnTuesday = false,
             bool labBeforeCursOnTuesday = false,
-            bool splitSubGroupLab = false)
+            bool splitSubGroupLab = false,
+            bool splitSubGroupSeminar = false)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -763,6 +1061,20 @@ public sealed class AttendanceScheduleBinderTests
                     lesson.TimeSlot(new TimeSlot(1));
                     lesson.Teacher(teacher);
                     lesson.SubGroup(new SubGroup("II"));
+                });
+            }
+
+            if (splitSubGroupSeminar)
+            {
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Group(ia2403);
+                    lesson.Type(LessonType.Seminar);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(new TimeSlot(3));
+                    lesson.Teacher(teacher);
+                    lesson.SubGroup(new SubGroup("I"));
                 });
             }
 

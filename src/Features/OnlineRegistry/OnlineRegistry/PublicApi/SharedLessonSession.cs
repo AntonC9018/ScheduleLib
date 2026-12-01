@@ -110,33 +110,31 @@ internal static class SharedLessonSession
         return false;
     }
 
-    internal static bool OverlapsTimeSlot(AnyLessonAccessor first, AnyLessonAccessor second)
+    internal static bool OverlapsTimeSlot(
+        Schedule schedule,
+        AnyLessonAccessor first,
+        AnyLessonAccessor second)
     {
         if (first.Weekly is { } firstWeekly)
         {
-            if (second.Weekly is not { } secondWeekly)
+            if (second.Weekly is { } secondWeekly)
             {
+                if (OverlapsWeekly(schedule, first: in firstWeekly.Date, second: in secondWeekly.Date))
+                {
+                    return true;
+                }
+
                 return false;
             }
 
-            if (firstWeekly.Date.Period != secondWeekly.Date.Period)
+            if (second.OneTime is { } secondOneTime)
             {
-                return false;
-            }
+                if (OverlapsWeeklyAndOneTime(schedule, in firstWeekly.Date, in secondOneTime.Date))
+                {
+                    return true;
+                }
 
-            if (firstWeekly.Date.DayOfWeek != secondWeekly.Date.DayOfWeek)
-            {
                 return false;
-            }
-
-            if (firstWeekly.Date.TimeSlot != secondWeekly.Date.TimeSlot)
-            {
-                return false;
-            }
-
-            if (ParityOverlaps(first: firstWeekly.Date.Parity, second: secondWeekly.Date.Parity))
-            {
-                return true;
             }
 
             return false;
@@ -147,12 +145,101 @@ internal static class SharedLessonSession
             return false;
         }
 
-        if (second.OneTime is not { } secondOneTime)
+        if (second.OneTime is { } secondOneTimeOther)
+        {
+            if (firstOneTime.Date == secondOneTimeOther.Date)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        if (second.Weekly is { } secondWeeklyOther)
+        {
+            if (OverlapsWeeklyAndOneTime(schedule, in secondWeeklyOther.Date, in firstOneTime.Date))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
+    private static bool OverlapsWeekly(
+        Schedule schedule,
+        in WeeklyLessonDate first,
+        in WeeklyLessonDate second)
+    {
+        if (!PeriodsOverlap(schedule, first: first.Period, second: second.Period))
         {
             return false;
         }
 
-        if (firstOneTime.Date == secondOneTime.Date)
+        if (first.DayOfWeek != second.DayOfWeek)
+        {
+            return false;
+        }
+
+        if (first.TimeSlot != second.TimeSlot)
+        {
+            return false;
+        }
+
+        if (ParityOverlaps(first: first.Parity, second: second.Parity))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool OverlapsWeeklyAndOneTime(
+        Schedule schedule,
+        in WeeklyLessonDate weekly,
+        in OneTimeLessonDate oneTime)
+    {
+        if (weekly.TimeSlot != oneTime.TimeSlot)
+        {
+            return false;
+        }
+
+        if (oneTime.Date.DayOfWeek != weekly.DayOfWeek)
+        {
+            return false;
+        }
+
+        if (weekly.Period.IsSpecified)
+        {
+            var period = schedule.Get(weekly.Period);
+            if (oneTime.Date < period.Start || oneTime.Date >= period.GetProjectedEndExclusive())
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool PeriodsOverlap(Schedule schedule, PeriodId first, PeriodId second)
+    {
+        if (first == second)
+        {
+            return true;
+        }
+
+        if (first.IsUnspecified || second.IsUnspecified)
+        {
+            return true;
+        }
+
+        var firstPeriod = schedule.Get(first);
+        var secondPeriod = schedule.Get(second);
+        var firstEnd = firstPeriod.GetProjectedEndExclusive();
+        var secondEnd = secondPeriod.GetProjectedEndExclusive();
+        if (firstPeriod.Start < secondEnd && secondPeriod.Start < firstEnd)
         {
             return true;
         }
@@ -312,7 +399,7 @@ internal static class CombinedSpecializationAudience
                 continue;
             }
 
-            if (SharedLessonSession.OverlapsTimeSlot(first: lessonRef, second: candidate))
+            if (SharedLessonSession.OverlapsTimeSlot(schedule, first: lessonRef, second: candidate))
             {
                 return true;
             }
