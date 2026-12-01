@@ -133,6 +133,7 @@ internal static class AttendanceScheduleBinder
                 ? mergedLabPartition
                 : entry.Key.GroupPartition;
             var slots = FilterOutTypesCoveredByDedicatedSheets(
+                schedule,
                 entry.Key,
                 entry.Value,
                 allSlots,
@@ -421,6 +422,7 @@ internal static class AttendanceScheduleBinder
     }
 
     private static EffectiveSlot[] FilterOutTypesCoveredByDedicatedSheets(
+        Schedule schedule,
         StudentsLookupKey mixedKey,
         StudentAttendanceList.BetterAttendances sheet,
         EffectiveSlot[] slots,
@@ -480,7 +482,12 @@ internal static class AttendanceScheduleBinder
 
         // Only exclude dedicated-covered types when the sheet's columns actually fit the remaining slots;
         // otherwise the mixed sheet also tracks that type (e.g., untyped Curs+Lab columns on the same day).
-        if (ExclusionBreaksSheetDates(sheet, allSlots: slots, remainingSlots: remaining))
+        if (ExclusionUnbindsSheetColumns(
+                schedule,
+                mixedKey,
+                sheet,
+                allSlots: slots,
+                remainingSlots: remaining))
         {
             return slots;
         }
@@ -488,58 +495,40 @@ internal static class AttendanceScheduleBinder
         return remaining;
     }
 
-    private static bool ExclusionBreaksSheetDates(
+    /// <summary>
+    /// Dry-runs the real binder against both slot sets, so the exclusion decision follows
+    /// the same timed-slot reservation and untimed feasibility rules as the final bind.
+    /// Exclusion is unsafe when a column that binds against all slots no longer binds without
+    /// the excluded slots. Columns that fail to bind either way do not block exclusion.
+    /// </summary>
+    private static bool ExclusionUnbindsSheetColumns(
+        Schedule schedule,
+        StudentsLookupKey mixedKey,
         StudentAttendanceList.BetterAttendances sheet,
         EffectiveSlot[] allSlots,
         EffectiveSlot[] remainingSlots)
     {
-        if (sheet.Dates is not { } dates)
+        if (sheet.Dates is null)
         {
             return false;
         }
 
-        var allDates = allSlots
-            .Select(slot => DateOnly.FromDateTime(slot.DateTime))
-            .Distinct()
-            .ToArray();
-        var remainingCounts = new Dictionary<DateOnly, int>();
-        foreach (var slot in remainingSlots)
+        var boundWithAllSlots = BindColumnsToSlots(
+            schedule,
+            mixedKey,
+            sheet,
+            allSlots,
+            diagnostics: null);
+        var boundWithRemainingSlots = BindColumnsToSlots(
+            schedule,
+            mixedKey,
+            sheet,
+            remainingSlots,
+            diagnostics: null);
+        var remainingBoundColumns = boundWithRemainingSlots.Values.ToHashSet();
+        foreach (int column in boundWithAllSlots.Values)
         {
-            var day = DateOnly.FromDateTime(slot.DateTime);
-            remainingCounts[day] = remainingCounts.GetValueOrDefault(day) + 1;
-        }
-
-        var sheetUntimedCounts = new Dictionary<DateOnly, int>();
-        for (int i = 0; i < dates.Length; i++)
-        {
-            var colDate = dates[i];
-            var matchingDays = FindMatchingSlotDates(allDates, colDate);
-            if (matchingDays.Count != 1)
-            {
-                continue;
-            }
-
-            var day = matchingDays[0];
-            if (colDate.Time is { } time)
-            {
-                bool stillHasTimedSlot = remainingSlots.Any(slot =>
-                    DateOnly.FromDateTime(slot.DateTime) == day
-                    && TimeOnly.FromDateTime(slot.DateTime) == time);
-                if (!stillHasTimedSlot)
-                {
-                    return true;
-                }
-
-                continue;
-            }
-
-            sheetUntimedCounts[day] = sheetUntimedCounts.GetValueOrDefault(day) + 1;
-        }
-
-        foreach (var pair in sheetUntimedCounts)
-        {
-            int remainingOnDay = remainingCounts.GetValueOrDefault(pair.Key);
-            if (pair.Value > remainingOnDay)
+            if (!remainingBoundColumns.Contains(column))
             {
                 return true;
             }

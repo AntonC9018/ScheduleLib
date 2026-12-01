@@ -1011,6 +1011,83 @@ public sealed class AttendanceScheduleBinderTests
     }
 
     [Fact]
+    public void MixedSheetKeepsDedicatedTypeSlotsWhenTimedColumnLeavesTooFewForUntimedColumns()
+    {
+        // Tuesday, September 1: shared Curs 08:00, Lab 09:45, solo Curs 13:15.
+        // The mixed sheet pins 08:00 and has two untimed columns. Without the Lab slot
+        // only 13:15 remains for them, so excluding Lab would drop the 13:15 Curs mark.
+        var fixture = BinderFixture.Create(extraTuesdaySoloCursSlots: [new TimeSlot(3)]);
+        var raw = fixture.BuildAttendance(builder =>
+        {
+            var mixedSheet = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.None));
+            mixedSheet.SetSheetName("IA2403");
+            mixedSheet.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                    Time = new TimeOnly(
+                        hour: 8,
+                        minute: 0),
+                },
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            AddStudentDays(
+                mixedSheet,
+                "Popescu Ion",
+                [Attendance.NotPresent, Attendance.Present, Attendance.MotivatedAbsent]);
+
+            var labSheet = builder.List(new StudentsLookupKey(
+                new LessonGroups { fixture.Ia2403 },
+                GroupPartitionKey.All,
+                fixture.Course,
+                LessonType.Lab));
+            labSheet.SetSheetName("IA2403 (lab)");
+            labSheet.AddAttendanceDates([
+                new AttendanceDate
+                {
+                    Month = 9,
+                    Day = 1,
+                },
+            ]);
+            AddStudentDays(labSheet, "Popescu Ion", [Attendance.NotApplicable]);
+        });
+
+        var bound = fixture.Bind(raw, diagnostics: new RegistrySyncDiagnostics());
+
+        DateTime TuesdayAt(int hour, int minute)
+        {
+            return new DateTime(
+                year: 2026,
+                month: 9,
+                day: 1,
+                hour: hour,
+                minute: minute,
+                second: 0);
+        }
+
+        var soloCursTime = TuesdayAt(hour: 13, minute: 15);
+        var labTime = TuesdayAt(hour: 9, minute: 45);
+        var soloCurs = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Curs, soloCursTime);
+        var lab = fixture.Lookup(bound, [fixture.Ia2403], LessonType.Lab, labTime);
+        Assert.Equal(expected: [Attendance.MotivatedAbsent], actual: soloCurs);
+        Assert.Equal(expected: [Attendance.NotApplicable], actual: lab);
+    }
+
+    [Fact]
     public void SameDateTimeCursAndLabBindIndependentlyWithoutOverwriting()
     {
         var fixture = BinderFixture.Create();
@@ -1715,7 +1792,8 @@ public sealed class AttendanceScheduleBinderTests
             bool splitSubGroupLab = false,
             bool splitSubGroupSeminar = false,
             bool soloWednesdayCurs = false,
-            TimeSlot[]? extraTuesdayLabSlots = null)
+            TimeSlot[]? extraTuesdayLabSlots = null,
+            TimeSlot[]? extraTuesdaySoloCursSlots = null)
         {
             var builder = new ScheduleBuilder();
             builder.GroupParseContext = GroupParseContext.Create(new()
@@ -1802,6 +1880,19 @@ public sealed class AttendanceScheduleBinderTests
                     lesson.TimeSlot(new TimeSlot(1));
                     lesson.Teacher(teacher);
                     lesson.SubGroup(new SubGroup("II"));
+                });
+            }
+
+            foreach (var cursSlot in extraTuesdaySoloCursSlots ?? [])
+            {
+                builder.RegularLesson(lesson =>
+                {
+                    lesson.Course(course);
+                    lesson.Group(ia2403);
+                    lesson.Type(LessonType.Curs);
+                    lesson.DayOfWeek(DayOfWeek.Tuesday);
+                    lesson.TimeSlot(cursSlot);
+                    lesson.Teacher(teacher);
                 });
             }
 
