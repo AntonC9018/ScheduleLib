@@ -189,7 +189,12 @@ internal static class MatchLessonHelper
             var lesson = p.Schedule.Get(lessonId);
             if (p.Filter.Groups.IsCombined)
             {
-                if (lesson.Lesson.GroupPartitionKey != groupPartition)
+                if (!CombinedSpecializationAudience.MatchesLesson(
+                        p.Schedule,
+                        p.Filter.CourseId,
+                        targetPartition: groupPartition,
+                        lessonId,
+                        lessonPartition: lesson.Lesson.GroupPartitionKey))
                 {
                     continue;
                 }

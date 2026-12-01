@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Anton.LayeredData.Retrieval;
@@ -12,19 +13,38 @@ namespace ScheduleLib.OnlineRegistry;
 [AutoConstructor]
 public sealed partial class AddLessonsToOnlineRegistryTaskHandler
 {
-    private static Attendance[]? MergeLectureAttendance(LessonInstance[] lessons)
-    {
-        var marks = lessons.First().Attendance;
-        if (marks is null)
-        {
-            return null;
-        }
+    private readonly record struct SessionInstanceKey(DateTime DateTime, AnyLessonId LessonId);
 
-        var combined = (Attendance[]) marks.Clone();
-        foreach (var lesson in lessons.Skip(1))
+    private readonly record struct PhysicalSessionKey(
+        DateTime DateTime,
+        LessonType RegistryLessonType,
+        CourseId Course,
+        RoomId Room,
+        Alternative Alternative,
+        SubGroup MergeSubGroupKey,
+        string TeachersKey);
+
+    private readonly record struct MergedSessionMetadata(
+        string Scope,
+        ImmutableArray<AnyLessonId> MemberLessonIds);
+
+    private readonly record struct AudienceTopicBucketKey(
+        LessonGroups Groups,
+        GroupPartitionKey Partition);
+
+    private static Attendance[]? MergeSessionAttendance(LessonInstance[] lessons)
+    {
+        Attendance[]? combined = null;
+        foreach (var lesson in lessons)
         {
             if (lesson.Attendance is not { } other)
             {
+                continue;
+            }
+
+            if (combined is null)
+            {
+                combined = (Attendance[]) other.Clone();
                 continue;
             }
 
@@ -539,14 +559,17 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 }
 
                 var labelScopes = RequiresScopeLabels();
-                var localInstances = outputBuilder.Complete()
+                var rawLocalInstances = outputBuilder.Complete()
                     .ToArray();
 
-                string Scope(LessonInstance local)
+                string MemberScope(LessonInstance local)
                 {
                     if (local.RegistryLessonType == LessonType.Curs)
                     {
-                        return RegistryLectureAudience.Format(_schedule, local.LessonId);
+                        return RegistryLectureAudience.Format(
+                            _schedule,
+                            local.LessonId,
+                            destinationGroups: group.Groups.Value);
                     }
 
                     var topicGroups = TopicGroups(local);
@@ -558,22 +581,106 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         partition);
                 }
 
-                knownScopes = knownScopes.Concat(localInstances.Select(Scope))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                // A lecture represented once per attending parent is still one physical session in a shared list.
-                localInstances = localInstances.GroupBy(local =>
-                        (Date: local.DateTime, Type: local.RegistryLessonType, Scope: Scope(local)))
-                    .SelectMany(session => session.Key.Type == LessonType.Curs
-                        ? new[]
+                PhysicalSessionKey SessionKeyOf(LessonInstance local)
+                {
+                    var lesson = _schedule.Get(local.LessonId).Lesson;
+                    var mergeSubGroup = SharedLessonSession.IsMergeableSubGroup(lesson.SubGroup)
+                        ? SubGroup.All
+                        : lesson.SubGroup;
+                    var teachersKey = string.Join(',', lesson.Teachers.Select(id => id.Id));
+                    return new PhysicalSessionKey(
+                        DateTime: local.DateTime,
+                        RegistryLessonType: local.RegistryLessonType,
+                        Course: lesson.Course,
+                        Room: lesson.Room,
+                        Alternative: lesson.Alternative,
+                        MergeSubGroupKey: mergeSubGroup,
+                        TeachersKey: teachersKey);
+                }
+
+                // Lessons landing at the same spacetime coordinate in the same registry table
+                // (both Curs and Lab) represent one physical session and must be merged.
+                var sessionMetadata = new Dictionary<SessionInstanceKey, MergedSessionMetadata>();
+                var mergedInstances = new List<LessonInstance>();
+                foreach (var session in rawLocalInstances.GroupBy(SessionKeyOf))
+                {
+                    var orderedMembers = session
+                        .OrderBy(MemberScope, StringComparer.Ordinal)
+                        .ThenBy(member => member.LessonId.Regularity)
+                        .ThenBy(member => member.LessonId.Id)
+                        .ToArray();
+                    var representative = orderedMembers[0];
+
+                    string mergedScope;
+                    if (orderedMembers.Length == 1)
+                    {
+                        mergedScope = MemberScope(representative);
+                    }
+                    else
+                    {
+                        var scopeParts = new List<string>();
+                        foreach (var member in orderedMembers)
                         {
-                            session.First() with
-                            {
-                                Attendance = MergeLectureAttendance(session.ToArray()),
-                            },
+                            var memberScope = MemberScope(member);
+                            scopeParts.Add(memberScope);
                         }
-                        : session.ToArray())
+
+                        mergedScope = string.Join(
+                            ", ",
+                            scopeParts
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .Order(StringComparer.Ordinal));
+                    }
+
+                    var memberIds = orderedMembers
+                        .Select(member => member.LessonId)
+                        .Distinct()
+                        .ToImmutableArray();
+                    sessionMetadata[new SessionInstanceKey(representative.DateTime, representative.LessonId)] =
+                        new MergedSessionMetadata(
+                            Scope: mergedScope,
+                            MemberLessonIds: memberIds);
+
+                    mergedInstances.Add(representative with
+                    {
+                        Attendance = MergeSessionAttendance(orderedMembers),
+                    });
+                }
+
+                string Scope(LessonInstance local)
+                {
+                    if (sessionMetadata.TryGetValue(
+                            new SessionInstanceKey(local.DateTime, local.LessonId),
+                            out var metadata))
+                    {
+                        return metadata.Scope;
+                    }
+
+                    return MemberScope(local);
+                }
+
+                ImmutableArray<AnyLessonId> SessionMembers(LessonInstance local)
+                {
+                    if (sessionMetadata.TryGetValue(
+                            new SessionInstanceKey(local.DateTime, local.LessonId),
+                            out var metadata))
+                    {
+                        return metadata.MemberLessonIds;
+                    }
+
+                    return [local.LessonId];
+                }
+
+                var localInstances = mergedInstances
                     .OrderBy(local => local.DateTime)
+                    .ThenBy(local => local.RegistryLessonType)
+                    .ThenBy(Scope, StringComparer.Ordinal)
+                    .ToArray();
+
+                knownScopes = knownScopes
+                    .Concat(rawLocalInstances.Select(MemberScope))
+                    .Concat(localInstances.Select(Scope))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
 
                 string? ResolveScope(RemoteLessonInstance remote, string oldScope)
@@ -597,20 +704,34 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         return Scope(direct.First());
                     }
 
-                    var migrated = matchingType.Where(local => string.Equals(
-                                RegistryTopicScope.Format(
-                                    _schedule,
-                                    _schedule.Get(local.LessonId).Lesson.Groups,
-                                    AttendancePartition(_schedule.Get(local.LessonId).Lesson)),
-                                oldScope,
-                                StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(
-                                RegistryTopicScope.Format(
-                                    _schedule,
-                                    _schedule.Get(local.LessonId).Lesson.Groups,
-                                    _schedule.Get(local.LessonId).Lesson.GroupPartitionKey),
-                                oldScope,
-                                StringComparison.OrdinalIgnoreCase))
+                    bool MatchesLegacyMemberScope(LessonInstance local)
+                    {
+                        foreach (var memberId in SessionMembers(local))
+                        {
+                            var memberLesson = _schedule.Get(memberId).Lesson;
+                            var projectedScope = RegistryTopicScope.Format(
+                                _schedule,
+                                memberLesson.Groups,
+                                AttendancePartition(memberLesson));
+                            if (string.Equals(projectedScope, oldScope, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return true;
+                            }
+
+                            var rawScope = RegistryTopicScope.Format(
+                                _schedule,
+                                memberLesson.Groups,
+                                memberLesson.GroupPartitionKey);
+                            if (string.Equals(rawScope, oldScope, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return true;
+                            }
+                        }
+
+                        return false;
+                    }
+
+                    var migrated = matchingType.Where(MatchesLegacyMemberScope)
                         .ToArray();
                     var atTime = migrated.Where(local => local.DateTime == remote.DateTime)
                         .ToArray();
@@ -717,9 +838,42 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 var arrangedLocal = new List<LessonInstance>();
                 var equationCommands = new List<LessonEquationCommand>();
                 var consumedRemote = new HashSet<Uri>();
-                foreach (var audience in localInstances.GroupBy(local => (
-                             Groups: TopicGroups(local),
-                             Partition: AttendancePartition(_schedule.Get(local.LessonId).Lesson))))
+                AudienceTopicBucketKey TopicBucketOf(LessonInstance local)
+                {
+                    var groups = TopicGroups(local);
+                    var lesson = _schedule.Get(local.LessonId).Lesson;
+                    var partition = AttendancePartition(lesson);
+                    return new AudienceTopicBucketKey(Groups: groups, Partition: partition);
+                }
+
+                string? ResolveSessionTopic(LessonInstance lesson, int topicIndex)
+                {
+                    foreach (var memberId in SessionMembers(lesson))
+                    {
+                        var memberLesson = _schedule.Get(memberId).Lesson;
+                        var memberGroups = audiences[memberId].Ordered();
+                        var memberPartition = AttendancePartition(memberLesson);
+                        var memberTopic = p.LessonTopics.Get(new AttendanceLookupKey(
+                            groups: new FoundGroups
+                            {
+                                Value = memberGroups,
+                                IsWildcard = false,
+                            },
+                            groupPartition: memberPartition,
+                            courseId: courseLink.CourseId,
+                            lessonType: memberLesson.Type,
+                            dayIndex: topicIndex,
+                            dateTime: lesson.DateTime));
+                        if (memberTopic is not null)
+                        {
+                            return memberTopic;
+                        }
+                    }
+
+                    return null;
+                }
+
+                foreach (var audience in localInstances.GroupBy(TopicBucketOf))
                 {
                     var bucketScopes = audience.Select(Scope)
                         .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -787,17 +941,7 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                         local,
                         remote,
                         assessmentRules,
-                        (lesson, topicIndex) => p.LessonTopics.Get(new AttendanceLookupKey(
-                            groups: new FoundGroups
-                            {
-                                Value = TopicGroups(lesson),
-                                IsWildcard = false,
-                            },
-                            groupPartition: audience.Key.Partition,
-                            courseId: courseLink.CourseId,
-                            lessonType: _schedule.Get(lesson.LessonId).Lesson.Type,
-                            dayIndex: topicIndex,
-                            dateTime: lesson.DateTime)),
+                        ResolveSessionTopic,
                         TopicGroups);
                     var labelledLocal = arrangedAudience.Local.Select(lesson =>
                         {

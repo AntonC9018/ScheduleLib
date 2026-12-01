@@ -896,6 +896,152 @@ public sealed class RegistryLabDestinationTests
                 or RegistrySyncDiagnosticKind.AttendanceStudentsNotInRegistry);
     }
 
+    [Fact]
+    public async Task CombinedDestinationMergesSameSpacetimeCursAndLabSessionsAndPreservesPartialAttendance()
+    {
+        var builder = new ScheduleBuilder();
+        builder.GroupParseContext = GroupParseContext.Create(new()
+        {
+            CurrentStudyYear = new(2026),
+        });
+        var course = builder.Course("Securitatea aplicațiilor web și mobile");
+        var i2401 = builder.Group("I2401");
+        var ia2401 = builder.Group("IA2401");
+        var ia2402 = builder.Group("IA2402");
+        var teacher = builder.Teacher("Anton Curmanschii");
+        var cursRoom = builder.Room("214/4");
+        var labRoom = builder.Room("251/4");
+
+        builder.RegularLesson(lesson =>
+        {
+            lesson.Course(course);
+            lesson.Group(i2401);
+            lesson.Type(LessonType.Curs);
+            lesson.DayOfWeek(DayOfWeek.Friday);
+            lesson.TimeSlot(new TimeSlot(4));
+            lesson.Room(cursRoom);
+            lesson.Teacher(teacher);
+        });
+        builder.RegularLesson(lesson =>
+        {
+            lesson.Course(course);
+            lesson.Groups([ia2401, ia2402]);
+            lesson.Specialization(Specialization.DezvoltareaAplicatiilor);
+            lesson.Type(LessonType.Curs);
+            lesson.DayOfWeek(DayOfWeek.Friday);
+            lesson.TimeSlot(new TimeSlot(4));
+            lesson.Room(cursRoom);
+            lesson.Teacher(teacher);
+        });
+        builder.RegularLesson(lesson =>
+        {
+            lesson.Course(course);
+            lesson.Group(i2401);
+            lesson.Type(LessonType.Lab);
+            lesson.DayOfWeek(DayOfWeek.Friday);
+            lesson.TimeSlot(new TimeSlot(5));
+            lesson.Room(labRoom);
+            lesson.Teacher(teacher);
+        });
+        builder.RegularLesson(lesson =>
+        {
+            lesson.Course(course);
+            lesson.Groups([ia2401, ia2402]);
+            lesson.Specialization(Specialization.DezvoltareaAplicatiilor);
+            lesson.Type(LessonType.Lab);
+            lesson.DayOfWeek(DayOfWeek.Friday);
+            lesson.TimeSlot(new TimeSlot(5));
+            lesson.Room(labRoom);
+            lesson.Teacher(teacher);
+        });
+
+        var schedule = builder.Build();
+        var services = new ServiceCollection();
+        AppConfiguration.ConfigureServices(services);
+        FixedSchedule.Register(services, schedule);
+        await using var provider = AppConfiguration.BuildServiceProvider(services);
+        AppConfiguration.ConfigureLayeredConfig(provider);
+        var unusedSource = new ScheduleSource(DataDirectory: AppContext.BaseDirectory);
+        var owner = new TeacherLayerConfig
+        {
+            TeacherName = NameHelper.Parse(TestProfiles.Owner),
+        };
+        await using var scope = await HostScope<LoadedSchedule>.Open(
+            provider,
+            inputs => inputs.Add(unusedSource)
+                .Add(owner),
+            CancellationToken.None);
+
+        var combinedUri = new Uri("https://registry.test/i-ia24-sawm");
+        var combinedEvalUri = new Uri("https://registry.test/i-ia24-sawm-eval");
+        var combinedPartition = new GroupPartitionKey(SubGroup.All, Specialization.DezvoltareaAplicatiilor);
+        var combinedLink = new GroupLink(
+            new FoundGroups
+            {
+                Value = [i2401, ia2401, ia2402],
+                IsWildcard = true,
+                IsCombined = true,
+            },
+            combinedPartition,
+            uri: combinedUri,
+            evaluationUri: combinedEvalUri);
+        var navigator = new Navigator(course, combinedLink, []);
+        navigator.UseSyntheticRoster = true;
+        navigator.Rosters[combinedLink.Uri] = ["Student Unu", "Student Doi"];
+
+        // Supply attendance ONLY for the DA cohort (IA2401+IA2402), leaving I2401 (member 0) empty.
+        var attendanceBuilder = new AllStudentAttendanceListBuilder();
+        var labKey = new StudentsLookupKey(
+            groups: [ia2401, ia2402],
+            groupPartition: combinedPartition,
+            courseId: course,
+            lessonType: LessonType.Lab);
+        attendanceBuilder.List(
+            labKey,
+            list =>
+            {
+                var student = list.Student(NameHelper.Parse("Student Doi"));
+                student.Day(Attendance.MotivatedAbsent);
+            });
+        var attendance = attendanceBuilder.Build();
+
+        var diagnostics = new RegistrySyncDiagnostics();
+        var handler = scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
+        var lessonFilterProvider = scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>();
+        var lessonFilter = lessonFilterProvider.Get();
+        var plan = await handler.Plan(
+            new()
+            {
+                Navigator = navigator,
+                Attendance = attendance,
+                HasAttendanceSources = true,
+                LessonTopics = new IndexedTopics(),
+                Semester = Semester.Sem1,
+                Diagnostics = diagnostics,
+                LessonFilter = lessonFilter,
+            },
+            explicitApply: true);
+
+        var firstFridayDate = plan.Min(action => action.Date.Date);
+        var firstDayActions = plan
+            .Where(action => action.Date.Date == firstFridayDate)
+            .OrderBy(action => action.Date)
+            .ToArray();
+
+        // Exactly 2 physical sessions (1 Curs + 1 Lab), not 4 duplicates.
+        Assert.Equal(expected: 2, actual: firstDayActions.Length);
+        Assert.Contains(expectedSubstring: "I2401 (ro)", actualString: firstDayActions[0].Topic);
+        Assert.Contains(expectedSubstring: "IA2401 (ro), IA2402 (ro)", actualString: firstDayActions[0].Topic);
+        Assert.Contains(expectedSubstring: "I2401 (ro)", actualString: firstDayActions[1].Topic);
+        Assert.Contains(expectedSubstring: "IA2401 (ro), IA2402 (ro)", actualString: firstDayActions[1].Topic);
+
+        // Execute the merged Lab action and verify IA2401/IA2402 attendance survived even though I2401 had none.
+        await firstDayActions[1].Execute(CancellationToken.None);
+        Assert.Equal(
+            expected: new[] { "", "am" },
+            actual: Assert.Single(navigator.SubmittedMarks));
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);

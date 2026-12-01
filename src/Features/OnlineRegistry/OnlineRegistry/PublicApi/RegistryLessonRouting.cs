@@ -38,6 +38,19 @@ internal static class RegistryLessonRouting
                     return true;
                 }
 
+                if (filter.Groups.IsCombined)
+                {
+                    if (CombinedSpecializationAudience.MatchesLesson(
+                            parameters.Schedule,
+                            filter.CourseId,
+                            targetPartition: filter.GroupPartition,
+                            id,
+                            lessonPartition: lessonPartition))
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             })
             .ToHashSet();
@@ -104,6 +117,18 @@ internal static class RegistryLessonRouting
             if (ContainsPartition(destination: filter.GroupPartition, source: partition))
             {
                 lessons.Add(id);
+            }
+            else if (filter.Groups.IsCombined)
+            {
+                if (CombinedSpecializationAudience.MatchesLesson(
+                        parameters.Schedule,
+                        filter.CourseId,
+                        targetPartition: filter.GroupPartition,
+                        id,
+                        lessonPartition: partition))
+                {
+                    lessons.Add(id);
+                }
             }
         }
         return new(lessons.ToList(), filter.GroupPartition);

@@ -511,15 +511,15 @@ internal sealed class RegistryTargetCoverage(
                         return false;
                     }
 
-                    var withSourceAudience = candidate.Lesson.WithGroupsAndSubGroup(
-                        source.Lesson.Groups,
-                        source.Lesson.SubGroup);
-                    if (withSourceAudience != source.Lesson)
+                    if (!SharedLessonSession.MatchesPhysicalEvent(
+                            first: source.Lesson,
+                            second: candidate.Lesson,
+                            allowDifferentSpecialization: false))
                     {
                         return false;
                     }
 
-                    if (SameDate(first: source, second: candidate))
+                    if (SharedLessonSession.HasSameScheduleTime(first: source, second: candidate))
                     {
                         return true;
                     }
@@ -551,31 +551,6 @@ internal sealed class RegistryTargetCoverage(
         }
 
         if (first.QualificationType == second.QualificationType)
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool SameDate(AnyLessonAccessor first, AnyLessonAccessor second)
-    {
-        if (first.Weekly is { } weekly && second.Weekly is { } otherWeekly)
-        {
-            if (weekly.Date == otherWeekly.Date)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        if (!(first.OneTime is { } oneTime && second.OneTime is { } otherOneTime))
-        {
-            return false;
-        }
-
-        if (oneTime.Date == otherOneTime.Date)
         {
             return true;
         }

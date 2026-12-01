@@ -1,8 +1,11 @@
 using AngleSharp.Html.Parser;
+using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.Builders;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.ScheduleDefaults;
+using ScheduleLib.Scraping.Common;
+using ScheduleLib.Scraping.Common.Config;
 using Tests.ScheduleCommon;
 
 namespace ScheduleLib.Tests.OnlineRegistry;
@@ -158,7 +161,7 @@ public sealed class CombinedGroupMatchingTests
         fixture.Add("IAFR2405");
         fixture.Add("I2406");
         fixture.Builder.Groups.Ref(7).QualificationType = QualificationType.Master;
-        var result = Match(fixture, "I_IA24(SAWM)");
+        var result = Match(fixture, "I_IA24(SAWM)ru");
         Assert.Equal(
             expected: new[]
             {
@@ -210,14 +213,237 @@ public sealed class CombinedGroupMatchingTests
     }
 
     [Fact]
-    public void CombinedMissingLanguageSkipsAmbiguousParents()
+    public void CombinedMissingLanguageDefaultsToRomanianParents()
     {
         var fixture = new Fixture();
         fixture.Add("I2401(ru)");
         fixture.Add("IA2402");
-        var collection = Match(fixture, "I_IA24(SAWM)");
-        System.Collections.IEnumerable collection2 = collection;
-        Assert.Empty(collection2);
+        var result = Match(fixture, "I_IA24(SAWM)");
+        Assert.Equal(
+            expected: new[]
+            {
+                new GroupId(1),
+            },
+            actual: result.ToArray());
+    }
+
+    [Fact]
+    public void OrdinaryWildcardDefaultsMissingLanguageToRomanian()
+    {
+        var fixture = new Fixture();
+        fixture.Add("IA2401", specialization: Specialization.DJ);
+        fixture.Add("IA2402", specialization: Specialization.DJ);
+        fixture.Add("IA2403(ru)", specialization: Specialization.DJ);
+        fixture.Add("IA2404(ru)", specialization: Specialization.DJ);
+
+        var romanian = Match(fixture, "IA24(RVA)");
+        Assert.Equal(
+            expected: new[]
+            {
+                new GroupId(0),
+                new GroupId(1),
+            },
+            actual: romanian.ToArray());
+
+        var russian = Match(fixture, "IA24(RVA)ru");
+        Assert.Equal(
+            expected: new[]
+            {
+                new GroupId(2),
+                new GroupId(3),
+            },
+            actual: russian.ToArray());
+    }
+
+    [Fact]
+    public void NumberedMissingLanguageStillMatchesRussianParent()
+    {
+        var fixture = new Fixture();
+        fixture.Add("DJ2501", specialization: Specialization.All);
+        fixture.Add("DJ2502(ru)", specialization: Specialization.All);
+
+        var matched = Match(fixture, "DJ2502(I)");
+        Assert.Equal(
+            expected: new[]
+            {
+                new GroupId(1),
+            },
+            actual: matched.ToArray());
+    }
+
+    [Fact]
+    public void CombinedSpecializationAdmitsUnsplitWholeGroupAndExcludesSplitOrElectiveWholeGroups()
+    {
+        var fixture = new Fixture();
+        // I2401: compulsory whole-group SAWM, no specialization split and no co-scheduled alternative.
+        fixture.Add("I2401", specialization: Specialization.All);
+        // IA2401: DA specialization SAWM.
+        fixture.Add("IA2401", specialization: Specialization.DezvoltareaAplicatiilor);
+        // IA2402: has both a DA lesson and an unrelated whole-group lesson -> split group, whole-group excluded.
+        fixture.Add("IA2402", specialization: Specialization.DezvoltareaAplicatiilor);
+        var ia2402 = new GroupId(2);
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Group(ia2402);
+            lesson.Course(fixture.Course);
+            lesson.DayOfWeek(DayOfWeek.Tuesday);
+            lesson.TimeSlot(TimeSlot.First);
+            lesson.Type(LessonType.Lab);
+            lesson.Specialization(Specialization.All);
+        });
+        // I2403: whole-group SAWM co-scheduled with an alternative course in the same slot -> excluded.
+        fixture.Add("I2403", specialization: Specialization.All);
+        var i2403 = new GroupId(3);
+        var i2403Slot = fixture.Builder.WeeklyLessons.Ref(4).Data.Date.TimeSlot!.Value;
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Group(i2403);
+            lesson.Course(fixture.OtherCourse);
+            lesson.DayOfWeek(DayOfWeek.Monday);
+            lesson.TimeSlot(i2403Slot);
+            lesson.Type(LessonType.Lab);
+            lesson.Specialization(Specialization.All);
+        });
+        // I2402(ru): Russian whole-group SAWM -> excluded by Romanian default.
+        fixture.Add("I2402(ru)", specialization: Specialization.All);
+
+        var schedule = fixture.Build();
+        var group = Parse("I_IA24(SAWM)");
+        var partition = Resolver.Resolve(group);
+        var parents = GroupsNavigator.FindGroupMatch(
+            schedule,
+            fixture.Course,
+            partition,
+            group);
+        Assert.Equal(
+            expected: new[]
+            {
+                new GroupId(0),
+                new GroupId(1),
+                new GroupId(2),
+            },
+            actual: parents.ToArray());
+
+        var selection = RegistryLessonRouting.Candidates(
+            new BuiltRegistryConfig
+            {
+                Credentials = new ValueCredentialsSource
+                {
+                    Value = new Credentials
+                    {
+                        Login = "synthetic",
+                        Password = "synthetic",
+                    },
+                },
+                ExtraLessonInstanceAction = ExtraLessonInstanceAction.LeaveAlone,
+                EquationCommandsDerivation = new AnyDayDerivation(),
+                CommandProcessingConfig = CommandProcessingConfig.DryRun,
+            },
+            new LessonMatchParams(
+                new LessonSearchFilter(
+                    fixture.Course,
+                    new FoundGroups
+                    {
+                        IsWildcard = true,
+                        IsCombined = true,
+                        Value = parents,
+                    },
+                    partition),
+                schedule.CreateScheduleLookup(),
+                schedule));
+
+        // I2401 whole-group (lesson 0), IA2401 DA (lesson 1), IA2402 DA (lesson 2).
+        // Excludes IA2402 whole-group (lesson 3) and I2403 co-scheduled elective (lesson 4).
+        var i2401Lesson = new WeeklyLessonId(0).AsAny();
+        var ia2401Lesson = new WeeklyLessonId(1).AsAny();
+        var ia2402DaLesson = new WeeklyLessonId(2).AsAny();
+        var ia2402WholeLesson = new WeeklyLessonId(3).AsAny();
+        var i2403ElectiveLesson = new WeeklyLessonId(4).AsAny();
+        Assert.Equal(expected: 3, actual: selection.Lessons.Count);
+        Assert.Contains(i2401Lesson, selection.Lessons);
+        Assert.Contains(ia2401Lesson, selection.Lessons);
+        Assert.Contains(ia2402DaLesson, selection.Lessons);
+        Assert.DoesNotContain(ia2402WholeLesson, selection.Lessons);
+        Assert.DoesNotContain(i2403ElectiveLesson, selection.Lessons);
+    }
+
+    [Fact]
+    public void LectureAudienceScopesCrossSpecializationToDestinationParentsOnly()
+    {
+        var fixture = new Fixture();
+        var teacher = fixture.Builder.Teacher("Pleșca Natalia");
+        var roomRo = fixture.Builder.Room("214/4");
+        var roomRu = fixture.Builder.Room("113/4");
+        var i2401 = fixture.Builder.Group("I2401");
+        var ia2401 = fixture.Builder.Group("IA2401");
+        var ia2402 = fixture.Builder.Group("IA2402");
+        var i2402Ru = fixture.Builder.Group("I2402(ru)");
+        var ia2403Ru = fixture.Builder.Group("IA2403(ru)");
+        var ia2404Ru = fixture.Builder.Group("IA2404(ru)");
+
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Group(i2401);
+            lesson.Course(fixture.Course);
+            lesson.Teacher(teacher);
+            lesson.Room(roomRo);
+            lesson.DayOfWeek(DayOfWeek.Friday);
+            lesson.TimeSlot(new TimeSlot(4));
+            lesson.Type(LessonType.Curs);
+            lesson.Specialization(Specialization.All);
+        });
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Groups([ia2401, ia2402]);
+            lesson.Course(fixture.Course);
+            lesson.Teacher(teacher);
+            lesson.Room(roomRo);
+            lesson.DayOfWeek(DayOfWeek.Friday);
+            lesson.TimeSlot(new TimeSlot(4));
+            lesson.Type(LessonType.Curs);
+            lesson.Specialization(Specialization.DezvoltareaAplicatiilor);
+        });
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Group(i2402Ru);
+            lesson.Course(fixture.Course);
+            lesson.Teacher(teacher);
+            lesson.Room(roomRu);
+            lesson.DayOfWeek(DayOfWeek.Thursday);
+            lesson.TimeSlot(new TimeSlot(4));
+            lesson.Type(LessonType.Curs);
+            lesson.Specialization(Specialization.All);
+        });
+        fixture.Builder.RegularLesson(lesson =>
+        {
+            lesson.Groups([ia2403Ru, ia2404Ru]);
+            lesson.Course(fixture.Course);
+            lesson.Teacher(teacher);
+            lesson.Room(roomRu);
+            lesson.DayOfWeek(DayOfWeek.Thursday);
+            lesson.TimeSlot(new TimeSlot(4));
+            lesson.Type(LessonType.Curs);
+            lesson.Specialization(Specialization.DezvoltareaAplicatiilor);
+        });
+        var schedule = fixture.Build();
+
+        var roLessonId = new WeeklyLessonId(0).AsAny();
+        var roScope = RegistryLectureAudience.Format(
+            schedule,
+            roLessonId,
+            destinationGroups: [i2401, ia2401, ia2402]);
+        Assert.Equal(
+            expected: "I2401 (ro), IA2401 (ro), IA2402 (ro) /spec:DezvoltareaAplicatiilor",
+            actual: roScope);
+
+        var ruLessonId = new WeeklyLessonId(3).AsAny();
+        var ruScope = RegistryLectureAudience.Format(
+            schedule,
+            ruLessonId,
+            destinationGroups: [ia2403Ru, ia2404Ru]);
+        Assert.Equal(
+            expected: "IA2403 (ru), IA2404 (ru) /spec:DezvoltareaAplicatiilor",
+            actual: ruScope);
     }
 
     [Fact]
@@ -454,13 +680,14 @@ public sealed class CombinedGroupMatchingTests
         fixture.Add("IA2402(ru)");
         fixture.Add("DJ2401(ru)");
         var schedule = fixture.Build();
-        var group = Parse("I_IA24(SAWM)");
+        var group = Parse("I_IA24(SAWM)ru");
 
         var parents = GroupsNavigator.FindGroupMatch(
             schedule,
             fixture.Course,
             Resolver.Resolve(group),
             group);
+        Assert.Equal(expected: 2, actual: parents.Count);
         var groups = new FoundGroups
         {
             IsWildcard = true,
@@ -960,7 +1187,7 @@ public sealed class CombinedGroupMatchingTests
     {
         public readonly ScheduleBuilder Builder = new();
         public readonly CourseId Course;
-        private readonly CourseId _otherCourse;
+        public readonly CourseId OtherCourse;
         private int _slot;
 
         public Fixture()
@@ -971,7 +1198,7 @@ public sealed class CombinedGroupMatchingTests
             });
             Builder.EnableLookupModule();
             Course = Builder.Course("Synthetic elective");
-            _otherCourse = Builder.Course("Unrelated synthetic course");
+            OtherCourse = Builder.Course("Unrelated synthetic course");
         }
 
         public Schedule Build()
@@ -993,7 +1220,7 @@ public sealed class CombinedGroupMatchingTests
                 CourseId course;
                 if (otherCourse)
                 {
-                    course = _otherCourse;
+                    course = OtherCourse;
                 }
                 else
                 {

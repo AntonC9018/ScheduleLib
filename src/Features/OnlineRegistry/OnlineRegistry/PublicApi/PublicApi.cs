@@ -346,7 +346,16 @@ public sealed class GroupsNavigator
         var eligibleParents = new HashSet<GroupId>();
         foreach (var lesson in schedule.EnumerateAllLessons())
         {
-            if (lesson.Lesson.Course != course || lesson.Lesson.GroupPartitionKey != partition)
+            if (!schedule.IsLessonActive(lesson.Id))
+            {
+                continue;
+            }
+            if (!CombinedSpecializationAudience.MatchesLesson(
+                    schedule,
+                    course,
+                    targetPartition: partition,
+                    lesson.Id,
+                    lessonPartition: lesson.Lesson.GroupPartitionKey))
             {
                 continue;
             }
@@ -356,23 +365,15 @@ public sealed class GroupsNavigator
             }
         }
 
+        var languageConstraint = RegistryLanguageConstraint.FromRegistryGroup(in group);
         var ret = new LessonGroups();
-        var languages = new HashSet<Language>();
         foreach (var candidate in schedule.EnumerateGroups())
         {
-            if (eligibleParents.Contains(candidate.Id) && IsMatch(candidate.Item, group))
+            if (eligibleParents.Contains(candidate.Id)
+                && IsMatch(candidate.Item, in group, languageConstraint))
             {
                 ret.Add(candidate.Id);
-                languages.Add(candidate.Item.Language);
             }
-        }
-        if (group.Language is not null)
-        {
-            return ret;
-        }
-        if (languages.Count != 1)
-        {
-            return new LessonGroups();
         }
         return ret;
     }
@@ -387,9 +388,10 @@ public sealed class GroupsNavigator
         {
             return ret;
         }
+        var languageConstraint = RegistryLanguageConstraint.FromRegistryGroup(in g);
         foreach (var g1 in schedule.EnumerateGroups())
         {
-            if (IsMatch(g1.Item, g))
+            if (IsMatch(g1.Item, in g, languageConstraint))
             {
                 ret.Add(g1.Id);
             }
@@ -425,7 +427,7 @@ public sealed class GroupsNavigator
             cohortSearch.GroupNumber = null;
             cohortSearch.Language = null;
             var cohort = schedule.EnumerateGroups()
-                .Where(candidate => IsMatch(candidate.Item, cohortSearch))
+                .Where(candidate => IsMatch(candidate.Item, in cohortSearch, RegistryLanguageConstraint.Any))
                 .ToArray();
             // Do not infer shared audiences when an intake has multiple parents of one language.
             if (cohort.Any(candidate => candidate.Item.Language == Language.None)
@@ -488,7 +490,10 @@ public sealed class GroupsNavigator
         return new LessonGroups();
     }
 
-    private static bool IsMatch(Group a, in GroupForSearch b)
+    private static bool IsMatch(
+        Group a,
+        in GroupForSearch b,
+        RegistryLanguageConstraint languageConstraint)
     {
         bool facultyMatches = RegistryFacultyLabels.Matches(b.FacultyName, a.Faculty.Name);
         if (!facultyMatches)
@@ -522,15 +527,63 @@ public sealed class GroupsNavigator
             return false;
         }
 
-        if (b.Language is { } language)
+        if (!languageConstraint.Matches(a.Language))
         {
-            if (a.Language != language)
-            {
-                return false;
-            }
+            return false;
         }
 
         return true;
+    }
+}
+
+internal enum RegistryLanguageConstraintKind
+{
+    Any,
+    Exact,
+    EnglishOrRomanian,
+}
+
+internal readonly record struct RegistryLanguageConstraint(
+    RegistryLanguageConstraintKind Kind,
+    Language Language = Language.None)
+{
+    public static RegistryLanguageConstraint Any => new(RegistryLanguageConstraintKind.Any);
+
+    public static RegistryLanguageConstraint EnglishOrRomanian =>
+        new(RegistryLanguageConstraintKind.EnglishOrRomanian);
+
+    public static RegistryLanguageConstraint Exact(Language language) =>
+        new(RegistryLanguageConstraintKind.Exact, language);
+
+    public bool Matches(Language actual)
+    {
+        return Kind switch
+        {
+            RegistryLanguageConstraintKind.Any => true,
+            RegistryLanguageConstraintKind.Exact => actual == Language,
+            RegistryLanguageConstraintKind.EnglishOrRomanian => actual is Language.En or Language.Ro,
+            _ => false,
+        };
+    }
+
+    public static RegistryLanguageConstraint FromRegistryGroup(in GroupForSearch group)
+    {
+        if (group.Language is { } explicitLanguage)
+        {
+            return Exact(explicitLanguage);
+        }
+
+        if (group.GroupNumber is not null)
+        {
+            return Any;
+        }
+
+        if (group.SubGroupName.Span.Equals(SpecialSubGroups.Eng.Value, StringComparison.OrdinalIgnoreCase))
+        {
+            return EnglishOrRomanian;
+        }
+
+        return Exact(Language.Ro);
     }
 }
 

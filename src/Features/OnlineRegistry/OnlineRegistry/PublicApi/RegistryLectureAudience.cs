@@ -2,7 +2,10 @@ namespace ScheduleLib.OnlineRegistry;
 
 internal static class RegistryLectureAudience
 {
-    internal static string Format(Schedule schedule, AnyLessonId id)
+    internal static string Format(
+        Schedule schedule,
+        AnyLessonId id,
+        LessonGroups? destinationGroups = null)
     {
         var source = schedule.Get(id);
         var scopes = new List<string>
@@ -12,7 +15,7 @@ internal static class RegistryLectureAudience
                 source.Lesson.Groups,
                 source.Lesson.GroupPartitionKey),
         };
-        if (source.Lesson.SubGroup != SubGroup.All && !source.Lesson.SubGroup.IsLanguageSubGroup())
+        if (!SharedLessonSession.IsMergeableSubGroup(source.Lesson.SubGroup))
         {
             return scopes[0];
         }
@@ -29,15 +32,35 @@ internal static class RegistryLectureAudience
                 {
                     return false;
                 }
-                if (candidate.Lesson.SubGroup != SubGroup.All && !candidate.Lesson.SubGroup.IsLanguageSubGroup())
+                if (!SharedLessonSession.IsMergeableSubGroup(candidate.Lesson.SubGroup))
                 {
                     return false;
                 }
 
-                var withSourceAudience = candidate.Lesson.WithGroupsAndSubGroup(
-                    source.Lesson.Groups,
-                    source.Lesson.SubGroup);
-                if (withSourceAudience.Equals(source.Lesson))
+                bool AllowsDifferentSpecialization()
+                {
+                    if (destinationGroups is not { } allowed)
+                    {
+                        return false;
+                    }
+
+                    if (candidate.Lesson.Groups.IsEmpty)
+                    {
+                        return false;
+                    }
+
+                    if (candidate.Lesson.Groups.IsSubSetOf(allowed))
+                    {
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                if (SharedLessonSession.MatchesPhysicalEvent(
+                        first: source.Lesson,
+                        second: candidate.Lesson,
+                        allowDifferentSpecialization: AllowsDifferentSpecialization()))
                 {
                     return true;
                 }
@@ -50,32 +73,7 @@ internal static class RegistryLectureAudience
                 continue;
             }
 
-            bool MatchesLessonDate()
-            {
-                if (source.Weekly is { } weekly
-                    && candidate.Weekly is { } otherWeekly
-                    && weekly.Date == otherWeekly.Date)
-                {
-                    return true;
-                }
-                if (source.OneTime is not { } oneTime)
-                {
-                    return false;
-                }
-                if (candidate.OneTime is not { } otherOneTime)
-                {
-                    return false;
-                }
-
-                if (oneTime.Date == otherOneTime.Date)
-                {
-                    return true;
-                }
-
-                return false;
-            }
-
-            var sameTime = MatchesLessonDate();
+            var sameTime = SharedLessonSession.HasSameScheduleTime(first: source, second: candidate);
             if (!sameTime || candidate.Lesson.Groups.IsSetEquals(source.Lesson.Groups))
             {
                 continue;
