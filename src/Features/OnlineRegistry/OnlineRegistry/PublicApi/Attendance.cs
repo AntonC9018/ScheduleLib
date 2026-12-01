@@ -512,12 +512,16 @@ public readonly struct AllStudentAttendanceListBuilder()
 
                 var attendance = new AttendanceLists(perLessonBuilder.DrainToImmutable());
                 ImmutableArray<AttendanceDate>? filteredDates = null;
+                ImmutableArray<int>? sourceColumnIndexes = null;
                 if (x.Dates is { } dates)
                 {
-                    filteredDates = lessonTypes.Select((type, index) => (Type: type, Index: index))
-                        .Where(column => column.Type == lessonType)
-                        .Select(column => dates[column.Index])
+                    var typeColumnIndexes = Enumerable.Range(start: 0, count: lessonTypes.Length)
+                        .Where(index => lessonTypes[index] == lessonType)
                         .ToImmutableArray();
+                    filteredDates = typeColumnIndexes
+                        .Select(index => dates[index])
+                        .ToImmutableArray();
+                    sourceColumnIndexes = typeColumnIndexes;
                 }
 
                 var value = new StudentAttendanceList.BetterAttendances(
@@ -525,7 +529,8 @@ public readonly struct AllStudentAttendanceListBuilder()
                     StudentNames: namesDb,
                     Dates: filteredDates,
                     SheetName: x.SheetName,
-                    SourceSheetId: sourceSheetId);
+                    SourceSheetId: sourceSheetId,
+                    SourceColumnIndexes: sourceColumnIndexes);
                 map.Add(lessonKey, value);
             }
         }
@@ -554,7 +559,8 @@ public readonly struct StudentAttendanceList
         string? SheetName = null,
         ImmutableDictionary<DateTime, int>? BoundColumnsByOccurrence = null,
         bool IsLabMergeProjection = false,
-        int? SourceSheetId = null);
+        int? SourceSheetId = null,
+        ImmutableArray<int>? SourceColumnIndexes = null);
 
     private readonly record struct ParentAttendance(
         StudentsLookupKey SourceKey,

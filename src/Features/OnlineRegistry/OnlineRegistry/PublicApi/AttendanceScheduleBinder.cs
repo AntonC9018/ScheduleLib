@@ -27,6 +27,12 @@ internal static class AttendanceScheduleBinder
         int SliceIndex,
         int SliceColumnIndex);
 
+    private readonly record struct SplitSheetColumn(
+        int WorksheetColumnIndex,
+        AttendanceDate Date,
+        LessonType LessonType,
+        SplitColumnOwner Owner);
+
     private readonly record struct SingleDateBindingContext(
         List<EffectiveSlot> DaySlots,
         List<SheetColumn> DayColumns,
@@ -325,25 +331,38 @@ internal static class AttendanceScheduleBinder
                 out _,
                 out _);
 
-            var combinedDates = ImmutableArray.CreateBuilder<AttendanceDate>();
-            var combinedTypes = ImmutableArray.CreateBuilder<LessonType>();
-            var columnOwners = new List<SplitColumnOwner>();
+            // Untimed columns bind by their position relative to timed anchors,
+            // so the slices are recombined in their original worksheet order.
+            var splitColumns = new List<SplitSheetColumn>();
             for (int sliceIndex = 0; sliceIndex < splitGroup.Count; sliceIndex++)
             {
                 var slice = splitGroup[sliceIndex];
                 var sliceDates = slice.Value.Dates!.Value;
+                var sourceColumnIndexes = slice.Value.SourceColumnIndexes;
                 for (int col = 0; col < sliceDates.Length; col++)
                 {
-                    combinedDates.Add(sliceDates[col]);
-                    combinedTypes.Add(slice.Key.LessonType);
-                    columnOwners.Add(new SplitColumnOwner(SliceIndex: sliceIndex, SliceColumnIndex: col));
+                    int worksheetColumnIndex = sourceColumnIndexes?[col] ?? splitColumns.Count;
+                    var owner = new SplitColumnOwner(SliceIndex: sliceIndex, SliceColumnIndex: col);
+                    splitColumns.Add(new SplitSheetColumn(
+                        WorksheetColumnIndex: worksheetColumnIndex,
+                        Date: sliceDates[col],
+                        LessonType: slice.Key.LessonType,
+                        Owner: owner));
                 }
             }
 
+            splitColumns.Sort((left, right) => left.WorksheetColumnIndex.CompareTo(right.WorksheetColumnIndex));
+            var combinedDates = splitColumns
+                .Select(column => column.Date)
+                .ToImmutableArray();
+            var combinedTypes = splitColumns
+                .Select(column => column.LessonType)
+                .ToImmutableArray();
+
             var syntheticSheet = splitGroup[0].Value with
             {
-                Dates = combinedDates.ToImmutable(),
-                ColumnLessonTypes = combinedTypes.ToImmutable(),
+                Dates = combinedDates,
+                ColumnLessonTypes = combinedTypes,
             };
             var boundCombined = BindColumnsToSlots(
                 schedule,
@@ -360,7 +379,7 @@ internal static class AttendanceScheduleBinder
 
             foreach (var pair in boundCombined)
             {
-                var owner = columnOwners[pair.Value];
+                var owner = splitColumns[pair.Value].Owner;
                 perSliceBound[owner.SliceIndex][pair.Key.DateTime] = owner.SliceColumnIndex;
             }
 
