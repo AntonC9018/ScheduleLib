@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using ScheduleLib.Dates;
 
 namespace ScheduleLib.OnlineRegistry;
 
@@ -24,15 +25,18 @@ internal readonly record struct LessonMatchParams
     public readonly LessonSearchFilter Filter;
     public readonly ScheduleLookup Lookup;
     public readonly Schedule Schedule;
+    public readonly IWeeklyScheduledDateProvider? WeeklyDateProvider;
 
     public LessonMatchParams(
         LessonSearchFilter filter,
         ScheduleLookup lookup,
-        Schedule schedule)
+        Schedule schedule,
+        IWeeklyScheduledDateProvider? weeklyDateProvider = null)
     {
         Filter = filter;
         Lookup = lookup;
         Schedule = schedule;
+        WeeklyDateProvider = weeklyDateProvider;
     }
 }
 
@@ -189,7 +193,13 @@ internal static class MatchLessonHelper
             var lesson = p.Schedule.Get(lessonId);
             if (p.Filter.Groups.IsCombined)
             {
-                if (lesson.Lesson.GroupPartitionKey != groupPartition)
+                if (!CombinedSpecializationAudience.MatchesLesson(
+                        p.Schedule,
+                        p.Filter.CourseId,
+                        targetPartition: groupPartition,
+                        lessonId,
+                        lessonPartition: lesson.Lesson.GroupPartitionKey,
+                        weeklyDateProvider: p.WeeklyDateProvider))
                 {
                     continue;
                 }

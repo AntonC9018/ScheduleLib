@@ -155,6 +155,8 @@ public sealed class StudentAttendanceListBuilder()
     private readonly HashSet<Name> _allNames = new();
     private List<LessonType>? _lessonTypesPerDay = null;
     private List<AttendanceDate>? _datesPerDay = null;
+    private string? _sheetName = null;
+    private bool _splitTypedDatedColumns = false;
 
     private const int NoMaxCount = -1;
     private int _maxCountHint = NoMaxCount;
@@ -163,9 +165,21 @@ public sealed class StudentAttendanceListBuilder()
     {
         _lessonTypesPerDay = null;
         _datesPerDay = null;
+        _sheetName = null;
+        _splitTypedDatedColumns = false;
         _allNames.Clear();
         _students.Clear();
         _maxCountHint = NoMaxCount;
+    }
+
+    public void SetSheetName(string sheetName)
+    {
+        _sheetName = sheetName;
+    }
+
+    internal void EnableTypedDatedColumnSplit()
+    {
+        _splitTypedDatedColumns = true;
     }
 
     public void AddLessonTypes(ReadOnlySpan<LessonType> lessonTypes)
@@ -204,12 +218,16 @@ public sealed class StudentAttendanceListBuilder()
         public readonly AttendanceLists Attendance;
         public readonly ImmutableArray<LessonType>? LessonTypes;
         public readonly ImmutableArray<AttendanceDate>? Dates;
+        public readonly string? SheetName;
+        internal readonly bool SplitTypedDatedColumns;
 
         internal Result(
             ImmutableArray<Name> Names,
             AttendanceLists Attendance,
             ImmutableArray<LessonType>? LessonTypes,
-            ImmutableArray<AttendanceDate>? Dates)
+            ImmutableArray<AttendanceDate>? Dates,
+            string? SheetName = null,
+            bool SplitTypedDatedColumns = false)
         {
             Debug.Assert(Names.Length == Attendance.StudentCount);
             if (LessonTypes is { } lt)
@@ -225,6 +243,8 @@ public sealed class StudentAttendanceListBuilder()
             this.Attendance = Attendance;
             this.LessonTypes = LessonTypes;
             this.Dates = Dates;
+            this.SheetName = SheetName;
+            this.SplitTypedDatedColumns = SplitTypedDatedColumns;
         }
     }
 
@@ -333,7 +353,9 @@ public sealed class StudentAttendanceListBuilder()
                 n,
                 a,
                 lessonTypes,
-                dates);
+                dates,
+                _sheetName,
+                _splitTypedDatedColumns);
             return ret;
         }
     }
@@ -343,6 +365,11 @@ public readonly record struct AttendanceListEntry(StudentAttendanceListBuilder B
 
 public readonly struct AllStudentAttendanceListBuilder()
 {
+    private readonly record struct DeferredTypedSplit(
+        StudentsLookupKey Key,
+        StudentAttendanceListBuilder.Result Result,
+        NamesInDb Names);
+
     private readonly Dictionary<StudentsLookupKey, StudentAttendanceListBuilder> _values = new();
 
     public AttendanceListEntry TryList(StudentsLookupKey key)
@@ -372,11 +399,42 @@ public readonly struct AllStudentAttendanceListBuilder()
         Attendance? missingDaysFiller = null)
     {
         var map = new Dictionary<StudentsLookupKey, StudentAttendanceList.BetterAttendances>();
+        var deferredSplits = new List<DeferredTypedSplit>();
+        int nextSourceSheetId = 1;
+
         foreach (var (key, builder) in _values)
         {
             var x = builder.Build(missingDaysFiller);
             var namesDb = NamesInDb.Create(x.Names);
 
+            bool IsMixedDatedSheet()
+            {
+                if (key.LessonType != LessonType.None)
+                {
+                    return false;
+                }
+
+                if (x.Dates is null)
+                {
+                    return false;
+                }
+
+                if (x.SplitTypedDatedColumns)
+                {
+                    if (x.LessonTypes is { } types && types.Contains(LessonType.None))
+                    {
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                return true;
+            }
+
+            bool isMixedDatedSheet = IsMixedDatedSheet();
+
+            if (!isMixedDatedSheet)
             {
                 var lessonTypeNotInKey = key.LessonType == LessonType.None;
                 var lessonTypesSpecified = x.LessonTypes != null;
@@ -386,71 +444,109 @@ public readonly struct AllStudentAttendanceListBuilder()
                 }
             }
 
-            if (x.LessonTypes is { } lessonTypes)
+            if (!isMixedDatedSheet && x.LessonTypes is { })
             {
-                // TODO:
-                // the only immutable array allocation should happen here,
-                // it's also happening in StudentAttendanceListBuilder.Build
-                using var buffer = OneForEach
-                    .Enum<LessonType>()
-                    .RentArray<ImmutableArray<DayAttendanceList>.Builder?>();
-                var perLessonTypeBuilders = buffer.Span;
-                perLessonTypeBuilders.Clear();
-
-                for (int day = 0; day < lessonTypes.Length; day++)
-                {
-                    var lessonType = lessonTypes[day];
-                    ref var perLessonBuilder = ref perLessonTypeBuilders[lessonType];
-                    if (perLessonBuilder == null)
-                    {
-                        perLessonBuilder = ImmutableArray.CreateBuilder<DayAttendanceList>();
-                    }
-
-                    var attendanceList = x.Attendance.Day(day);
-                    perLessonBuilder.Add(attendanceList);
-                }
-
-                foreach (var lessonType in lessonTypes.Distinct())
-                {
-                    var perLessonBuilder = perLessonTypeBuilders[lessonType];
-                    Debug.Assert(perLessonBuilder != null);
-
-                    var lessonKey = key with
-                    {
-                        LessonType = lessonType,
-                    };
-
-                    var attendance = new AttendanceLists(perLessonBuilder.DrainToImmutable());
-                    ImmutableArray<AttendanceDate>? filteredDates = null;
-                    if (x.Dates is { } dates)
-                    {
-                        filteredDates = lessonTypes.Select((type, index) => (Type: type, Index: index))
-                            .Where(column => column.Type == lessonType)
-                            .Select(column => dates[column.Index])
-                            .ToImmutableArray();
-                    }
-
-                    var value = new StudentAttendanceList.BetterAttendances(
-                        Attendance: attendance,
-                        StudentNames: namesDb,
-                        Dates: filteredDates);
-                    map.Add(lessonKey, value);
-                }
+                deferredSplits.Add(new DeferredTypedSplit(key, x, namesDb));
             }
             else
             {
                 var value = new StudentAttendanceList.BetterAttendances(
                     Attendance: x.Attendance,
                     StudentNames: namesDb,
-                    Dates: x.Dates);
+                    Dates: x.Dates,
+                    ColumnLessonTypes: x.LessonTypes,
+                    SheetName: x.SheetName);
                 map.Add(key, value);
+            }
+        }
+
+        foreach (var split in deferredSplits)
+        {
+            var key = split.Key;
+            var x = split.Result;
+            var namesDb = split.Names;
+            var lessonTypes = x.LessonTypes!.Value;
+            int? sourceSheetId = null;
+            if (x.Dates is not null)
+            {
+                sourceSheetId = nextSourceSheetId;
+                nextSourceSheetId += 1;
+            }
+
+            // TODO:
+            // the only immutable array allocation should happen here,
+            // it's also happening in StudentAttendanceListBuilder.Build
+            using var buffer = OneForEach
+                .Enum<LessonType>()
+                .RentArray<ImmutableArray<DayAttendanceList>.Builder?>();
+            var perLessonTypeBuilders = buffer.Span;
+            perLessonTypeBuilders.Clear();
+
+            for (int day = 0; day < lessonTypes.Length; day++)
+            {
+                var lessonType = lessonTypes[day];
+                ref var perLessonBuilder = ref perLessonTypeBuilders[lessonType];
+                if (perLessonBuilder == null)
+                {
+                    perLessonBuilder = ImmutableArray.CreateBuilder<DayAttendanceList>();
+                }
+
+                var attendanceList = x.Attendance.Day(day);
+                perLessonBuilder.Add(attendanceList);
+            }
+
+            foreach (var lessonType in lessonTypes.Distinct())
+            {
+                var perLessonBuilder = perLessonTypeBuilders[lessonType];
+                Debug.Assert(perLessonBuilder != null);
+
+                var lessonKey = key with
+                {
+                    LessonType = lessonType,
+                };
+                if (map.ContainsKey(lessonKey))
+                {
+                    // A dedicated sheet for this exact audience and type takes precedence.
+                    continue;
+                }
+
+                var attendance = new AttendanceLists(perLessonBuilder.DrainToImmutable());
+                ImmutableArray<AttendanceDate>? filteredDates = null;
+                ImmutableArray<int>? sourceColumnIndexes = null;
+                if (x.Dates is { } dates)
+                {
+                    var typeColumnIndexes = Enumerable.Range(start: 0, count: lessonTypes.Length)
+                        .Where(index => lessonTypes[index] == lessonType)
+                        .ToImmutableArray();
+                    filteredDates = typeColumnIndexes
+                        .Select(index => dates[index])
+                        .ToImmutableArray();
+                    sourceColumnIndexes = typeColumnIndexes;
+                }
+
+                var value = new StudentAttendanceList.BetterAttendances(
+                    Attendance: attendance,
+                    StudentNames: namesDb,
+                    Dates: filteredDates,
+                    SheetName: x.SheetName,
+                    SourceSheetId: sourceSheetId,
+                    SourceColumnIndexes: sourceColumnIndexes);
+                map.Add(lessonKey, value);
             }
         }
         return new(map);
     }
 }
 
-internal readonly record struct StudentNameSource(StudentsLookupKey Key, NamesInDb Names);
+internal readonly record struct StudentNameSource(
+    StudentsLookupKey Key,
+    NamesInDb Names,
+    bool HasAttendanceData = true);
+
+public readonly record struct AttendanceDayWithNames(
+    StudentsLookupKey? SourceKey,
+    NamesInDb StudentNames,
+    DayAttendanceList Attendance);
 
 public readonly struct StudentAttendanceList
     : IEnumerable<KeyValuePair<StudentsLookupKey, StudentAttendanceList.BetterAttendances>>
@@ -458,9 +554,59 @@ public readonly struct StudentAttendanceList
     public readonly record struct BetterAttendances(
         AttendanceLists Attendance,
         NamesInDb StudentNames,
-        ImmutableArray<AttendanceDate>? Dates = null);
+        ImmutableArray<AttendanceDate>? Dates = null,
+        ImmutableArray<LessonType>? ColumnLessonTypes = null,
+        string? SheetName = null,
+        ImmutableDictionary<DateTime, int>? BoundColumnsByOccurrence = null,
+        bool IsLabMergeProjection = false,
+        int? SourceSheetId = null,
+        ImmutableArray<int>? SourceColumnIndexes = null);
 
-    private readonly record struct ParentAttendance(GroupId Parent, BetterAttendances Attendance);
+    /// <param name="IncludedRows">
+    /// Name indexes of the rows this source contributes, or <see langword="null"/> for every row.
+    /// A shared sheet drops the rows of students owned by a parent's own sheet.
+    /// </param>
+    private readonly record struct ParentAttendance(
+        StudentsLookupKey SourceKey,
+        LessonGroups CoveredParents,
+        BetterAttendances Attendance,
+        HashSet<int>? IncludedRows = null)
+    {
+        public bool IncludesRow(int nameIndex)
+        {
+            if (IncludedRows is not { } includedRows)
+            {
+                return true;
+            }
+
+            if (includedRows.Contains(nameIndex))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        public IEnumerable<Name> OrderedRowNames()
+        {
+            var parentAttendance = this;
+            return Attendance.StudentNames.OrderBy(student => student.Value)
+                .Where(student => parentAttendance.IncludesRow(student.Value))
+                .Select(student => student.Key);
+        }
+
+        public int RowCount => IncludedRows?.Count ?? Attendance.StudentNames.Count;
+
+        public NamesInDb RowNames()
+        {
+            if (IncludedRows is null)
+            {
+                return Attendance.StudentNames;
+            }
+
+            return NamesInDb.Create([.. OrderedRowNames()]);
+        }
+    }
 
     private readonly Dictionary<StudentsLookupKey, BetterAttendances> _map;
 
@@ -473,9 +619,23 @@ public readonly struct StudentAttendanceList
     {
         key = key.WithGroups(key.Groups.Ordered());
 
-        if (_map.TryGetValue(key, out var list))
+        if (ShouldPreferSharedSheet(key))
+        {
+            if (TryGetContainingSharedList(key: key, sharedKey: out _, sharedList: out var preferredShared)
+                && IsDatedSheet(preferredShared))
+            {
+                return preferredShared.StudentNames;
+            }
+        }
+
+        if (TryGetExactOrNormalized(key: key, matchedKey: out _, list: out var list))
         {
             return list.StudentNames;
+        }
+
+        if (TryGetContainingSharedList(key: key, sharedKey: out _, sharedList: out var shared))
+        {
+            return shared.StudentNames;
         }
 
         if (key.Groups.IsSingleGroup || key.Groups.IsEmpty)
@@ -483,23 +643,37 @@ public readonly struct StudentAttendanceList
             return NamesInDb.Empty;
         }
 
-        return NamesInDb.Create([
-            .. ParentLists(key)
-                .SelectMany(list =>
-                {
-                    var orderedNames = list.Attendance.StudentNames.OrderBy(student => student.Value)
-                        .Select(student => student.Key);
-                    return orderedNames;
-                }),
-        ]);
+        return ComposeParentNames(ParentLists(key));
     }
 
     internal IEnumerable<StudentNameSource> StudentNameSources(StudentsLookupKey key)
     {
         key = key.WithGroups(key.Groups.Ordered());
-        if (_map.TryGetValue(key, out var list))
+
+        if (ShouldPreferSharedSheet(key))
         {
-            yield return new(key, list.StudentNames);
+            if (TryGetContainingSharedList(key: key, sharedKey: out var preferredKey, sharedList: out var preferredShared)
+                && IsDatedSheet(preferredShared))
+            {
+                yield return new(preferredKey, preferredShared.StudentNames, HasAttendanceData(preferredShared));
+                if (TryGetExactOrNormalized(key: key, matchedKey: out var exactAlsoKey, list: out var exactAlsoList))
+                {
+                    yield return new(exactAlsoKey, exactAlsoList.StudentNames, HasAttendanceData(exactAlsoList));
+                }
+
+                yield break;
+            }
+        }
+
+        if (TryGetExactOrNormalized(key: key, matchedKey: out var exactKey, list: out var list))
+        {
+            yield return new(exactKey, list.StudentNames, HasAttendanceData(list));
+            yield break;
+        }
+
+        if (TryGetContainingSharedList(key: key, sharedKey: out var sharedKey, sharedList: out var shared))
+        {
+            yield return new(sharedKey, shared.StudentNames, HasAttendanceData(shared));
             yield break;
         }
 
@@ -510,19 +684,267 @@ public readonly struct StudentAttendanceList
 
         foreach (var parent in ParentLists(key))
         {
-            yield return new(key.WithGroups(new LessonGroups { parent.Parent }), parent.Attendance.StudentNames);
+            yield return new(parent.SourceKey, parent.RowNames(), HasAttendanceData(parent.Attendance));
         }
     }
 
-    private IEnumerable<ParentAttendance> ParentLists(StudentsLookupKey key)
+    private static bool HasAttendanceData(BetterAttendances list)
     {
-        foreach (var parent in key.Groups.Ordered())
+        if (list.BoundColumnsByOccurrence is { } boundColumns)
         {
-            if (_map.TryGetValue(key.WithGroups(new LessonGroups { parent }), out var list))
+            if (boundColumns.Count > 0)
             {
-                yield return new(parent, list);
+                return true;
+            }
+
+            return false;
+        }
+
+        if (list.Attendance.DayCount > 0)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsDatedSheet(BetterAttendances list)
+    {
+        if (list.BoundColumnsByOccurrence is not null)
+        {
+            return true;
+        }
+
+        if (list.Dates is not null)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasDatedCoverageForOccurrence(BetterAttendances list, DateTime dateTime)
+    {
+        if (list.BoundColumnsByOccurrence is { } boundColumns)
+        {
+            if (boundColumns.ContainsKey(dateTime))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        if (list.Dates is { } dates)
+        {
+            foreach (var date in dates)
+            {
+                if (date.Matches(dateTime))
+                {
+                    return true;
+                }
             }
         }
+
+        return false;
+    }
+
+    private static NamesInDb ComposeParentNames(IEnumerable<ParentAttendance> parentLists)
+    {
+        return NamesInDb.Create([.. parentLists.SelectMany(parentList => parentList.OrderedRowNames())]);
+    }
+
+    private static bool ShouldPreferSharedSheet(StudentsLookupKey key)
+    {
+        var normalized = SharedLessonSession.NormalizeRegistryType(key.LessonType);
+        if (normalized == LessonType.Curs)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryGetExactOrNormalized(
+        StudentsLookupKey key,
+        out StudentsLookupKey matchedKey,
+        out BetterAttendances list)
+    {
+        if (_map.TryGetValue(key, out list))
+        {
+            matchedKey = key;
+            return true;
+        }
+
+        var normalizedType = SharedLessonSession.NormalizeRegistryType(key.LessonType);
+        if (normalizedType != key.LessonType)
+        {
+            var normalizedKey = key with
+            {
+                LessonType = normalizedType,
+            };
+            if (_map.TryGetValue(normalizedKey, out list))
+            {
+                matchedKey = normalizedKey;
+                return true;
+            }
+        }
+        else if (key.LessonType == LessonType.Curs)
+        {
+            var prelegereKey = key with
+            {
+                LessonType = LessonType.Prelegere,
+            };
+            if (_map.TryGetValue(prelegereKey, out list))
+            {
+                matchedKey = prelegereKey;
+                return true;
+            }
+        }
+
+        matchedKey = default;
+        list = default;
+        return false;
+    }
+
+    private bool TryGetContainingSharedList(
+        StudentsLookupKey key,
+        out StudentsLookupKey sharedKey,
+        out BetterAttendances sharedList)
+    {
+        sharedKey = default;
+        sharedList = default;
+        if (key.Groups.IsEmpty)
+        {
+            return false;
+        }
+
+        var requestedNormalizedType = SharedLessonSession.NormalizeRegistryType(key.LessonType);
+        bool found = false;
+        foreach (var entry in _map)
+        {
+            if (entry.Key.CourseId != key.CourseId)
+            {
+                continue;
+            }
+            if (entry.Key.GroupPartition != key.GroupPartition)
+            {
+                continue;
+            }
+            var entryNormalizedType = SharedLessonSession.NormalizeRegistryType(entry.Key.LessonType);
+            if (entryNormalizedType != requestedNormalizedType)
+            {
+                continue;
+            }
+            if (entry.Key.Groups.Count <= key.Groups.Count)
+            {
+                continue;
+            }
+            if (!key.Groups.IsSubSetOf(entry.Key.Groups))
+            {
+                continue;
+            }
+            if (found)
+            {
+                sharedKey = default;
+                sharedList = default;
+                return false;
+            }
+
+            sharedKey = entry.Key;
+            sharedList = entry.Value;
+            found = true;
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// Resolves one attendance source per requested parent. A parent's own sheet takes precedence;
+    /// a shared sheet covers only the parents without one and drops the rows of students
+    /// listed on an overlapping parent's own sheet. Two shared sheets covering the same parent
+    /// cannot attribute that parent's rows and are reported.
+    /// </summary>
+    private List<ParentAttendance> ParentLists(StudentsLookupKey key)
+    {
+        var orderedParents = key.Groups.Ordered();
+        var sourceByParent = new Dictionary<GroupId, ParentAttendance>();
+        var ownSheetParents = new LessonGroups();
+        foreach (var parent in orderedParents)
+        {
+            var singleParentKey = key.WithGroups(new LessonGroups { parent });
+            if (TryGetExactOrNormalized(key: singleParentKey, matchedKey: out var exactKey, list: out var list))
+            {
+                sourceByParent[parent] = new(exactKey, new LessonGroups { parent }, list);
+                ownSheetParents.Add(parent);
+            }
+        }
+
+        foreach (var parent in orderedParents)
+        {
+            if (sourceByParent.ContainsKey(parent))
+            {
+                continue;
+            }
+
+            var singleParentKey = key.WithGroups(new LessonGroups { parent });
+            if (!TryGetContainingSharedList(key: singleParentKey, sharedKey: out var sharedKey, sharedList: out var shared))
+            {
+                continue;
+            }
+
+            var covered = new LessonGroups();
+            var ownSheetNames = new HashSet<Name>(Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance);
+            foreach (var requested in orderedParents)
+            {
+                if (!sharedKey.Groups.Contains(requested))
+                {
+                    continue;
+                }
+
+                if (ownSheetParents.Contains(requested))
+                {
+                    ownSheetNames.UnionWith(sourceByParent[requested].Attendance.StudentNames.Select(student => student.Key));
+                    continue;
+                }
+
+                if (sourceByParent.TryGetValue(requested, out var otherShared))
+                {
+                    throw new OverlappingParentAttendanceSourcesException(
+                        firstSource: otherShared.SourceKey,
+                        secondSource: sharedKey);
+                }
+
+                covered.Add(requested);
+            }
+
+            HashSet<int>? includedRows = null;
+            if (ownSheetNames.Count > 0)
+            {
+                includedRows = shared.StudentNames
+                    .Where(student => !ownSheetNames.Contains(student.Key))
+                    .Select(student => student.Value)
+                    .ToHashSet();
+            }
+
+            var source = new ParentAttendance(sharedKey, covered, shared, includedRows);
+            foreach (var coveredParent in covered)
+            {
+                sourceByParent[coveredParent] = source;
+            }
+        }
+
+        var seenSources = new HashSet<StudentsLookupKey>();
+        var sources = new List<ParentAttendance>();
+        foreach (var parent in orderedParents)
+        {
+            if (sourceByParent.TryGetValue(parent, out var source) && seenSources.Add(source.SourceKey))
+            {
+                sources.Add(source);
+            }
+        }
+
+        return sources;
     }
 
     public DayAttendanceList Get(AttendanceLookupKey key)
@@ -532,7 +954,12 @@ public readonly struct StudentAttendanceList
             groups: key.Groups.Value.Ordered(),
             groupPartition: key.GroupPartition,
             lessonType: key.LessonType);
-        if (_map.TryGetValue(attendanceKey, out var list))
+
+        if (TryResolveSingleSheetForOccurrence(
+                attendanceKey: attendanceKey,
+                key.DateTime,
+                matchedKey: out _,
+                matchedList: out var list))
         {
             return GetDay(key, list);
         }
@@ -542,24 +969,111 @@ public readonly struct StudentAttendanceList
             return new([]);
         }
 
+        return ComposeParentAttendance(ParentLists(attendanceKey), key);
+    }
+
+    public AttendanceDayWithNames GetWithNames(AttendanceLookupKey key)
+    {
+        var attendanceKey = new StudentsLookupKey(
+            courseId: key.CourseId,
+            groups: key.Groups.Value.Ordered(),
+            groupPartition: key.GroupPartition,
+            lessonType: key.LessonType);
+
+        if (TryResolveSingleSheetForOccurrence(
+                attendanceKey: attendanceKey,
+                key.DateTime,
+                matchedKey: out var matchedKey,
+                matchedList: out var list))
+        {
+            return new AttendanceDayWithNames(
+                SourceKey: matchedKey,
+                StudentNames: list.StudentNames,
+                Attendance: GetDay(key, list));
+        }
+
+        if (attendanceKey.Groups.IsSingleGroup || attendanceKey.Groups.IsEmpty)
+        {
+            return new AttendanceDayWithNames(
+                SourceKey: null,
+                StudentNames: NamesInDb.Empty,
+                Attendance: new([]));
+        }
+
+        var parentLists = ParentLists(attendanceKey);
+        var composedNames = ComposeParentNames(parentLists);
+        var composedAttendance = ComposeParentAttendance(parentLists, key);
+        return new AttendanceDayWithNames(
+            SourceKey: null,
+            StudentNames: composedNames,
+            Attendance: composedAttendance);
+    }
+
+    private bool TryResolveSingleSheetForOccurrence(
+        StudentsLookupKey attendanceKey,
+        DateTime dateTime,
+        out StudentsLookupKey matchedKey,
+        out BetterAttendances matchedList)
+    {
+        if (ShouldPreferSharedSheet(attendanceKey))
+        {
+            if (TryGetContainingSharedList(key: attendanceKey, sharedKey: out var preferredKey, sharedList: out var preferredShared)
+                && HasDatedCoverageForOccurrence(preferredShared, dateTime))
+            {
+                matchedKey = preferredKey;
+                matchedList = preferredShared;
+                return true;
+            }
+        }
+
+        if (TryGetExactOrNormalized(key: attendanceKey, matchedKey: out var exactKey, list: out var exactList))
+        {
+            matchedKey = exactKey;
+            matchedList = exactList;
+            return true;
+        }
+
+        if (TryGetContainingSharedList(key: attendanceKey, sharedKey: out var sharedKey, sharedList: out var sharedList))
+        {
+            matchedKey = sharedKey;
+            matchedList = sharedList;
+            return true;
+        }
+
+        matchedKey = default;
+        matchedList = default;
+        return false;
+    }
+
+    private static DayAttendanceList ComposeParentAttendance(
+        IEnumerable<ParentAttendance> parentLists,
+        AttendanceLookupKey key)
+    {
         var attendance = ImmutableArray.CreateBuilder<Attendance>();
-        foreach (var parent in ParentLists(attendanceKey))
+        foreach (var parent in parentLists)
         {
             // Separate sheets require dates: a shared audience's ordinal does not identify a parent's day.
-            var active = key.ActiveGroups is not { } activeGroups || activeGroups.Contains(parent.Parent);
+            var active = key.ActiveGroups is not { } activeGroups
+                || parent.CoveredParents.Any(activeGroups.Contains);
 
-            var hasDatedAttendance = active && parent.Attendance.Dates is not null;
+            var hasDatedAttendance = active && IsDatedSheet(parent.Attendance);
             var day = hasDatedAttendance
                 ? GetDay(key, parent.Attendance)
                     .AsArray()
                 : [];
             if (day.Length == parent.Attendance.StudentNames.Count)
             {
-                attendance.AddRange(day);
+                for (int row = 0; row < day.Length; row++)
+                {
+                    if (parent.IncludesRow(row))
+                    {
+                        attendance.Add(day[row]);
+                    }
+                }
             }
             else
             {
-                attendance.AddRange(Enumerable.Repeat(Attendance.None, parent.Attendance.StudentNames.Count));
+                attendance.AddRange(Enumerable.Repeat(Attendance.None, parent.RowCount));
             }
         }
         return new(attendance.ToImmutable());
@@ -567,6 +1081,19 @@ public readonly struct StudentAttendanceList
 
     private static DayAttendanceList GetDay(AttendanceLookupKey key, BetterAttendances list)
     {
+        if (list.BoundColumnsByOccurrence is { } boundColumns)
+        {
+            if (boundColumns.TryGetValue(key.DateTime, out int boundIndex))
+            {
+                if (boundIndex >= 0 && boundIndex < list.Attendance.DayCount)
+                {
+                    return list.Attendance.Day(boundIndex);
+                }
+            }
+
+            return new([]);
+        }
+
         if (list.Dates is { } dates)
         {
             // Date-bound sheet: bind by scheduled occurrence date, never by column order.
@@ -667,20 +1194,34 @@ internal readonly struct StudentNameRemapHelper
         DbToHtmlIndexMap = dbToHtmlIndexMap;
     }
 
-    internal static StudentNameRemapHelper Create(
-        HtmlStudent[] namesInHtml,
-        NamesInDb namesInDb,
-        List<Name> outNotFoundIndices,
-        IReadOnlyDictionary<string, string>? studentNames = null,
-        ISet<Name>? matchedNames = null)
+    internal static Dictionary<Name, Name> BuildAliases(IReadOnlyDictionary<string, string>? studentNames)
     {
         var aliases = new Dictionary<Name, Name>(Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance);
-        foreach (var alias in studentNames ?? new Dictionary<string, string>())
+        if (studentNames is null)
+        {
+            return aliases;
+        }
+
+        foreach (var alias in studentNames)
         {
             var aliasKey = StudentNameParser.Parse(alias.Key);
             var aliasValue = StudentNameParser.Parse(alias.Value);
             aliases.Add(key: aliasKey, value: aliasValue);
         }
+
+        return aliases;
+    }
+
+    internal static StudentNameRemapHelper Create(
+        HtmlStudent[] namesInHtml,
+        NamesInDb namesInDb,
+        List<Name> outNotFoundIndices,
+        IReadOnlyDictionary<string, string>? studentNames = null,
+        ISet<Name>? matchedNames = null,
+        IReadOnlySet<Name>? allowedSourceNames = null,
+        bool excludeExpelled = false)
+    {
+        var aliases = BuildAliases(studentNames);
 
         var dbToHtmlIndexMap = new OptionalIndex[namesInDb.Count];
         var count = namesInHtml.Length;
@@ -688,9 +1229,22 @@ internal readonly struct StudentNameRemapHelper
 
         for (int i = 0; i < namesInHtml.Length; i++)
         {
+            if (excludeExpelled)
+            {
+                if (namesInHtml[i].IsExpelled)
+                {
+                    continue;
+                }
+            }
+
             var parser = new SequenceReader(namesInHtml[i].Name);
             var name = StudentNameParser.Parse(ref parser);
             var sourceName = aliases.GetValueOrDefault(key: name, defaultValue: name);
+            if (allowedSourceNames is not null && !allowedSourceNames.Contains(sourceName))
+            {
+                continue;
+            }
+
             var remappedIndex = namesInDb.NameToIndex(sourceName);
             if (!remappedIndex.IsInvalid)
             {
@@ -714,6 +1268,45 @@ internal readonly struct StudentNameRemapHelper
             }
         }
         return new(count, dbToHtmlIndexMap);
+    }
+
+    internal static void MatchActiveRosterNames(
+        HtmlStudent[] roster,
+        IReadOnlySet<Name> candidateNames,
+        Dictionary<Name, Name> aliases,
+        out HashSet<Name> matchedNames,
+        out HashSet<Name> ambiguousNames)
+    {
+        var comparer = Name_IgnoreDiacritics_AllowNoPatronymic_EqualityComparer.Instance;
+        matchedNames = new HashSet<Name>(comparer);
+        ambiguousNames = new HashSet<Name>(comparer);
+        if (candidateNames.Count == 0 || roster.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var student in roster)
+        {
+            if (student.IsExpelled)
+            {
+                continue;
+            }
+
+            var parser = new SequenceReader(student.Name);
+            var name = StudentNameParser.Parse(ref parser);
+            var sourceName = aliases.GetValueOrDefault(key: name, defaultValue: name);
+            if (!candidateNames.Contains(sourceName))
+            {
+                continue;
+            }
+
+            if (!matchedNames.Add(sourceName))
+            {
+                ambiguousNames.Add(sourceName);
+            }
+        }
+
+        matchedNames.ExceptWith(ambiguousNames);
     }
 
     public Attendance[] RemapToHtml(ImmutableArray<Attendance> attendanceInDb)

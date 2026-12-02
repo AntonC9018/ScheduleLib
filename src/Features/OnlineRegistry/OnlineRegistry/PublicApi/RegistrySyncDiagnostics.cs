@@ -21,11 +21,21 @@ public enum RegistrySyncDiagnosticKind
     EmptyRegistryRoster,
     MissingScheduleDates,
     MissingAttendanceSheet,
+    UnmatchedAttendanceDate,
+    ShiftedMergedLabAttendanceDate,
     AmbiguousRegistryAssessment,
     MissingLessonTopics,
     RegistryLabRoutingUnresolved,
     RegistryLabFallbackPreserved,
     UnsafeRegistryLabCleanup,
+    RegistryRosterFallbackSkipped,
+}
+
+public enum RegistryRosterFallbackSkipReason
+{
+    AmbiguousHost,
+    OwnGroupSubgroupEnrollment,
+    AmbiguousStudentName,
 }
 
 public static class RegistrySyncDiagnosticKindExtensions
@@ -49,11 +59,14 @@ public static class RegistrySyncDiagnosticKindExtensions
             RegistrySyncDiagnosticKind.EmptyRegistryRoster => "empty-registry-roster",
             RegistrySyncDiagnosticKind.MissingScheduleDates => "missing-schedule-dates",
             RegistrySyncDiagnosticKind.MissingAttendanceSheet => "missing-attendance-sheet",
+            RegistrySyncDiagnosticKind.UnmatchedAttendanceDate => "unmatched-attendance-date",
+            RegistrySyncDiagnosticKind.ShiftedMergedLabAttendanceDate => "shifted-merged-lab-attendance-date",
             RegistrySyncDiagnosticKind.AmbiguousRegistryAssessment => "ambiguous-registry-assessment",
             RegistrySyncDiagnosticKind.MissingLessonTopics => "missing-lesson-topics",
             RegistrySyncDiagnosticKind.RegistryLabRoutingUnresolved => "registry-lab-routing-unresolved",
             RegistrySyncDiagnosticKind.RegistryLabFallbackPreserved => "registry-lab-fallback-preserved",
             RegistrySyncDiagnosticKind.UnsafeRegistryLabCleanup => "unsafe-registry-lab-cleanup",
+            RegistrySyncDiagnosticKind.RegistryRosterFallbackSkipped => "registry-roster-fallback-skipped",
             _ => throw new ArgumentOutOfRangeException(
                 nameof(kind),
                 kind,
@@ -66,6 +79,11 @@ public sealed class RegistrySyncDiagnosticKindJsonConverter : WireNameJsonConver
 {
     protected override string ToWire(RegistrySyncDiagnosticKind value) => value.ToWire();
 }
+
+public readonly record struct AttendanceDateSuggestion(
+    DateTime ScheduledDateTime,
+    LessonType LessonType,
+    int DayDistance);
 
 public sealed record RegistrySyncDiagnostic(
     RegistrySyncDiagnosticKind Kind,
@@ -182,7 +200,7 @@ public sealed class RegistrySyncDiagnostics
             course: course,
             @group: group,
             detail:
-            "Multiple equally specific registry lists cover this lab audience. Correct the assignments; this audience was not routed by list order.");
+            "Multiple equally eligible registry lists cover this audience. Correct the assignments; this audience was not routed by list order.");
     }
 
     public void ReportAttendanceStudentsNotInRegistry(
@@ -290,6 +308,112 @@ public sealed class RegistrySyncDiagnostics
             @group: group,
             detail:
             $"No attendance rows were loaded for {lessonType} ({DescribePartition(partition)}). Configure or correct the attendance worksheet for this course/group partition.");
+    }
+
+    public void ReportRegistryRosterFallbackSkipped(
+        string? course,
+        string? group,
+        LessonType lessonType,
+        GroupPartitionKey partition,
+        RegistryRosterFallbackSkipReason reason,
+        IReadOnlyCollection<Name> students)
+    {
+        if (students.Count == 0)
+        {
+            return;
+        }
+
+        var studentList = DescribeStudents(students);
+        var partitionText = DescribePartition(partition);
+        var reasonText = reason switch
+        {
+            RegistryRosterFallbackSkipReason.AmbiguousHost =>
+                "multiple disjoint whole-group registry lists contain these students",
+            RegistryRosterFallbackSkipReason.OwnGroupSubgroupEnrollment =>
+                "these students are already enrolled in another subgroup list of their own group",
+            RegistryRosterFallbackSkipReason.AmbiguousStudentName =>
+                "multiple active roster entries on the candidate fallback list match the same student name",
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(reason),
+                reason,
+                null),
+        };
+        Add(
+            RegistrySyncDiagnosticKind.RegistryRosterFallbackSkipped,
+            course: course,
+            @group: group,
+            detail:
+            $"Skipped cross-list roster fallback for {lessonType} ({partitionText}) because {reasonText}: {studentList}.");
+    }
+
+    public void ReportUnmatchedAttendanceDate(
+        string? course,
+        string? group,
+        string? sheetName,
+        AttendanceDate attendanceDate,
+        IReadOnlyList<AttendanceDateSuggestion> suggestions)
+    {
+        var dateLabel = FormatAttendanceDate(attendanceDate);
+        var sheetSuffix = string.IsNullOrWhiteSpace(sheetName) ? "" : $" in worksheet '{sheetName}'";
+        string suggestionText;
+        if (suggestions.Count == 0)
+        {
+            suggestionText =
+                " Add a LessonChangesConfig reschedule or extra entry if this class was moved or added, or correct the header date.";
+        }
+        else
+        {
+            var rendered = suggestions.Select(suggestion =>
+            {
+                var dateText = suggestion.ScheduledDateTime.ToString(
+                    "yyyy-MM-dd HH:mm",
+                    System.Globalization.CultureInfo.InvariantCulture);
+                return $"{dateText} ({suggestion.LessonType})";
+            });
+            var renderedList = string.Join(", ", rendered);
+            suggestionText =
+                $" Closest unbound scheduled lessons: {renderedList}. Add a LessonChangesConfig reschedule or extra entry if this class was moved or added, or correct the header date.";
+        }
+
+        Add(
+            RegistrySyncDiagnosticKind.UnmatchedAttendanceDate,
+            course: course,
+            @group: group,
+            detail:
+            $"Attendance date {dateLabel}{sheetSuffix} has no matching scheduled lesson and was left unbound.{suggestionText}");
+    }
+
+    public void ReportShiftedMergedLabAttendanceDate(
+        string? course,
+        string? group,
+        string? sheetName,
+        AttendanceDate attendanceDate,
+        DateTime boundLessonDateTime)
+    {
+        var dateLabel = FormatAttendanceDate(attendanceDate);
+        var sheetSuffix = string.IsNullOrWhiteSpace(sheetName) ? "" : $" in worksheet '{sheetName}'";
+        var lessonText = boundLessonDateTime.ToString(
+            "yyyy-MM-dd HH:mm",
+            System.Globalization.CultureInfo.InvariantCulture);
+        Add(
+            RegistrySyncDiagnosticKind.ShiftedMergedLabAttendanceDate,
+            course: course,
+            @group: group,
+            detail:
+            $"Attendance date {dateLabel}{sheetSuffix} has no merged lab on that date and was bound to the closest unbound merged lab, {lessonText}.");
+    }
+
+    private static string FormatAttendanceDate(AttendanceDate date)
+    {
+        var dayPart = date.Year is { } year
+            ? $"{year:D4}-{date.Month:D2}-{date.Day:D2}"
+            : $"{date.Day:D2}.{date.Month:D2}";
+        if (date.Time is { } time)
+        {
+            return $"{dayPart} {time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}";
+        }
+
+        return dayPart;
     }
 
     public void ReportAmbiguousRegistryAssessment(
@@ -511,15 +635,15 @@ internal sealed class RegistryTargetCoverage(
                         return false;
                     }
 
-                    var withSourceAudience = candidate.Lesson.WithGroupsAndSubGroup(
-                        source.Lesson.Groups,
-                        source.Lesson.SubGroup);
-                    if (withSourceAudience != source.Lesson)
+                    if (!SharedLessonSession.MatchesPhysicalEvent(
+                            first: source.Lesson,
+                            second: candidate.Lesson,
+                            allowDifferentSpecialization: false))
                     {
                         return false;
                     }
 
-                    if (SameDate(first: source, second: candidate))
+                    if (SharedLessonSession.HasSameScheduleTime(first: source, second: candidate))
                     {
                         return true;
                     }
@@ -551,31 +675,6 @@ internal sealed class RegistryTargetCoverage(
         }
 
         if (first.QualificationType == second.QualificationType)
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool SameDate(AnyLessonAccessor first, AnyLessonAccessor second)
-    {
-        if (first.Weekly is { } weekly && second.Weekly is { } otherWeekly)
-        {
-            if (weekly.Date == otherWeekly.Date)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        if (!(first.OneTime is { } oneTime && second.OneTime is { } otherOneTime))
-        {
-            return false;
-        }
-
-        if (oneTime.Date == otherOneTime.Date)
         {
             return true;
         }

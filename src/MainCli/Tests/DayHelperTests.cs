@@ -1,4 +1,4 @@
-using ScheduleLib.Application.Config;
+using ScheduleLib.Dates;
 
 namespace MainCli.Tests;
 

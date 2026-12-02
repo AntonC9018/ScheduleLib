@@ -64,6 +64,12 @@ internal static class RegistryAssessments
 {
     internal readonly record struct ArrangedAssessments(LessonInstance[] Local, RemoteLessonInstance[] Remote);
 
+    internal readonly record struct ReservedAssessments(
+        RemoteLessonInstance[] NormalizedRemote,
+        Dictionary<int, string> Reserved,
+        HashSet<int> ProtectedRemote,
+        HashSet<LessonType> ConfiguredTypes);
+
     internal static IReadOnlyList<RegistryAssessmentRule> Find(
         IReadOnlyList<RegistryAssessmentRule> rules,
         Schedule schedule,
@@ -121,6 +127,41 @@ internal static class RegistryAssessments
         Func<LessonInstance, int, string?> getTopic,
         Func<LessonInstance, LessonGroups>? getTopicGroups = null)
     {
+        var reservation = Reserve(local, remote, rules);
+        return AssignRegularTopics(local, reservation, getTopic, getTopicGroups);
+    }
+
+    /// <param name="eligibleSessionsByType">
+    /// Optional local session indexes each configured lesson type may reserve,
+    /// restricting a rule to the sessions its audience members attend.
+    /// When a type is absent, every local session of that type is eligible.
+    /// </param>
+    internal static ReservedAssessments Reserve(
+        LessonInstance[] local,
+        RemoteLessonInstance[] remote,
+        IReadOnlyList<RegistryAssessmentRule> rules,
+        IReadOnlyDictionary<LessonType, HashSet<int>>? eligibleSessionsByType = null)
+    {
+        bool IsEligibleSession(int index, LessonType lessonType)
+        {
+            if (eligibleSessionsByType is null)
+            {
+                return true;
+            }
+
+            if (!eligibleSessionsByType.TryGetValue(lessonType, out var eligible))
+            {
+                return true;
+            }
+
+            if (eligible.Contains(index))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
         RemoteLessonInstance NormalizeAssessmentType(RemoteLessonInstance assessment)
         {
             if (assessment.LessonType != LessonType.Unspecified
@@ -188,9 +229,27 @@ internal static class RegistryAssessments
                 .ToArray();
             for (int i = 0; i < dates.Length; i++)
             {
+                var date = dates[i];
                 var candidates = Enumerable.Range(start: 0, count: local.Length)
-                    .Where(index => local[index].RegistryLessonType == rule.LessonType
-                        && DateOnly.FromDateTime(local[index].DateTime) == dates[i])
+                    .Where(index =>
+                    {
+                        if (local[index].RegistryLessonType != rule.LessonType)
+                        {
+                            return false;
+                        }
+
+                        if (DateOnly.FromDateTime(local[index].DateTime) != date)
+                        {
+                            return false;
+                        }
+
+                        if (!IsEligibleSession(index, rule.LessonType))
+                        {
+                            return false;
+                        }
+
+                        return true;
+                    })
                     .ToArray();
                 if (candidates.Length != 1)
                 {
@@ -242,6 +301,89 @@ internal static class RegistryAssessments
                 protectedRemote.Add(i);
             }
         }
+
+        return new ReservedAssessments(
+            NormalizedRemote: remote,
+            Reserved: reserved,
+            ProtectedRemote: protectedRemote,
+            ConfiguredTypes: configuredTypes);
+
+        bool ReserveExisting(RemoteLessonInstance assessment)
+        {
+            var candidates = Enumerable.Range(start: 0, count: local.Length)
+                .Where(index =>
+                {
+                    if (local[index].DateTime != assessment.DateTime)
+                    {
+                        return false;
+                    }
+
+                    if (assessment.LessonType == LessonType.Unspecified)
+                    {
+                        return true;
+                    }
+
+                    if (local[index].RegistryLessonType == assessment.LessonType)
+                    {
+                        return true;
+                    }
+
+                    return false;
+                })
+                .ToArray();
+            if (candidates.Length == 0)
+            {
+                candidates = Enumerable.Range(start: 0, count: local.Length)
+                    .Where(index =>
+                    {
+                        if (local[index].DateTime.Date != assessment.DateTime.Date)
+                        {
+                            return false;
+                        }
+
+                        if (assessment.LessonType == LessonType.Unspecified)
+                        {
+                            return true;
+                        }
+
+                        if (local[index].RegistryLessonType == assessment.LessonType)
+                        {
+                            return true;
+                        }
+
+                        return false;
+                    })
+                    .ToArray();
+            }
+
+            if (candidates.Length == 0)
+            {
+                return false;
+            }
+
+            if (candidates.Length != 1 || reserved.ContainsKey(candidates[0]))
+            {
+                throw new MultipleAssessmentsForSameLessonException(
+                    assessment.DateTime,
+                    assessment.LessonType);
+            }
+
+            reserved.Add(candidates[0], assessment.Topic!);
+            return true;
+        }
+    }
+
+    internal static ArrangedAssessments AssignRegularTopics(
+        LessonInstance[] local,
+        ReservedAssessments reservation,
+        Func<LessonInstance, int, string?> getTopic,
+        Func<LessonInstance, LessonGroups>? getTopicGroups = null)
+    {
+        var remote = reservation.NormalizedRemote;
+        var reserved = reservation.Reserved;
+        var protectedRemote = reservation.ProtectedRemote;
+        var configuredTypes = reservation.ConfiguredTypes;
+
         var indexes = new Dictionary<(LessonType Type, LessonGroups Groups), int>();
         var registryIndexes = new Dictionary<LessonType, int>();
         var useRegistryTopics = new HashSet<LessonType>();
@@ -375,69 +517,5 @@ internal static class RegistryAssessments
             local,
             remote.Where((_, index) => !protectedRemote.Contains(index))
                 .ToArray());
-
-        bool ReserveExisting(RemoteLessonInstance assessment)
-        {
-            var candidates = Enumerable.Range(start: 0, count: local.Length)
-                .Where(index =>
-                {
-                    if (local[index].DateTime != assessment.DateTime)
-                    {
-                        return false;
-                    }
-
-                    if (assessment.LessonType == LessonType.Unspecified)
-                    {
-                        return true;
-                    }
-
-                    if (local[index].RegistryLessonType == assessment.LessonType)
-                    {
-                        return true;
-                    }
-
-                    return false;
-                })
-                .ToArray();
-            if (candidates.Length == 0)
-            {
-                candidates = Enumerable.Range(start: 0, count: local.Length)
-                    .Where(index =>
-                    {
-                        if (local[index].DateTime.Date != assessment.DateTime.Date)
-                        {
-                            return false;
-                        }
-
-                        if (assessment.LessonType == LessonType.Unspecified)
-                        {
-                            return true;
-                        }
-
-                        if (local[index].RegistryLessonType == assessment.LessonType)
-                        {
-                            return true;
-                        }
-
-                        return false;
-                    })
-                    .ToArray();
-            }
-
-            if (candidates.Length == 0)
-            {
-                return false;
-            }
-
-            if (candidates.Length != 1 || reserved.ContainsKey(candidates[0]))
-            {
-                throw new MultipleAssessmentsForSameLessonException(
-                    assessment.DateTime,
-                    assessment.LessonType);
-            }
-
-            reserved.Add(candidates[0], assessment.Topic!);
-            return true;
-        }
     }
 }

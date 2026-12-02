@@ -106,6 +106,7 @@ public static class ConfigExtensions
         public void AddOnlineRegistry()
         {
             RegistryConfig.Register(services);
+            LessonChangesConfig.Register(services);
 
             {
                 var h = services.AddOpenHierarchy<IEquationCommandsDerivation>();

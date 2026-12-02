@@ -14,6 +14,8 @@ public sealed partial class ScheduledDateTimeProvider
     private readonly IWeeklyScheduledDateProvider _dateProvider;
     private readonly ScheduleDateProviderHelper _helper;
 
+    public IWeeklyScheduledDateProvider WeeklyDateProvider => _dateProvider;
+
     public IEnumerable<LessonWithDate> Get(GetDateTimesParams p)
     {
         foreach (var x in _helper.Iterate(p))
@@ -27,6 +29,21 @@ public sealed partial class ScheduledDateTimeProvider
                 };
             }
         }
+    }
+
+    public SemesterDateRange GetSemesterInterval(AnyLessonId lessonId, Semester semester)
+    {
+        return _helper.GetSemesterInterval(lessonId, semester);
+    }
+
+    public TimeSlotInterval GetTimeSlotInterval(AnyLessonId lessonId)
+    {
+        return _helper.GetTimeSlotInterval(lessonId);
+    }
+
+    public bool IsHoliday(DateOnly date)
+    {
+        return _dateProvider.IsHoliday(date);
     }
 }
 

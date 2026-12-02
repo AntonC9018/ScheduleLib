@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
@@ -22,6 +23,19 @@ internal readonly record struct ColumnCounts(SkippedHeaderColumnsInfo Skipped, i
     public int Total => Skipped.Size + Good;
 }
 
+internal readonly record struct GroupColumnWidthSpan(GroupId GroupId, int StartDxa, int EndDxa)
+{
+    /// <summary>
+    /// Checks whether this header column's horizontal midpoint falls within the half-open
+    /// cell span [<paramref name="cellStartDxa"/>, <paramref name="cellEndDxa"/>).
+    /// </summary>
+    public bool MidpointFallsWithin(int cellStartDxa, int cellEndDxa)
+    {
+        int doubledMidpoint = StartDxa + EndDxa;
+        return cellStartDxa * 2 <= doubledMidpoint && doubledMidpoint < cellEndDxa * 2;
+    }
+}
+
 internal struct TimeParsingState()
 {
     public int TimeSlotOrdinal;
@@ -34,6 +48,8 @@ internal struct TableParsingState()
     public TimeParsingState? Time;
     public ColumnCounts? ColumnCounts;
     public SizedItemArray<GroupId> CurrentGroups = new();
+    public List<GroupColumnWidthSpan>? HeaderGroupWidths;
+    public bool UseHeaderWidthMapping;
     public int? Format = null;
 
     public readonly SizedItem<GroupId> GroupId(int colIndex)
@@ -51,6 +67,10 @@ public struct ParseWordParams
 
 public static class WordScheduleParser
 {
+    private const int DayColumnIndex = 0;
+    private const int TimeSlotColumnIndex = 1;
+    private const int LeadingNonGroupColumnCount = 2;
+
     private sealed class CopyableRowEnumerator : IEnumerator<TableRow>
     {
         private List<TableRow>.Enumerator _enumerator;
@@ -106,6 +126,7 @@ public static class WordScheduleParser
                 case HeaderRowParseStatus.HeaderParsed:
                     {
                         state.Format = headerParseResult.Format;
+                        state.UseHeaderWidthMapping = false;
 
                         // Table with no rows other than the header is allowed ig.
                         if (!rowEnumerator.MoveNext())
@@ -116,6 +137,13 @@ public static class WordScheduleParser
                     }
                 case HeaderRowParseStatus.NoHeaderParsed:
                     {
+                        state.UseHeaderWidthMapping = false;
+                        if (ShouldUseHeaderWidthMapping(rows, state.HeaderGroupWidths))
+                        {
+                            state.UseHeaderWidthMapping = true;
+                            break;
+                        }
+
                         if (!UpdateSizesByInspectingFutureCells())
                         {
                             throw new UnsupportedWordTableWidthLayoutException(state.ColumnCounts?.Total);
@@ -218,11 +246,9 @@ public static class WordScheduleParser
 
             static IEnumerable<ColumnCell> IterateCellColumns(TableRow row)
             {
-                const int dayColumnIndex = 0;
-                const int timeSlotColumnIndex = 1;
-
                 int columnIndex = 0;
                 int columnSizeCounter = 0;
+                int regularStartDxa = 0;
                 foreach (var cell in row.Cells())
                 {
                     var props = cell.TableCellProperties;
@@ -231,12 +257,12 @@ public static class WordScheduleParser
                     ColumnType colType;
                     switch (columnIndex)
                     {
-                        case dayColumnIndex:
+                        case DayColumnIndex:
                             {
                                 colType = ColumnType.DayOfWeek;
                                 break;
                             }
-                        case timeSlotColumnIndex:
+                        case TimeSlotColumnIndex:
                             {
                                 colType = ColumnType.TimeSlot;
                                 break;
@@ -248,10 +274,23 @@ public static class WordScheduleParser
                             }
                     }
 
+                    int widthDxa = 0;
+                    int cellStartDxa = regularStartDxa;
+                    if (colType == ColumnType.Regular)
+                    {
+                        if (TryGetCellWidthDxa(cell, out var parsedWidthDxa))
+                        {
+                            widthDxa = parsedWidthDxa;
+                            regularStartDxa += widthDxa;
+                        }
+                    }
+
                     yield return new ColumnCell(
                         ColumnType: colType,
                         ColumnSizeCounter: columnSizeCounter,
                         ColSpan: colSpan,
+                        StartDxa: cellStartDxa,
+                        WidthDxa: widthDxa,
                         Cell: cell);
 
                     switch (colType)
@@ -295,7 +334,7 @@ public static class WordScheduleParser
                             }
                         case ColumnType.Regular:
                             {
-                                NormalCol(cell.ColSpan);
+                                NormalCol(cell);
                                 break;
                             }
                         default:
@@ -304,12 +343,15 @@ public static class WordScheduleParser
                             }
                     }
 
-                    int countLeft = state.ColumnCounts!.Value.Total - cell.ColumnSizeCounter;
-                    if (countLeft < cell.ColSpan)
+                    if (!state.UseHeaderWidthMapping)
                     {
-                        throw new WordTableColumnCountOverflowException(
-                            remainingColumns: countLeft,
-                            cellColSpan: cell.ColSpan);
+                        int countLeft = state.ColumnCounts!.Value.Total - cell.ColumnSizeCounter;
+                        if (countLeft < cell.ColSpan)
+                        {
+                            throw new WordTableColumnCountOverflowException(
+                                remainingColumns: countLeft,
+                                cellColSpan: cell.ColSpan);
+                        }
                     }
 
                     continue;
@@ -448,7 +490,7 @@ public static class WordScheduleParser
                         }
                     }
 
-                    void NormalCol(int colSpan1)
+                    void NormalCol(ColumnCell regularCell)
                     {
                         if (!ShouldAdd())
                         {
@@ -465,8 +507,7 @@ public static class WordScheduleParser
                                 c.AddOrMergeLesson(
                                     in state,
                                     in lesson,
-                                    columnIndex: cell.ColumnSizeCounter,
-                                    colSpan: colSpan1);
+                                    regularCell);
                             }
                         }
                         catch (WrongFormatException e)
@@ -530,16 +571,36 @@ public static class WordScheduleParser
         this ScheduleImportContext c,
         in TableParsingState state,
         in ParsedLesson lesson,
-        int columnIndex,
-        int colSpan)
+        ColumnCell cell)
     {
         var groups = new List<GroupId>();
-        int i = 0;
-        while (i < colSpan)
+        if (state.UseHeaderWidthMapping)
         {
-            var groupBucket = state.GroupId(i + columnIndex);
-            i += groupBucket.Size;
-            groups.Add(groupBucket.Item);
+            int cellEndDxa = cell.StartDxa + cell.WidthDxa;
+            foreach (var groupSpan in state.HeaderGroupWidths!)
+            {
+                if (groupSpan.MidpointFallsWithin(cellStartDxa: cell.StartDxa, cellEndDxa: cellEndDxa))
+                {
+                    groups.Add(groupSpan.GroupId);
+                }
+            }
+
+            if (groups.Count == 0)
+            {
+                throw new WordTableCellWidthUnmappedException(
+                    cellStartDxa: cell.StartDxa,
+                    cellWidthDxa: cell.WidthDxa);
+            }
+        }
+        else
+        {
+            int i = 0;
+            while (i < cell.ColSpan)
+            {
+                var groupBucket = state.GroupId(i + cell.ColumnSizeCounter);
+                i += groupBucket.Size;
+                groups.Add(groupBucket.Item);
+            }
         }
         var scheduleImportContext = c;
         ImportedLessonInput input = new(
@@ -548,6 +609,91 @@ public static class WordScheduleParser
             state.Time!.Value.TimeSlot,
             groups);
         scheduleImportContext.AddOrMergeLesson(input);
+    }
+
+    private static bool TryGetCellWidthDxa(TableCell cell, out int widthDxa)
+    {
+        widthDxa = 0;
+        if (cell.TableCellProperties?.TableCellWidth is not { Width.Value: { } widthText } width)
+        {
+            return false;
+        }
+
+        if (width.Type is not null && width.Type.Value != TableWidthUnitValues.Dxa)
+        {
+            return false;
+        }
+
+        if (!int.TryParse(widthText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+        {
+            return false;
+        }
+
+        if (parsed <= 0)
+        {
+            return false;
+        }
+
+        widthDxa = parsed;
+        return true;
+    }
+
+    private static bool ShouldUseHeaderWidthMapping(
+        List<TableRow> rows,
+        List<GroupColumnWidthSpan>? headerGroupWidths)
+    {
+        if (headerGroupWidths is null || headerGroupWidths.Count == 0)
+        {
+            return false;
+        }
+
+        bool hasWiderThanGridSpanCell = false;
+        foreach (var row in rows)
+        {
+            int regularStartDxa = 0;
+            int columnIndex = 0;
+            foreach (var cell in row.Cells())
+            {
+                int colSpan = cell.TableCellProperties?.GridSpan?.Val ?? 1;
+                if (columnIndex < LeadingNonGroupColumnCount)
+                {
+                    columnIndex += 1;
+                    continue;
+                }
+
+                if (!TryGetCellWidthDxa(cell, out int widthDxa))
+                {
+                    return false;
+                }
+
+                int cellEndDxa = regularStartDxa + widthDxa;
+                int matchedCount = 0;
+                foreach (var groupSpan in headerGroupWidths)
+                {
+                    if (groupSpan.MidpointFallsWithin(cellStartDxa: regularStartDxa, cellEndDxa: cellEndDxa))
+                    {
+                        matchedCount += 1;
+                    }
+                }
+
+                if (matchedCount > colSpan)
+                {
+                    hasWiderThanGridSpanCell = true;
+                }
+                else if (matchedCount == 0)
+                {
+                    if (!string.IsNullOrWhiteSpace(cell.InnerText))
+                    {
+                        return false;
+                    }
+                }
+
+                regularStartDxa = cellEndDxa;
+                columnIndex += colSpan;
+            }
+        }
+
+        return hasWiderThanGridSpanCell;
     }
 
     private static IEnumerable<TableCell> Cells(this TableRow row)
@@ -560,8 +706,6 @@ public static class WordScheduleParser
         ref TableParsingState state,
         IEnumerator<TableRow> rowEnumerator)
     {
-        const int expectedEmptySkippedCount = 2;
-
         IEnumerator<TableCell>? cellEnumerator = null;
         try
         {
@@ -595,7 +739,9 @@ public static class WordScheduleParser
             // Currently the enumerator is at the group names (already primed with MoveNext).
             {
                 state.CurrentGroups.Clear();
-                int groupCount = AddGroups(state.CurrentGroups);
+                var headerWidths = new List<GroupColumnWidthSpan>();
+                int groupCount = AddGroups(state.CurrentGroups, headerWidths);
+                state.HeaderGroupWidths = headerWidths.Count == state.CurrentGroups.Count ? headerWidths : null;
                 state.ColumnCounts = new(skippedInfo, groupCount);
                 return new(HeaderRowParseStatus.HeaderParsed, format);
             }
@@ -612,9 +758,9 @@ public static class WordScheduleParser
             {
                 return skippedInfo;
             }
-            if (skippedInfo.Count != expectedEmptySkippedCount)
+            if (skippedInfo.Count != LeadingNonGroupColumnCount)
             {
-                throw new UnexpectedEmptyHeaderColumnCountException(expectedEmptySkippedCount);
+                throw new UnexpectedEmptyHeaderColumnCountException(LeadingNonGroupColumnCount);
             }
             return skippedInfo;
         }
@@ -740,8 +886,10 @@ public static class WordScheduleParser
             }
         }
 
-        int AddGroups(SizedItemArray<GroupId> outputGroups)
+        int AddGroups(SizedItemArray<GroupId> outputGroups, List<GroupColumnWidthSpan> outputWidths)
         {
+            int startDxa = 0;
+            bool allWidthsValid = true;
             while (true)
             {
                 var cell = cellEnumerator.Current;
@@ -750,9 +898,26 @@ public static class WordScheduleParser
                 var colSpan = cell.GetWidth();
 
                 outputGroups.Add(new SizedItem<GroupId>(group, colSpan));
+                if (allWidthsValid)
+                {
+                    if (TryGetCellWidthDxa(cell, out int widthDxa))
+                    {
+                        int endDxa = startDxa + widthDxa;
+                        outputWidths.Add(new GroupColumnWidthSpan(group, StartDxa: startDxa, EndDxa: endDxa));
+                        startDxa = endDxa;
+                    }
+                    else
+                    {
+                        allWidthsValid = false;
+                    }
+                }
 
                 if (!cellEnumerator.MoveNext())
                 {
+                    if (!allWidthsValid)
+                    {
+                        outputWidths.Clear();
+                    }
                     return outputGroups.TotalSize;
                 }
             }
@@ -806,4 +971,6 @@ internal readonly record struct ColumnCell(
     ColumnType ColumnType,
     int ColumnSizeCounter,
     int ColSpan,
+    int StartDxa,
+    int WidthDxa,
     TableCell Cell);

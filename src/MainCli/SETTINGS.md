@@ -62,8 +62,9 @@ changes the process working directory. Both files are optional.
 Block names are registered type names: `GoogleCalendarConfig`,
 `GoogleDriveConfig`, `MoodleConfig`, `RegistryConfig`,
 `RegistryLessonFilterConfig`, `DeadlinesExcelConfig`, `LessonAttendanceConfig`,
-`LessonTopicsConfig`, `LabTasksDatabaseConfig`, and `ScheduleDerivationConfig`. Members use camelCase,
-except custom representations retained by existing converters (for example
+`LessonChangesConfig`, `LessonTopicsConfig`, `LabTasksDatabaseConfig`, and
+`ScheduleDerivationConfig`. Members use camelCase, except custom representations
+retained by existing converters (for example
 `RegistryConfig.commandProcessingConfig` uses `Process`, `DryRun`, and `Log`).
 Colors use known names or `#AARRGGBB`. Enums use names. Polymorphic values retain
 the layer serializer's `$type` discriminator. Unsupported versions, keys,
@@ -78,6 +79,16 @@ credential/password/OAuth/API secret values are rejected; existing code
 credential sources and user-secrets configuration remain supported at runtime.
 For example, an `AppConfigCredentialsSource` reference is allowed, while
 `ValueCredentialsSource` and `ManualGoogleApiKeysSource` are rejected.
+
+`LessonChangesConfig` configures per-teacher schedule adjustments (`changes`:
+`Skip`, `Reschedule`, and `Extra` rules) under a teacher profile. Each rule
+specifies `kind`, a non-empty `match` selector (`course`, `group`, `lessonType`,
+`subGroup`, `specialization`, `alternative`, `date`, `time`), optional `id` for
+keyed overlay merging, optional `matchMultiple`, and a `to` target (`date`,
+optional `time`) for `Reschedule` and `Extra`. `match.group` matches any lesson
+whose audience includes that group (including shared multi-group lectures).
+Invalid selectors, target conflicts, holidays, or out-of-semester dates fail
+with configuration exit 3.
 
 `ScheduleDerivationConfig.autoMergeLabSubGroups` is a global opt-in setting
 (default `false`). Configure it in `defaults`, without `--profile`:

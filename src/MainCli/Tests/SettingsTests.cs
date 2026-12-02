@@ -711,6 +711,124 @@ public sealed class SettingsTests
         await Task.WhenAll(readers);
     }
 
+    [Fact]
+    public async Task LessonChangesConfigLoadsPerTeacherOverlaysAndDeduplicatesById()
+    {
+        using var files = new SettingsFixture();
+        await files.User(
+            """
+            {
+              "schemaVersion": 1,
+              "profiles": {
+                "Curmanschii Anton": {
+                  "LessonChangesConfig": {
+                    "changes": [
+                      {
+                        "id": "move-week1",
+                        "kind": "Reschedule",
+                        "match": { "course": "Synthetic course", "group": "IA2403", "lessonType": "Lab", "date": "2026-09-01" },
+                        "to": { "date": "2026-09-03" }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """);
+        await files.Project(
+            """
+            {
+              "schemaVersion": 1,
+              "profiles": {
+                "Curmanschii Anton": {
+                  "LessonChangesConfig": {
+                    "changes": [
+                      {
+                        "id": "move-week1",
+                        "kind": "Reschedule",
+                        "match": { "course": "Synthetic course", "group": "IA2403", "lessonType": "Lab", "date": "2026-09-01" },
+                        "to": { "date": "2026-09-04", "time": "11:30:00" }
+                      },
+                      {
+                        "id": "skip-week2",
+                        "kind": "Skip",
+                        "match": { "course": "Synthetic course", "group": "IA2403", "lessonType": "Lab", "date": "2026-09-08" }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """);
+
+        var settings = await files.Load(new()
+        {
+            Profile = TestProfiles.Owner,
+        });
+        settings.Validate();
+        var config = settings.Get(LessonChangesConfig.Key);
+        Assert.NotNull(config);
+        Assert.Equal(expected: 2, actual: config.Changes.Count);
+
+        var moved = Assert.Single(config.Changes, change => change.Id == "move-week1");
+        Assert.Equal(
+            expected: new DateOnly(
+                year: 2026,
+                month: 9,
+                day: 4),
+            actual: moved.To!.Date);
+        Assert.Equal(
+            expected: new TimeOnly(
+                hour: 11,
+                minute: 30),
+            actual: moved.To.Time);
+
+        var skipped = Assert.Single(config.Changes, change => change.Id == "skip-week2");
+        Assert.Equal(expected: LessonChangeKind.Skip, actual: skipped.Kind);
+    }
+
+    [Theory]
+    [InlineData(
+        """{ "id": "empty-match", "kind": "Skip", "match": {} }""",
+        "empty-match")]
+    [InlineData(
+        """{ "id": "skip-with-to", "kind": "Skip", "match": { "course": "C" }, "to": { "date": "2026-09-03" } }""",
+        "skip-with-to")]
+    [InlineData(
+        """{ "id": "bulk-with-time", "kind": "Reschedule", "match": { "course": "C" }, "matchMultiple": true, "to": { "date": "2026-09-03", "time": "11:30:00" } }""",
+        "bulk-with-time")]
+    public async Task LessonChangesConfigValidationRejectsInvalidRulesDuringSettingsValidate(
+        string invalidRuleJson,
+        string expectedRuleId)
+    {
+        using var files = new SettingsFixture();
+        await files.Project(
+            $$"""
+            {
+              "schemaVersion": 1,
+              "profiles": {
+                "Curmanschii Anton": {
+                  "LessonChangesConfig": {
+                    "changes": [
+                      {{invalidRuleJson}}
+                    ]
+                  }
+                }
+              }
+            }
+            """);
+
+        var error = await Assert.ThrowsAsync<ResolvedSettings.SettingsBlockResolutionException>(() =>
+            files.Load(new()
+            {
+                Profile = TestProfiles.Owner,
+            }));
+        Assert.Contains(
+            expectedSubstring: expectedRuleId,
+            actualString: error.Message,
+            StringComparison.Ordinal);
+    }
+
     private sealed class SettingsFixtureExport : ExportCommands
     {
         protected override void ConfigureServices(IServiceCollection services)

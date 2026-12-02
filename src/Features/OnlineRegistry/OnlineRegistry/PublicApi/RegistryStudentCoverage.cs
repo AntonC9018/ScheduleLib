@@ -16,7 +16,8 @@ internal sealed class RegistryStudentCoverage(
     internal void Observe(
         HtmlStudent[] students,
         IEnumerable<StudentsLookupKey> routedKeys,
-        IEnumerable<StudentsLookupKey> membershipKeys)
+        IEnumerable<StudentsLookupKey> membershipKeys,
+        IReadOnlyCollection<Name>? extraMatchedNames = null)
     {
         foreach (var key in routedKeys.Distinct())
         {
@@ -88,10 +89,47 @@ internal sealed class RegistryStudentCoverage(
                 sources[audience] = namesInDb;
             }
         }
+
+        var matchedExtras = new HashSet<Name>(NameComparer);
+        if (extraMatchedNames is not null)
+        {
+            matchedExtras.UnionWith(extraMatchedNames);
+        }
+
         _rosters.Add(new RosterCoverage(
             students,
             sources,
-            complete));
+            complete,
+            matchedExtras));
+    }
+
+    internal void ObserveFallbackSourceMatches(
+        StudentsLookupKey routedKey,
+        IReadOnlyCollection<Name> matchedFallbackNames)
+    {
+        if (matchedFallbackNames.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var source in attendance.StudentNameSources(routedKey))
+        {
+            var audience = source.Key;
+            if (!_sources.TryGetValue(audience, out var coverage))
+            {
+                coverage = new();
+                _sources.Add(audience, coverage);
+            }
+
+            coverage.Names.UnionWith(source.Names.Select(student => student.Key));
+            foreach (var studentName in matchedFallbackNames)
+            {
+                if (!source.Names.NameToIndex(studentName).IsInvalid)
+                {
+                    coverage.Matched.Add(studentName);
+                }
+            }
+        }
     }
 
     // Called only after every relevant list for the course was processed successfully.
@@ -183,13 +221,15 @@ internal sealed class RegistryStudentCoverage(
                                 : [];
                             return sourceNames.Concat(coveredNames);
                         })
+                        .Concat(roster.ExtraMatchedNames)
                         .Distinct(NameComparer),
                 ]);
                 _ = StudentNameRemapHelper.Create(
                     roster.Students,
                     names,
                     unknown,
-                    aliases);
+                    aliases,
+                    excludeExpelled: true);
             }
             var unknownStudents = unknown.Distinct(NameComparer)
                 .ToList();
@@ -234,5 +274,6 @@ internal sealed class RegistryStudentCoverage(
     private sealed record RosterCoverage(
         HtmlStudent[] Students,
         Dictionary<StudentsLookupKey, NamesInDb> Sources,
-        bool Complete);
+        bool Complete,
+        HashSet<Name> ExtraMatchedNames);
 }

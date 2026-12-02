@@ -22,6 +22,34 @@ and implementation status records; this document preserves the agreed behavior.
   coverage. RVA topic backfill remains separate in #239 and uses the historical
   mining result, not the incorrectly paired live registry text.
 
+## Cross-list lab fallback for split rosters
+
+Owner decision agreed on 2026-10-12 (confirming USM registry administration
+guidance for missing language-subgroup lists such as `DJ2502(en)`):
+
+- Prioritize dedicated group or subgroup lists whenever they exist.
+- When an attendance worksheet for a non-lecture (`Lab` or `Seminar`) audience
+  contains active students missing from every primary-routed destination for
+  that lesson, and those students appear on a unique disjoint whole-group
+  ordinary list for the same course (for example, `DJ2503` English C++ students
+  enrolled on `DJ2502ru`), write separate scoped entries (`Topic (scope)`) for
+  that audience onto that host list.
+- When one subgroup list of the host group contains every uncovered student,
+  host the scoped entries on the smallest such list instead of the whole-group
+  list (owner decision, 2026-12-02).
+- Fill attendance marks on fallback entries only for the matched uncovered
+  students, leaving every other student on the host list blank (`Attendance.None`).
+- Reconcile fallback entries in a separate pass that only matches remote rows
+  explicitly carrying a fallback scope, so unscoped legacy rows, moved subgroup
+  labs, and unowned assessments on the host list are never adopted or deleted.
+- When a host list mixes its own lectures with active or previously written
+  foreign-scoped fallback entries, label the host's own topics with `(scope)` so
+  all entries stay identifiable without label churn if a fallback later retires.
+- Skip fallback with a `registry-roster-fallback-skipped` diagnostic when an
+  uncovered student is already enrolled in another subgroup list of their own
+  group, matches multiple active roster rows on the host, or appears on multiple
+  disjoint whole-group hosts.
+
 ## Attendance and teaching changes (#232)
 
 - Match attendance columns positionally in lesson order when time/type is

@@ -154,13 +154,38 @@ public sealed class RegistrySyncDiagnosticTests
                     diagnostics =>
                         diagnostics.ReportAmbiguousRegistryDestination(course: "Synthetic course", @group: "IA2501"),
                     RegistrySyncDiagnosticKind.AmbiguousRegistryDestination,
-                    "Multiple equally specific registry lists cover this lab audience. Correct the assignments; this audience was not routed by list order."
+                    "Multiple equally eligible registry lists cover this audience. Correct the assignments; this audience was not routed by list order."
                 },
                 {
                     diagnostics =>
                         diagnostics.ReportMissingRegistryCourse(course: "Synthetic course", @group: "IA2501"),
                     RegistrySyncDiagnosticKind.MissingRegistryCourse,
                     "Ask the registry administrator to assign this scheduled course to the teacher."
+                },
+                {
+                    diagnostics => diagnostics.ReportUnmatchedAttendanceDate(
+                        course: "Synthetic course",
+                        @group: "IA2501",
+                        sheetName: "IA2501",
+                        new AttendanceDate
+                        {
+                            Month = 9,
+                            Day = 11,
+                        },
+                        [
+                            new AttendanceDateSuggestion(
+                                new DateTime(
+                                    year: 2026,
+                                    month: 9,
+                                    day: 8,
+                                    hour: 9,
+                                    minute: 45,
+                                    second: 0),
+                                LessonType.Lab,
+                                DayDistance: 3),
+                        ]),
+                    RegistrySyncDiagnosticKind.UnmatchedAttendanceDate,
+                    "Attendance date 11.09 in worksheet 'IA2501' has no matching scheduled lesson and was left unbound. Closest unbound scheduled lessons: 2026-09-08 09:45 (Lab). Add a LessonChangesConfig reschedule or extra entry if this class was moved or added, or correct the header date."
                 },
             };
         }
@@ -227,6 +252,9 @@ public sealed class RegistrySyncDiagnosticTests
     [InlineData(RegistrySyncDiagnosticKind.RegistryLabRoutingUnresolved, "\"registry-lab-routing-unresolved\"")]
     [InlineData(RegistrySyncDiagnosticKind.RegistryLabFallbackPreserved, "\"registry-lab-fallback-preserved\"")]
     [InlineData(RegistrySyncDiagnosticKind.UnsafeRegistryLabCleanup, "\"unsafe-registry-lab-cleanup\"")]
+    [InlineData(RegistrySyncDiagnosticKind.UnmatchedAttendanceDate, "\"unmatched-attendance-date\"")]
+    [InlineData(RegistrySyncDiagnosticKind.ShiftedMergedLabAttendanceDate, "\"shifted-merged-lab-attendance-date\"")]
+    [InlineData(RegistrySyncDiagnosticKind.RegistryRosterFallbackSkipped, "\"registry-roster-fallback-skipped\"")]
     public void CategoryJsonKeepsTheWireName(
         RegistrySyncDiagnosticKind kind,
         string json)

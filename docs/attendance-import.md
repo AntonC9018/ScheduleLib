@@ -36,25 +36,89 @@ lesson lookup, including formatting-only, whitespace-only, and empty table
 worksheets. Worksheets with attendance headers still retain their header data.
 
 Dates may be native Excel dates or text such as `02.09`, `02.09.2026`,
-`02/09/2026`, or `2026-09-02`. Native dates and dates with a year match exactly;
-text without a year matches month and day. `07.09 curs` and `curs 05.10` also
-specify the lesson type. Append a start time when the same lesson type occurs
-twice on one day, for example `08.09 09:45` and `08.09 11:30`. Native Excel
-date/time values and typed headers such as `08.09 09:45 lab` are also supported.
-Times bind to the scheduled start time; date-only headers still match the whole
-day. Unannotated date columns use the worksheet's matched lesson type. Mixed lecture/lab columns are separated by lesson type before date
-matching, so a lecture and lab on the same date can have distinct attendance.
+`02/09/2026`, or `2026-09-02`. Native dates and dates with a year match
+exactly; text without a year matches month and day. Optional type labels such as
+`07.09 curs` or `curs 05.10` and optional start times such as `08.09 09:45` or
+`08.09 09:45 lab` constrain matching when present.
+
+Under `ValidateAndBind`, attendance columns bind to the teacher's effective
+scheduled lessons on each date in two passes:
+
+1. Columns with an explicit time anchor to their matching scheduled start time
+   (also checking any explicit lesson type). Duplicate timed columns on the
+   same slot stay unbound.
+2. Remaining untimed columns bind in left-to-right column order to remaining
+   scheduled occurrences in chronological order on that date. Repeated lessons
+   of the same type on one day and mixed `Curs`/`Lab` single-group worksheets
+   bind positionally without requiring type or time headers. If a date has more
+   untimed columns than remaining scheduled occurrences, all untimed columns on
+   that date stay unbound instead of guessing.
 
 `ValidateAndBind` requires dates throughout the attendance header. Leading
 metadata columns and fully empty columns are ignored. Blank cells in a dated
 attendance column still mean present; they do not remove that column. Without
-recognized attendance headers, blank attendance columns retain their existing
-meaning as days when everyone is present. Only existing
-scheduled lessons receive attendance: extra dates do not create lessons. A
-missing date or duplicate date within the same lesson type returns no attendance
-for that occurrence, leaving registry values unchanged. Duplicate dates within
-one lesson type need distinct source data before attendance can be applied
-unambiguously.
+recognized attendance headers (`dateMode = "Ignore"`), blank attendance columns
+retain their meaning as days when everyone is present, and column order counts
+effective scheduled lessons after `LessonChangesConfig` adjustments.
+
+Only effective scheduled lessons receive attendance: extra dates in a workbook
+do not create lessons. Any attendance column with no matching effective lesson
+remains unbound and emits an `unmatched-attendance-date` warning listing the
+closest unbound scheduled lessons, while valid dates on the same worksheet
+remain bound.
+
+For shared `Curs` lectures, a matching shared `Curs` worksheet takes precedence
+over individual group sheets. When no shared `Curs` worksheet exists, dated
+individual group worksheets compose automatically.
+
+Manual schedule adjustments (skipped classes, reschedules, and extra make-up
+lessons) live in the per-teacher `LessonChangesConfig.changes` setting:
+
+```json
+{
+  "LessonChangesConfig": {
+    "changes": [
+      {
+        "id": "skip-week1-lab",
+        "kind": "Skip",
+        "match": {
+          "course": "Course name",
+          "group": "IA2601",
+          "lessonType": "Lab",
+          "date": "2026-09-01"
+        }
+      },
+      {
+        "id": "move-week2-lab",
+        "kind": "Reschedule",
+        "match": {
+          "course": "Course name",
+          "group": "IA2601",
+          "lessonType": "Lab",
+          "date": "2026-09-08"
+        },
+        "to": { "date": "2026-09-10", "time": "11:30:00" }
+      },
+      {
+        "id": "extra-lab",
+        "kind": "Extra",
+        "match": { "course": "Course name", "group": "IA2601", "lessonType": "Lab" },
+        "to": { "date": "2026-09-03", "time": "13:15:00" }
+      }
+    ]
+  }
+}
+```
+
+Selectors match within the selected teacher's effective schedule (after lab
+merges). `match.group` matches any lesson whose audience includes that group, so
+targeting one group of a shared multi-group lecture affects that shared lecture
+for its entire audience. Exactly one match is required unless
+`matchMultiple: true` is set; bulk rules preserve original lesson times and
+reject `to.time`. Adding a matching `Reschedule` or `Extra` rule resolves
+`unmatched-attendance-date` warnings. Topics follow actual teaching order after
+applying changes: skips consume no topic, extras take the next topic, and
+reschedules move into their new chronological position.
 
 The importer accepts empty cells for present, `a`/`np` for absent, `am` for
 motivated absence, and `na` for not applicable. Existing `cellValueFormat` and
@@ -75,7 +139,11 @@ The projection preserves course, parent group, specialization, alternative, and
 lesson type. With the default `dateMode = "Ignore"`, each subgroup's nth lab
 column maps to the nth merged lab. With `ValidateAndBind`, each subgroup keeps
 its own dates; missing or ambiguous columns leave those students' registry marks
-unchanged. Dated and ordinal sheets cannot be combined in the same lab audience.
+unchanged. A subgroup Lab column dated on the subgroup's own pre-merge lab, which
+has no merged lab on that date, binds to the closest unbound merged lab between
+the neighbouring exactly-bound columns and emits `shifted-merged-lab-attendance-date`.
+When that window has fewer free merged labs than such columns, they stay unbound
+with `unmatched-attendance-date`. Dated and ordinal sheets cannot be combined in the same lab audience.
 A missing trailing source column leaves attendance unchanged instead of assuming
 present. Duplicate students across subgroup sheets are rejected. An explicitly
 provided whole-group sheet takes precedence for compatibility with older setups.
@@ -116,21 +184,26 @@ the conservative tolerance, not unrestricted similarity matching.
 `RegistryLessonFilterConfig.skipAttendance` as well to retain the lesson-level
 filter.
 
-Intake-wide registry audiences must not collect laboratory sessions. Labs require
-an explicit parent-group destination and its subgroup/specialization partition,
-even when an intake label currently resolves to only one parent. If such a
-destination would receive the selected teacher's labs, synchronization emits an
-actionable warning and skips that entire destination before reading or reconciling
-its lesson columns, including under explicit apply. Other destinations continue
-synchronizing normally; this warning alone does not cause a failed exit code.
-This also prevents positional reconciliation from rewriting existing lab columns
-as lectures. Correct the registry assignments before retrying; existing records
-are left unchanged. Explicit per-group lab projections remain supported.
+Registry destination routing applies distinct precedence by lesson type within
+each ordinary/SE variant and language:
 
-To remove labs previously published into these destinations, use the separate
-cleanup operation. It selects the current semester's unsafe destinations with
-matching labs for the selected teacher, preserves other lesson types and explicit
-group destinations, and does not load attendance workbooks or topic sources:
+- Lectures (`Curs`, `Prelegere`) prefer shared multi-parent destinations over
+  individual group lists. Individual lists receive lectures only for parents
+  not covered by a shared destination, and previously published lectures left
+  on suppressed individual lists are preserved rather than deleted or
+  overwritten.
+- Labs and seminars prefer dedicated per-group destinations. When no dedicated
+  per-group destination exists, synchronization falls back to a matching
+  intake or combined destination with explicit audience scope.
+- Equal-precedence destination ties skip writing and emit
+  `ambiguous-registry-destination` instead of choosing by list order.
+
+To remove redundant labs previously published into intake destinations that now
+have dedicated per-group destinations, use the separate cleanup operation. It
+selects the current semester's unsafe destinations with matching labs for the
+selected teacher, preserves scoped fallback labs, other lesson types, and
+explicit group destinations, and does not load attendance workbooks or topic
+sources:
 
 ```bash
 schedulelib registry cleanup-intake-labs --profile "Teacher Name" --json

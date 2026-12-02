@@ -37,7 +37,8 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                     LessonMatchParams parameters = new(
                         filter,
                         _lookup,
-                        _schedule);
+                        _schedule,
+                        _dateTimeProvider.WeeklyDateProvider);
                     var selection = RegistryLessonRouting.Candidates(config, parameters);
                     var decision = lessonFilter.Filter(new(
                         filter,
@@ -159,8 +160,34 @@ public sealed partial class AddLessonsToOnlineRegistryTaskHandler
                 }
                 var courseName = _schedule.Get(course.CourseId).FullName;
                 var groupNames = group.Groups.Value.ToString(_schedule);
+                var foreignScopes = BuildForeignKnownScopes(
+                    _schedule,
+                    config,
+                    destinations,
+                    routed,
+                    group.Groups.Value);
+                var ownGroupNames = group.Groups.Value
+                    .Select(id => _schedule.Get(id).Name)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var remote = await ReadLessons(group.Uri);
-                var unwanted = remote.Where(lesson => lesson.LessonType == LessonType.Lab)
+                var unwanted = remote.Where(lesson =>
+                    {
+                        if (lesson.LessonType != LessonType.Lab)
+                        {
+                            return false;
+                        }
+
+                        if (RegistryTopicScope.IsForeignScopedTopic(
+                                topic: lesson.Topic,
+                                foreignKnownScopes: foreignScopes,
+                                ownKnownScopes: null,
+                                ownGroupNames: ownGroupNames))
+                        {
+                            return false;
+                        }
+
+                        return true;
+                    })
                     .ToArray();
                 var marks = unwanted.Sum(lesson => lesson.Attendance.Count(IsRecordedMark));
                 diagnostics.ReportUnsafeRegistryLabCleanup(
