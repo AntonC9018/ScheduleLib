@@ -1,4 +1,4 @@
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing;
 
 namespace ScheduleLib.OnlineRegistry;

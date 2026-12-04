@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using ScheduleLib.Builders;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 
 namespace ScheduleLib.Parsing.GroupParser;
 

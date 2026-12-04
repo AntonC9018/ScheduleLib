@@ -25,6 +25,9 @@
     <PropertyGroup>
         <MicrosoftPackagesVersion>10.0.1</MicrosoftPackagesVersion>
         <AntonCodingRulesVersion>0.2.0</AntonCodingRulesVersion>
+        <AntonUtilitiesVersion>0.1.0</AntonUtilitiesVersion>
+        <AntonUtilitiesParsingVersion>0.1.0</AntonUtilitiesParsingVersion>
+        <AntonUtilitiesDependencyInjectionVersion>0.1.0-preview.1</AntonUtilitiesDependencyInjectionVersion>
     </PropertyGroup>
 
     <!-- Keep existing CR findings visible while each rule is reviewed against legacy code.

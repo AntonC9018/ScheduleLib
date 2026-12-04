@@ -1,6 +1,6 @@
 using System.Globalization;
 using CommandDotNet;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 namespace ScheduleLib.Cli;
 

@@ -1,4 +1,4 @@
-namespace ScheduleLib.Mathematics;
+namespace ScheduleLib.Import.Pdf.Mathematics;
 
 public static class DoubleExtensions
 {

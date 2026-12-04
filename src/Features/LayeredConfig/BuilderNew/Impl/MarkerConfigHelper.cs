@@ -3,8 +3,9 @@ using Anton.LayeredData;
 using Anton.LayeredData.Retrieval;
 using Anton.LayeredData.TreeEnumeration;
 using Anton.LayeredData.TreeEnumeration.Infrastructure;
+using Anton.Utilities;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.DependencyInjection.ScopePlans;
 
 namespace ScheduleLib.Application.Config;
 

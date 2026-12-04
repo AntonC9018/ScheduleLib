@@ -5,6 +5,7 @@
     </PropertyGroup>
 
     <ItemGroup Label="Parser">
+        <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
         <PackageReference Include="DocumentFormat.OpenXml" Version="3.3.0" />
     </ItemGroup>
     <ItemGroup>

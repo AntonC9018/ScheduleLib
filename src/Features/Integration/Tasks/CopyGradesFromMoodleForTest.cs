@@ -1,12 +1,13 @@
 using System.Globalization;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
+using Anton.Utilities;
 using AutoConstructor.Attributes;
 using QuizModels;
 using ScheduleLib.Dates;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.Moodle;
 
 namespace ScheduleLib.Application.Core;

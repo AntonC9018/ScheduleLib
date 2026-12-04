@@ -6,7 +6,7 @@ using AutoConstructor.Attributes;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Builders;
 using ScheduleLib.Dates;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.Parsing;
 
 namespace ScheduleLib.OnlineRegistry;

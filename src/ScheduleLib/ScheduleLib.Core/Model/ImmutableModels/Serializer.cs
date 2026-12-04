@@ -5,7 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using ScheduleLib.Builders;
-using ScheduleLib.Helper.JsonConverters;
+using Anton.Utilities.Json;
 using ScheduleLib.JsonConverters;
 
 namespace ScheduleLib;

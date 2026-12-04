@@ -11,7 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using IConfiguration = Microsoft.Extensions.Configuration.IConfiguration;
 
 namespace ScheduleLib.Application.Config;

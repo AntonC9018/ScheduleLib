@@ -1,4 +1,4 @@
-using ScheduleLib;
+using Anton.Utilities;
 using ScheduleLib.OnlineRegistry;
 
 namespace OnlineRegistry.OnlineRegistry.Impl;

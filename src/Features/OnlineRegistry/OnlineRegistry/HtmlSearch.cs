@@ -5,9 +5,9 @@ using System.Globalization;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using ScheduleLib.Dates;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.Parsing;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.GroupParser;
 
 namespace ScheduleLib.OnlineRegistry;

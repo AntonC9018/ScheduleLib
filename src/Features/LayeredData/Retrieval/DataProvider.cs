@@ -2,7 +2,7 @@ using System.Reflection;
 using Anton.LayeredData.TreeEnumeration;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 namespace Anton.LayeredData.Retrieval;
 

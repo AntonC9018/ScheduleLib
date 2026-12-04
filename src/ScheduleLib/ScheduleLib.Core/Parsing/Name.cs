@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities;
+using Anton.Utilities.Parsing;
 
 namespace ScheduleLib.Parsing;
 

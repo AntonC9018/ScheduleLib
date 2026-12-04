@@ -79,7 +79,7 @@ public static class AtomicFile
         Func<Stream, CancellationToken, Task> write,
         CancellationToken token)
     {
-        return ScheduleLib.Helper.AtomicFilePublisher.Publish(
+        return Anton.Utilities.AtomicFilePublisher.Publish(
             destination,
             write,
             token);
