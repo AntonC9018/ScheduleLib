@@ -10,9 +10,6 @@
         </AssemblyAttribute>
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Anton.AutoConstructor.SourceGenerator" Version="1.0.3" />
-    </ItemGroup>
-    <ItemGroup>
       <Folder Include="Expressions\" />
       <Folder Include="Helper\BitArray\" />
     </ItemGroup>
