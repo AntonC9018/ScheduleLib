@@ -29,7 +29,6 @@
 
     <ItemGroup>
         <PackageReference Include="Anton.Utilities.DependencyInjection" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
-        <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
     </ItemGroup>
 
     <ItemGroup>

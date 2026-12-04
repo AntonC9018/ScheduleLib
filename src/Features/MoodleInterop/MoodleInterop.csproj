@@ -10,6 +10,5 @@
 
     <ItemGroup>
         <PackageReference Include="AngleSharp.Xml" Version="1.0.0" />
-        <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
     </ItemGroup>
 </Project>

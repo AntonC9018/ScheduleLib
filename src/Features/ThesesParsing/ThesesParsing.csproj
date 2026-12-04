@@ -16,7 +16,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
         <PackageReference Include="OpenXmlPowerTools.Core" Version="1.0.0" />
     </ItemGroup>
 </Project>
