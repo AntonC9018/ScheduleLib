@@ -1,4 +1,4 @@
-using ScheduleLib.Mathematics;
+using ScheduleLib.Import.Pdf.Mathematics;
 
 namespace ScheduleLib.Import.Pdf;
 

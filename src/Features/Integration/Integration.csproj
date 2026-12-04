@@ -50,9 +50,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="OpenTK.Mathematics" Version="4.9.4" />
         <PackageReference Include="OpenXmlPowerTools.Core" Version="1.0.0" />
         <PackageReference Include="System.Linq.Async" Version="6.0.1" />
         <PackageReference Include="SpreadCheetah" Version="1.22.0" />
+        <PackageReference Include="TruePath" Version="1.12.0" />
     </ItemGroup>
 
     <ItemGroup>

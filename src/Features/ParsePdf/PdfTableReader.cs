@@ -1,6 +1,6 @@
 using System.Text;
 using OpenTK.Mathematics;
-using ScheduleLib.Mathematics;
+using ScheduleLib.Import.Pdf.Mathematics;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Core;
