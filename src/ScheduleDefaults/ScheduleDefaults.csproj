@@ -8,4 +8,8 @@
         <ProjectReference Include="..\Features\ParsePdf\ParsePdf.csproj" />
         <ProjectReference Include="..\ScheduleLib\ScheduleLib.Core\ScheduleLib.Core.csproj" />
     </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
+    </ItemGroup>
 </Project>

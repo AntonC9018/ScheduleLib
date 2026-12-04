@@ -2,9 +2,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Helper;
-using ScheduleLib.Helper.JsonConverters;
+using Anton.Utilities;
+using Anton.Utilities.Json;
 using ScheduleLib.JsonConverters;
 using ScheduleLib.Parsing;
 

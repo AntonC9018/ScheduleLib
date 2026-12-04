@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using ScheduleLib.Builders;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 
 namespace ScheduleLib.Parsing;
 

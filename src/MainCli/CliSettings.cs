@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing;
 

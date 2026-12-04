@@ -3,7 +3,7 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
 using ScheduleLib.Builders;
 using ScheduleLib.Helper.Excel;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 
 namespace ScheduleLib.Application.Core;
 

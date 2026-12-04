@@ -2,9 +2,9 @@ using System.Collections.Immutable;
 using System.Globalization;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.Helper.Excel;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing;
 
 namespace ScheduleLib.Theses.Parsing;

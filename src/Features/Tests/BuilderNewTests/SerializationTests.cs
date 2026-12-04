@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using ScheduleLib;
+using Anton.Utilities;
 using ScheduleLib.Application.Config;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Scraping.Common;

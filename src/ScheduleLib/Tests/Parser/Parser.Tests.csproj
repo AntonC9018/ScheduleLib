@@ -6,4 +6,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../Tests/Common/Tests.Common.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
+  </ItemGroup>
 </Project>

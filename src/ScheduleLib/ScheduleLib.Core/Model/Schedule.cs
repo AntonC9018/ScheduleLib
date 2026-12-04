@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using AutoConstructor.Attributes;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.Parsing;
 
 namespace ScheduleLib;

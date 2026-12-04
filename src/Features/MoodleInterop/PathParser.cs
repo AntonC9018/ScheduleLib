@@ -1,6 +1,6 @@
 using System.Globalization;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities;
+using Anton.Utilities.Parsing;
 
 namespace ScheduleLib.Parsing.Moodle;
 

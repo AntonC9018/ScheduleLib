@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Cli;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 public sealed class WorkflowPlanTests
 {

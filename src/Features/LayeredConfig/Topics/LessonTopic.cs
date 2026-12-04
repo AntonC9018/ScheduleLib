@@ -8,7 +8,7 @@ using CsvHelper;
 using CsvHelper.Configuration;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Application.Core.Topics;

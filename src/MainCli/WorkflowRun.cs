@@ -1,4 +1,4 @@
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 namespace ScheduleLib.Cli;
 

@@ -1,5 +1,5 @@
 using ScheduleLib.Parsing;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 
 namespace ScheduleLib.ParserTests;
 

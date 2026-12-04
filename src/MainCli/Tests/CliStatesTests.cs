@@ -1,6 +1,6 @@
 using System.Text.Json;
 using ScheduleLib.Cli;
-using ScheduleLib.Helper.JsonConverters;
+using Anton.Utilities.Json;
 using ScheduleLib.OnlineRegistry;
 
 public sealed class CliStatesTests

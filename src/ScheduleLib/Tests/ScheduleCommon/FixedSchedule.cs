@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.Parsing.CourseName;
 
 namespace Tests.ScheduleCommon;

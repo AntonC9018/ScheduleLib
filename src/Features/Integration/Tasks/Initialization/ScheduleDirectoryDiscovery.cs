@@ -1,10 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using ScheduleLib.Dates;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.Excel;
 using TruePath;
-using SequencePosition = ScheduleLib.Helper.Parsing.SequencePosition;
+using SequencePosition = Anton.Utilities.Parsing.SequencePosition;
 
 namespace ScheduleLib.Application.Core;
 

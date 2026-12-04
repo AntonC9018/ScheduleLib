@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
 using AngleSharp.Dom;
 using ScheduleLib.Dates;
-using ScheduleLib.Helper.JsonConverters;
+using Anton.Utilities.Json;
 
 namespace ScheduleLib.OnlineRegistry;
 

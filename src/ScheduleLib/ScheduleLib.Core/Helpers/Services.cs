@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 
 namespace ScheduleLib.Generation;
 

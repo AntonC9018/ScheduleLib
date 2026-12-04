@@ -6,4 +6,8 @@
     <ItemGroup>
         <ProjectReference Include="..\ScheduleLib.Core\ScheduleLib.Core.csproj" />
     </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
+    </ItemGroup>
 </Project>

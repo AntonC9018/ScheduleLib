@@ -1,4 +1,4 @@
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.Parsing;
 using System.Text;
 using Anton.LayeredData;

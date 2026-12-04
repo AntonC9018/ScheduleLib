@@ -17,7 +17,6 @@
 
     <ItemGroup>
         <ProjectReference Include="$(RootPath)src\ScheduleDefaults\ScheduleDefaults.csproj" />
-        <ProjectReference Include="$(RootPath)src\ScheduleLib\ScheduleLib.Helper.DependencyInjection\ScheduleLib.Helper.DependencyInjection.csproj" />
 
         <ProjectReference Include="$(FeaturesPath)FmiWebsiteInterop\FmiWebsiteInterop.csproj" />
         <ProjectReference Include="$(FeaturesPath)ParsePdf\ParsePdf.csproj" />
@@ -26,6 +25,11 @@
         <ProjectReference Include="$(FeaturesPath)MoodleInterop\MoodleInterop.csproj" />
         <ProjectReference Include="$(FeaturesPath)LayeredData\Anton.LayeredData.csproj" />
         <ProjectReference Include="$(FeaturesPath)LayeredConfig\LayeredConfig.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Anton.Utilities.DependencyInjection" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
+        <PackageReference Include="Anton.Utilities.Parsing" Version="$(AntonUtilitiesParsingVersion)" />
     </ItemGroup>
 
     <ItemGroup>

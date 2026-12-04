@@ -4,7 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using Anton.LayeredData.Retrieval;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.DependencyInjection;
+using Anton.Utilities.DependencyInjection;
 
 namespace Anton.LayeredData;
 

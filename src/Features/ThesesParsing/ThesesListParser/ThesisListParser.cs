@@ -3,8 +3,8 @@ using ClosedXML.Excel;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Core.Services;
 using ScheduleLib.Excel.Helper;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing;
 
 namespace ScheduleLib.Theses.Parsing;

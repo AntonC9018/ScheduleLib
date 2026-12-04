@@ -1,5 +1,5 @@
 using System.Reflection;
-using ScheduleLib.DependencyInjection;
+using Anton.Utilities.DependencyInjection;
 
 namespace Anton.LayeredData.Retrieval;
 
