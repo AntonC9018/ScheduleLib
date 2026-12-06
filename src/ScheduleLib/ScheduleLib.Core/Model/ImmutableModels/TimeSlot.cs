@@ -1,4 +1,4 @@
-using ScheduleLib;
+using Anton.Utilities;
 using ScheduleLib.Parsing;
 
 public struct DefaultLessonTimeConfig(LessonTimeConfig b)

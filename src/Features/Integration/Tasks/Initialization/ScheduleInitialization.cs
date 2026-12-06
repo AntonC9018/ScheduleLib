@@ -2,7 +2,7 @@ using System.Diagnostics;
 using AutoConstructor.Attributes;
 using Anton.LayeredData.Retrieval;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Builders;
 using ScheduleLib.Parsing;

@@ -5,7 +5,7 @@ using ScheduleLib;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
 using ScheduleLib.Dates;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.Theses.Parsing;
 
 public sealed class TeacherExportTests

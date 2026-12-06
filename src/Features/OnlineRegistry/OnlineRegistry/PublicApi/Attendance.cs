@@ -2,10 +2,9 @@ using System.Collections;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Helper;
+using Anton.Utilities;
 using ScheduleLib.Parsing;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 
 namespace ScheduleLib.OnlineRegistry;
 

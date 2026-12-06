@@ -4,7 +4,7 @@ using System.Text.Json;
 using FmiWebsiteInterop.Api;
 using ScheduleLib;
 using ScheduleLib.Generation;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 
 namespace FmiWebsiteInterop.Schedule;
 

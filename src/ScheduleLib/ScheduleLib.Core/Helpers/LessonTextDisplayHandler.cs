@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Anton.Utilities;
 using AutoConstructor.Attributes;
 
 namespace ScheduleLib.Generation;

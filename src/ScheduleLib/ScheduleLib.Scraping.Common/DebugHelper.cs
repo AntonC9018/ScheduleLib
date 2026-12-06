@@ -3,7 +3,7 @@ using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Xml;
 using AngleSharp.Xml.Dom;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 
 namespace ScheduleLib.Scraping.Common;
 

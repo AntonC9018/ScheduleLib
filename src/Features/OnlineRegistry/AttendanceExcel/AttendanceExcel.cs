@@ -6,12 +6,12 @@ using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Builders;
 using ScheduleLib.Excel.Helper;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using ScheduleLib.OnlineRegistry;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.Parsing.Lesson;
-using SequencePosition = ScheduleLib.Helper.Parsing.SequencePosition;
+using SequencePosition = Anton.Utilities.Parsing.SequencePosition;
 
 namespace OnlineRegistry.AttendanceExcel;
 

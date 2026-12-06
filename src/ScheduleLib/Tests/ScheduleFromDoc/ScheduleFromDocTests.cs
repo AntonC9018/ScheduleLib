@@ -4,7 +4,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Builders;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 using Tests.ScheduleCommon;
 
 namespace ScheduleFromDoc.Tests;

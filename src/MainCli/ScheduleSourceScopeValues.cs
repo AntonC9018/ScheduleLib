@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Core;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 namespace ScheduleLib.Cli;
 

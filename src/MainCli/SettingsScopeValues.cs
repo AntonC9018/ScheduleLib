@@ -1,7 +1,7 @@
 using Anton.LayeredData;
 using Anton.LayeredData.Retrieval;
 using ScheduleLib.Application.Config;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 namespace ScheduleLib.Cli;
 

@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.GroupParser;
 
 namespace ScheduleLib.OnlineRegistry;

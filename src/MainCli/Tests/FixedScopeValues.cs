@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 public sealed class Fixed<T>(T value)
     where T : class

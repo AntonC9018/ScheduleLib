@@ -1,6 +1,6 @@
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 
 namespace ScheduleLib.Theses.Parsing;
 

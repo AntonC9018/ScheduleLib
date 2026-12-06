@@ -1,7 +1,7 @@
 using System.Text;
 using Argon;
 using ScheduleLib.Builders;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.Lesson;
 using ScheduleLib.Parsing.Lesson.Internal;
 using ScheduleLib.ScheduleDefaults;

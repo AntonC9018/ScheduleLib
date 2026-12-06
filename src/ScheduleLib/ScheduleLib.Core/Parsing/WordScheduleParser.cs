@@ -6,8 +6,8 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using ScheduleLib.Builders;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.CourseName;
 using ScheduleLib.Parsing.Lesson;
 

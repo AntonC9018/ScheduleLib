@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Anton.Utilities;
 using ScheduleLib.Builders;
 using ScheduleLib.Generation;
 using ScheduleLib.Parsing.CourseName;

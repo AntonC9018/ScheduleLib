@@ -4,7 +4,7 @@ using ConvertDocToDocx;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Cli;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 

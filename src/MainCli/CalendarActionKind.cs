@@ -1,5 +1,5 @@
 using System.Text.Json.Serialization;
-using ScheduleLib.Helper.JsonConverters;
+using Anton.Utilities.Json;
 
 namespace ScheduleLib.Cli;
 

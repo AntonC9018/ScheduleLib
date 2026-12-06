@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 
 namespace ScheduleLib.OnlineRegistry.Impl;
 

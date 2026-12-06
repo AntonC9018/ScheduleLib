@@ -7,8 +7,8 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using ScheduleLib.Generation;
-using ScheduleLib.Helper;
-using ScheduleLib.Helper.Parsing;
+using Anton.Utilities;
+using Anton.Utilities.Parsing;
 using ScheduleLib.Parsing.Lesson.Internal;
 
 namespace ScheduleLib.Parsing.Lesson;

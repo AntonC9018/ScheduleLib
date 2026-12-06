@@ -8,7 +8,7 @@ using ScheduleLib.Application.Core.Helper;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleFromDoc.Tests;
 using ScheduleLib;
-using ScheduleLib.DependencyInjection.ScopePlans;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.Dates;
 using ScheduleLib.Parsing;
 using ScheduleLib.Parsing.CourseName;

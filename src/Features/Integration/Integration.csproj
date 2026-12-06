@@ -17,7 +17,6 @@
 
     <ItemGroup>
         <ProjectReference Include="$(RootPath)src\ScheduleDefaults\ScheduleDefaults.csproj" />
-        <ProjectReference Include="$(RootPath)src\ScheduleLib\ScheduleLib.Helper.DependencyInjection\ScheduleLib.Helper.DependencyInjection.csproj" />
 
         <ProjectReference Include="$(FeaturesPath)FmiWebsiteInterop\FmiWebsiteInterop.csproj" />
         <ProjectReference Include="$(FeaturesPath)ParsePdf\ParsePdf.csproj" />
@@ -26,6 +25,10 @@
         <ProjectReference Include="$(FeaturesPath)MoodleInterop\MoodleInterop.csproj" />
         <ProjectReference Include="$(FeaturesPath)LayeredData\Anton.LayeredData.csproj" />
         <ProjectReference Include="$(FeaturesPath)LayeredConfig\LayeredConfig.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Anton.Utilities.DependencyInjection" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
     </ItemGroup>
 
     <ItemGroup>
@@ -50,9 +53,11 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="OpenTK.Mathematics" Version="4.9.4" />
         <PackageReference Include="OpenXmlPowerTools.Core" Version="1.0.0" />
         <PackageReference Include="System.Linq.Async" Version="6.0.1" />
         <PackageReference Include="SpreadCheetah" Version="1.22.0" />
+        <PackageReference Include="TruePath" Version="1.12.0" />
     </ItemGroup>
 
     <ItemGroup>

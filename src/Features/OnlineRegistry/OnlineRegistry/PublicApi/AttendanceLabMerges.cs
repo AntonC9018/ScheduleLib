@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using ScheduleLib.Helper;
+using Anton.Utilities;
 
 namespace ScheduleLib.OnlineRegistry;
 
