@@ -153,6 +153,28 @@ public sealed class CliHostTeardownTests
     }
 
     [Fact]
+    public async Task FailingTeardownAfterFailedRootSetupKeepsTheSetupError()
+    {
+        static void FailSetupAndTeardown(IServiceCollection services)
+        {
+            CliTestHost.FixtureSchedule(services);
+            services.AddSingleton<FailingTeardown>();
+            services.AddSingleton<TreeBuilder>(root =>
+            {
+                _ = root.GetRequiredService<FailingTeardown>();
+                throw new InvalidOperationException("tree setup failure");
+            });
+        }
+
+        string[] args = ["query", "lessons", "--json", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, FailSetupAndTeardown);
+
+        Assert.Equal(expected: CliExit.Unexpected, actual: run.Exit);
+        Assert.Contains(expectedSubstring: "tree setup failure", actualString: run.Error);
+        Assert.Contains(expectedSubstring: FailureMessage, actualString: run.Error);
+    }
+
+    [Fact]
     public async Task FailingWorkflowTeardownIsTheOnlyFinal()
     {
         string[] args = ["query", "free-hours", "--jsonl", .. CliTestHost.UncachedSource(), "--group", "IA2301"];

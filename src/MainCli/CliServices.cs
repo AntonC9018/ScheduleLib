@@ -1,4 +1,5 @@
 using Anton.Utilities.DependencyInjection.CommandDotNet;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ScheduleLib.Cli;
@@ -33,14 +34,26 @@ public static class CliServices
             AppConfiguration.ConfigureLayeredConfig(root);
             return root;
         }
-        catch
+        catch (Exception failure)
+        {
+            EndAfterFailure(root, failure);
+            throw;
+        }
+    }
+
+    private static void EndAfterFailure(ServiceProvider root, Exception failure)
+    {
+        try
         {
             // Some services end only asynchronously, and the container is built synchronously.
             root.DisposeAsync()
                 .AsTask()
                 .GetAwaiter()
                 .GetResult();
-            throw;
+        }
+        catch (Exception teardown)
+        {
+            throw CleanupAfterFailureException.Create(failure, [teardown]);
         }
     }
 }

@@ -212,13 +212,21 @@ public static class CliHost
                     Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
                     return CliExit.InvalidArguments;
                 }
+                string[] errors = [e.Message];
+                if (e is CleanupAfterFailureException paired)
+                {
+                    errors = [paired.Failure.Message, .. CliTeardown.CleanupMessages(paired)];
+                }
                 WriteStartupResult(
                     CliExit.Unexpected,
                     "Unexpected CLI startup failure. See stderr for details.",
-                    [e.Message]);
+                    errors);
                 if (!startupRequest.UsesJsonlOutput)
                 {
-                    Console.Error.WriteLine(e.Message);
+                    foreach (var error in errors)
+                    {
+                        Console.Error.WriteLine(error);
+                    }
                 }
                 return CliExit.Unexpected;
             }

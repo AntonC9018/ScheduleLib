@@ -1,3 +1,5 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
+
 namespace ScheduleLib.Cli;
 
 /// <summary>
@@ -17,6 +19,12 @@ internal static class CliTeardown
         {
             return ReportAfterResult(e, description, exit, output);
         }
+    }
+
+    /// <summary>What failed while cleaning up after the failure that decides the outcome.</summary>
+    public static IEnumerable<string> CleanupMessages(CleanupAfterFailureException paired)
+    {
+        return paired.CleanupExceptions.Select(x => $"Cleaning up after the failure failed: {x.Message}");
     }
 
     public static int ReportAfterResult(Exception failure, string description, int exit, CliOutput output)

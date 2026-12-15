@@ -366,7 +366,7 @@ public sealed class CliCommandContext : IDisposable
                 paired.Failure,
                 export: export,
                 originalTimeoutMessage: originalTimeoutMessage);
-            var cleanup = paired.CleanupExceptions.Select(x => $"Cleaning up after the failure failed: {x.Message}");
+            var cleanup = CliTeardown.CleanupMessages(paired);
             return primary with
             {
                 Errors = [.. primary.Errors, .. cleanup],
