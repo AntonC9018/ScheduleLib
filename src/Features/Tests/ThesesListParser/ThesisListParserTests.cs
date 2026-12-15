@@ -184,6 +184,8 @@ public sealed class ThesisListParserTests
     [Theory]
     [InlineData("Иванов", "Ion", "Иванов Ion")]
     [InlineData("Сох", "Иван", "Сох Иван")]
+    [InlineData("Сох", "Рома", "Сох Рома")]
+    [InlineData("Сор", "Ор", "Сор Ор")] // Every letter looks Latin.
     [InlineData("Pоpescu", "Ion", "Popescu Ion")] // The first "о" is Cyrillic.
     public void ReplacesOnlyStrayRussianLettersInNames(
         string lastName,
@@ -227,16 +229,26 @@ public sealed class ThesisListParserTests
                 studentCell.FormulaA1 = formula;
             },
             ["1", "IA2301", "", "Ionescu Maria", "Titlu", "Тема", "Title"],
-            ["2", "#REF!", "Popescu Ion", "Ionescu Maria", "Titlu", "Тема", "Title"]);
+            ["2", "#REF!", "Popescu Ion", "Ionescu Maria", "#N/A", "Тема", "Title"]);
 
         var list = _parser.Parse(file, ThesisType.An);
 
         var thesis = Assert.Single(list.Items);
         Assert.Null(thesis.GroupName);
-        var problems = list.Errors.Select(x => x.Problem);
+        Assert.Null(thesis.ThesisNames[ThesisNameLanguage.Ro]);
+        Assert.Equal(expected: "Title", actual: thesis.ThesisNames[ThesisNameLanguage.En]);
+
+        var studentError = list.Errors[0];
+        Assert.Equal(expected: ThesisListProblem.StudentNameUnreadable, actual: studentError.Problem);
+        Assert.StartsWith(expectedStartString: "#", actualString: studentError.CellText);
+        Assert.IsType<NameParsingException>(studentError.Cause);
+
+        var otherProblems = list.Errors
+            .Skip(1)
+            .Select(x => x.Problem);
         Assert.Equal(
-            expected: [ThesisListProblem.StudentNameUnreadable, ThesisListProblem.GroupMissing],
-            actual: problems);
+            expected: [ThesisListProblem.GroupMissing, ThesisListProblem.TitleUnreadable],
+            actual: otherProblems);
     }
 
     [Fact]
@@ -350,13 +362,20 @@ public sealed class ThesisListParserTests
             {
                 StudentLastName = "Munteanu",
             },
+            new()
+            {
+                StudentLastName = "Rotaru",
+                TitleRo = null,
+                TitleRu = null,
+                TitleEn = null,
+            },
         ];
         var cells = rows.Select(x => x.ToCells()).ToArray();
         using var file = CreateWorkbook("Proiecte de an", _splitNameHeaders, cells);
 
         var list = _parser.Parse(file, ThesisType.An);
 
-        AssertStudents(list, "Popescu Ion", "Rusu Ion", "Munteanu Ion");
+        AssertStudents(list, "Popescu Ion", "Rusu Ion", "Munteanu Ion", "Rotaru Ion");
         Assert.Null(list.Items[1].GroupName);
         ExpectedError[] expectedErrors =
         [
@@ -367,6 +386,7 @@ public sealed class ThesisListParserTests
             new(RowIndex: 5, ThesisListProblem.StudentNameUnreadable, CellText: "? | Ion"),
             new(RowIndex: 5, ThesisListProblem.GroupMissing, CellText: null),
             new(RowIndex: 5, ThesisListProblem.SupervisorNameUnreadable, CellText: "Maria"),
+            new(RowIndex: 7, ThesisListProblem.TitleMissing, CellText: null),
         ];
         AssertErrors(list, expectedErrors);
         Assert.All(list.Errors, x => Assert.Equal(expected: "Proiecte de an", actual: x.SheetName));

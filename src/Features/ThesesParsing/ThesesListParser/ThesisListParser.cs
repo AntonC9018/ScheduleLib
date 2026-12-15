@@ -59,6 +59,7 @@ internal struct ThesisInParsing()
     public NameCells Student;
     public NameCells Teacher;
     public string? GroupName;
+    public string? UnreadableTitle;
     public OneForEachEnumMemberArray<ThesisNameLanguage, string?> ThesisNames = new();
 }
 
@@ -229,6 +230,15 @@ public sealed partial class ThesisListParser(
         if (thesis.GroupName is null)
         {
             Report(ThesisListProblem.GroupMissing);
+        }
+
+        if (thesis.UnreadableTitle is { } unreadableTitle)
+        {
+            Report(ThesisListProblem.TitleUnreadable, cellText: unreadableTitle);
+        }
+        else if (thesis.ThesisNames.Storage.All(x => x is null))
+        {
+            Report(ThesisListProblem.TitleMissing);
         }
 
         var teacherNames = ParseNamesOrReport(
@@ -433,19 +443,30 @@ public sealed partial class ThesisListParser(
                 }
             case Column.ThesisNameRu:
                 {
-                    thesis.ThesisNames[ThesisNameLanguage.Ru] = text;
+                    SetTitle(ref thesis, ThesisNameLanguage.Ru);
                     break;
                 }
             case Column.ThesisNameRo:
                 {
-                    thesis.ThesisNames[ThesisNameLanguage.Ro] = text;
+                    SetTitle(ref thesis, ThesisNameLanguage.Ro);
                     break;
                 }
             case Column.ThesisNameEn:
                 {
-                    thesis.ThesisNames[ThesisNameLanguage.En] = text;
+                    SetTitle(ref thesis, ThesisNameLanguage.En);
                     break;
                 }
+        }
+        return;
+
+        void SetTitle(ref ThesisInParsing t, ThesisNameLanguage language)
+        {
+            if (IsExcelError(text))
+            {
+                t.UnreadableTitle = text;
+                return;
+            }
+            t.ThesisNames[language] = text;
         }
     }
 
@@ -473,8 +494,11 @@ public sealed partial class ThesisListParser(
 
     private static bool IsExcelError(string text)
     {
-        return text.StartsWith('#');
+        return ExcelErrorRegex.IsMatch(text);
     }
+
+    [GeneratedRegex(@"^#(N/A|[A-Z0-9/_]+[!?])$")]
+    private static partial Regex ExcelErrorRegex { get; }
 
     private static List<Name> ParseStudentNames(NameCells cells)
     {
@@ -866,6 +890,10 @@ file static class ConfusableNamesHelper
     {
         var fullName = name.ToString(NameToStringParams.IncludeEverything);
         if (fullName.Any(IsUnmistakablyRussian))
+        {
+            return name;
+        }
+        if (!fullName.Any(char.IsAsciiLetter))
         {
             return name;
         }
