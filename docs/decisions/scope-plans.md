@@ -83,8 +83,8 @@ command builds its own container from runtime arguments, and resolving `Schedule
   lambda registration returns when the resolving scope ends, including borrowed values.
   An initializer that opens a resource adds it to its scope's `ScopeResources` and returns a
   non-disposable value that uses it.
-- **Verification:** a test builds the plan of every workflow root that uses scope plans and
-  checks that none has errors.
+- **Verification:** a test checks that `FindPlanErrors` finds none in the CLI's registrations,
+  which covers every command and every workflow it can open.
 
 ### Composition and forks
 
@@ -141,11 +141,15 @@ command builds its own container from runtime arguments, and resolving `Schedule
 
 ### CLI integration (#247)
 
-- CommandDotNet's `UseDependencyResolver` resolves command classes in a per-invocation scope;
-  they inject `ScopeForkFactory<THandler>`.
-- Command method parameters become seeds.
-- Tests replace values through `RemoveScopeValue` then `AddInitialized`/`AddDerived`, and run
-  commands through the real host, removing the `virtual` seams and the CR1400 suppression.
+- `Anton.Utilities.DependencyInjection.CommandDotNet` gives the commands registered with
+  `AddCommand` their constructor parameters from a per-invocation scope; they inject
+  `ScopeForkFactory<THandler>`.
+- Argument classes that commands share become seeds through `AddArguments`; a command passes its
+  other seeds when it opens the workflow.
+- A failure to end the command's services comes out of the runner after the command's result, so
+  `CliHost` reports it without writing a second result.
+- Tests replace values through `ReplaceScopeValue`, or `RemoveScopeValue` then `AddInitialized`,
+  and run commands through the real host, removing the `virtual` seams and the CR1400 suppression.
 - The GUI is removed from the solution until it moves to scope plans under [#283][283];
   reverting the removal commit restores it.
 

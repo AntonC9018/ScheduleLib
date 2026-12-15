@@ -106,9 +106,9 @@ public sealed class CliHostTeardownTests
 
         static Task<int> ResolveLoggingDisposers(CommandContext context, ExecutionDelegate next)
         {
-            var resolver = context.DependencyResolver!;
-            _ = resolver.Resolve(typeof(InvocationLoggingDisposer));
-            _ = resolver.Resolve(typeof(RootLoggingDisposer));
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            _ = scope.Services.GetRequiredService<InvocationLoggingDisposer>();
+            _ = scope.Services.GetRequiredService<RootLoggingDisposer>();
             return next(context);
         }
 
@@ -127,6 +127,21 @@ public sealed class CliHostTeardownTests
         Assert.Equal(
             expected: [InvocationLoggingDisposer.Message, RootLoggingDisposer.Message],
             actual: messages[^2..]);
+    }
+
+    /// <summary>Teacher profiles come from the settings tree, which the host populates.</summary>
+    [Theory]
+    [InlineData("lessons")]
+    [InlineData("free-hours", "--group", "IA2301")]
+    public async Task CommandsKnowTheDefaultProfiles(string command, params string[] options)
+    {
+        string[] args =
+        [
+            "query", command, "--json", "--profile", TestProfiles.Owner, .. options, .. CliTestHost.UncachedSource(),
+        ];
+        var run = await RunCapturing(args, CliTestHost.FixtureSchedule);
+
+        Assert.Equal(expected: CliExit.Success, actual: run.Exit);
     }
 
     [Fact]
@@ -150,6 +165,177 @@ public sealed class CliHostTeardownTests
 
         Assert.Equal(expected: CliExit.Unexpected, actual: run.Exit);
         Assert.True(probe.Disposed);
+        AssertFailedBeforeTheCommand(run);
+    }
+
+    [Fact]
+    public async Task FailingTeardownAfterFailedRootSetupKeepsTheSetupError()
+    {
+        static void FailSetupAndTeardown(IServiceCollection services)
+        {
+            CliTestHost.FixtureSchedule(services);
+            services.AddSingleton<FailingTeardown>();
+            services.AddSingleton<TreeBuilder>(root =>
+            {
+                _ = root.GetRequiredService<FailingTeardown>();
+                throw new InvalidOperationException("tree setup failure");
+            });
+        }
+
+        string[] args = ["query", "lessons", "--json", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, FailSetupAndTeardown);
+
+        Assert.Equal(expected: CliExit.Unexpected, actual: run.Exit);
+        AssertFailedBeforeTheCommand(run);
+        Assert.Contains(expectedSubstring: "tree setup failure", actualString: run.Error);
+        Assert.Contains(expectedSubstring: FailureMessage, actualString: run.Error);
+    }
+
+    private static void AssertFailedBeforeTheCommand(CapturedRun run)
+    {
+        using var result = JsonDocument.Parse(run.Output);
+        Assert.Equal(
+            expected: "cli",
+            actual: result.RootElement.GetProperty("command")
+                .GetString());
+    }
+
+    [Fact]
+    public async Task FailingInvocationTeardownKeepsAFailureBeforeTheCommand()
+    {
+        static Task<int> Fail(CommandContext context, ExecutionDelegate next) =>
+            throw new InvalidOperationException("early failure");
+
+        static void ConfigureRunner(AppRunner<Commands> runner)
+        {
+            ResolveFailingTeardownBeforeInvocation(runner);
+            runner.Configure(builder => builder.UseMiddleware(Fail, MiddlewareSteps.InvokeCommand - 1));
+        }
+
+        string[] args = ["query", "lessons", "--json", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, AddScopedFailingTeardown, ConfigureRunner);
+
+        Assert.Equal(expected: CliExit.Unexpected, actual: run.Exit);
+        AssertFailedBeforeTheCommand(run);
+        var lines = run.Error.Split(Environment.NewLine);
+        Assert.Equal(expected: "early failure", actual: lines[0]);
+        Assert.StartsWith(expectedStartString: CleanupFailurePrefix, actualString: lines[1]);
+    }
+
+    /// <summary>CommandDotNet returns this exit without invoking the command when an argument is missing.</summary>
+    [Fact]
+    public async Task FailingInvocationTeardownKeepsAValidationFailure()
+    {
+        static Task<int> RejectArguments(CommandContext context, ExecutionDelegate next)
+        {
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            _ = scope.Services.GetRequiredService<FailingTeardown>();
+            return ExitCodes.ValidationErrorAsync;
+        }
+
+        static void ConfigureRunner(AppRunner<Commands> runner) =>
+            runner.Configure(builder => builder.UseMiddleware(RejectArguments, MiddlewareSteps.ValidateArity));
+
+        string[] args = ["query", "lessons", "--json", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, AddScopedFailingTeardown, ConfigureRunner);
+
+        Assert.Equal(expected: CliExit.InvalidArguments, actual: run.Exit);
+        AssertFailedBeforeTheCommand(run);
+        Assert.Contains(expectedSubstring: "Ending the command's services failed: ", actualString: run.Error);
+    }
+
+    [Fact]
+    public async Task ServicesOfAFailedRootSetupLogToTheResultsOutput()
+    {
+        static void FailSetupWithLoggingDisposer(IServiceCollection services)
+        {
+            CliTestHost.FixtureSchedule(services);
+            services.AddSingleton<RootLoggingDisposer>();
+            services.AddSingleton<TreeBuilder>(root =>
+            {
+                _ = root.GetRequiredService<RootLoggingDisposer>();
+                throw new InvalidOperationException("tree setup failure");
+            });
+        }
+
+        string[] args = ["query", "lessons", "--jsonl", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, FailSetupWithLoggingDisposer);
+
+        Assert.Equal(expected: CliExit.Unexpected, actual: run.Exit);
+        var final = Assert.Single(Finals(run.Output));
+        Assert.Equal(
+            expected: "cli",
+            actual: final.GetProperty("command")
+                .GetString());
+        var records = JsonLines(run.Error);
+        AssertContinuesTheResult(final, records);
+        var messages = records.Select(x => x.GetProperty("message").GetString())
+            .ToArray();
+        Assert.Equal(expected: RootLoggingDisposer.Message, actual: messages[^1]);
+    }
+
+    [Theory]
+    [InlineData("0", CliExit.InvalidArguments)]
+    [InlineData("3", CliExit.Success)]
+    public async Task ForkLeftOpenInTheInvocationScopeKeepsTheCommandsResult(string beforeSlot, int commandExit)
+    {
+        static async Task<int> LeaveForkOpen(CommandContext context, ExecutionDelegate next)
+        {
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            var forks = scope.Services.GetRequiredService<ScopeForkFactory<ForkedHandler>>();
+            _ = await forks.OpenAsync(supply: null, context.CancellationToken);
+            return await next(context);
+        }
+
+        static void ConfigureRunner(AppRunner<Commands> runner) =>
+            runner.Configure(builder => builder.UseMiddleware(LeaveForkOpen, MiddlewareSteps.InvokeCommand - 1));
+
+        string[] args = ["query", "lessons", "--json", "--before-slot", beforeSlot, .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, CliTestHost.FixtureSchedule, ConfigureRunner);
+
+        var expectedExit = commandExit == CliExit.Success ? CliExit.Unexpected : commandExit;
+        Assert.Equal(expected: expectedExit, actual: run.Exit);
+        using var result = JsonDocument.Parse(run.Output);
+        Assert.Equal(
+            expected: commandExit,
+            actual: result.RootElement.GetProperty("exitCode")
+                .GetInt32());
+        Assert.Contains(expectedSubstring: "Ending the command's services failed: ", actualString: run.Error);
+    }
+
+    [Fact]
+    public async Task FailingInvocationTeardownKeepsACancellationBeforeTheCommand()
+    {
+        using var cancellation = new CancellationTokenSource();
+
+        Task<int> CancelWithFailingTeardown(CommandContext context, ExecutionDelegate next)
+        {
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            _ = scope.Services.GetRequiredService<FailingTeardown>();
+            context.CancellationToken = cancellation.Token;
+            cancellation.Cancel();
+            context.CancellationToken.ThrowIfCancellationRequested();
+            return next(context);
+        }
+
+        void ConfigureRunner(AppRunner<Commands> runner) =>
+            runner.Configure(builder => builder.UseMiddleware(CancelWithFailingTeardown, MiddlewareSteps.InvokeCommand - 1));
+
+        string[] args = ["query", "lessons", "--jsonl", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, AddScopedFailingTeardown, ConfigureRunner);
+
+        Assert.Equal(expected: CliExit.Cancelled, actual: run.Exit);
+        var final = Assert.Single(Finals(run.Output));
+        Assert.Equal(
+            expected: "cancelled",
+            actual: final.GetProperty("status").GetString());
+        var errors = final.GetProperty("errors")
+            .EnumerateArray()
+            .Select(x => x.GetString()!)
+            .ToArray();
+        Assert.Equal(expected: 2, actual: errors.Length);
+        Assert.Equal(expected: "Cancelled.", actual: errors[0]);
+        Assert.StartsWith(expectedStartString: CleanupFailurePrefix, actualString: errors[1]);
     }
 
     [Fact]
@@ -227,12 +413,6 @@ public sealed class CliHostTeardownTests
     [Fact]
     public async Task FailingInvocationTeardownKeepsTheCommandsExit()
     {
-        static void AddScopedFailingTeardown(IServiceCollection services)
-        {
-            CliTestHost.FixtureSchedule(services);
-            services.AddScoped<FailingTeardown>();
-        }
-
         string[] args = ["query", "lessons", "--jsonl", "--before-slot", "0", .. CliTestHost.UncachedSource()];
         var run = await RunCapturing(args, AddScopedFailingTeardown, ResolveFailingTeardownBeforeInvocation);
 
@@ -347,6 +527,12 @@ public sealed class CliHostTeardownTests
             actualString: errors[1]);
     }
 
+    private static void AddScopedFailingTeardown(IServiceCollection services)
+    {
+        CliTestHost.FixtureSchedule(services);
+        services.AddScoped<FailingTeardown>();
+    }
+
     private static void HoldFailingResource(IServiceCollection services)
     {
         CliTestHost.FixtureSchedule(services);
@@ -371,7 +557,8 @@ public sealed class CliHostTeardownTests
     {
         static Task<int> ResolveFailingTeardown(CommandContext context, ExecutionDelegate next)
         {
-            _ = context.DependencyResolver!.Resolve(typeof(FailingTeardown));
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            _ = scope.Services.GetRequiredService<FailingTeardown>();
             return next(context);
         }
 
@@ -462,6 +649,8 @@ public sealed class CliHostTeardownTests
     }
 
     private readonly record struct CapturedRun(int Exit, string Output, string Error);
+
+    private sealed class ForkedHandler;
 
     private sealed class DisposalProbe : IDisposable
     {

@@ -1,3 +1,5 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
+
 namespace ScheduleLib.Cli;
 
 /// <summary>
@@ -15,13 +17,29 @@ internal static class CliTeardown
         }
         catch (Exception e)
         {
-            output.WriteError($"Ending {description} failed: {e.Message}");
-            if (exit == CliExit.Success)
-            {
-                return CliExit.Unexpected;
-            }
-
-            return exit;
+            return ReportAfterResult(e, description, exit, output);
         }
+    }
+
+    /// <summary>What failed while cleaning up after the failure that decides the outcome of <paramref name="error"/>.</summary>
+    public static IEnumerable<string> CleanupMessages(Exception error)
+    {
+        if (error is not CleanupAfterFailureException paired)
+        {
+            return [];
+        }
+
+        return paired.CleanupExceptions.Select(x => $"Cleaning up after the failure failed: {x.Message}");
+    }
+
+    public static int ReportAfterResult(Exception failure, string description, int exit, CliOutput output)
+    {
+        output.WriteError($"Ending {description} failed: {failure.Message}");
+        if (exit == CliExit.Success)
+        {
+            return CliExit.Unexpected;
+        }
+
+        return exit;
     }
 }

@@ -18,6 +18,7 @@ public sealed class QueryCommands
         "List latest-period weekly lessons. All predicates are optional; parity includes lessons held every week. No teacher profile is required.")]
 public sealed class QueryLessonsCommand(ScopeForkFactory<QueryLessonsWorkflow> workflows, CliRun run)
 {
+    // CliServices turns the source and settings arguments into seeds of the workflow's scope.
     [DefaultCommand]
     public async Task<int> Run(
         QueryArguments query,
@@ -50,12 +51,8 @@ public sealed class QueryLessonsCommand(ScopeForkFactory<QueryLessonsWorkflow> w
                     ["Invalid day, parity, or slot (slots start at 1)."]);
             }
 
-            var sourceSelection = ScheduleSourceSelection.From(source);
-            var settingsSelection = SettingsSelection.From(settings);
             await workflows.RunAsync(
-                inputs => inputs.Add(settingsSelection)
-                    .Add(sourceSelection)
-                    .Add(lessonQuery),
+                inputs => inputs.Add(lessonQuery),
                 StreamLessons,
                 cancellation.Token);
             return Finish(

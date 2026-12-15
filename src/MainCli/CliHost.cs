@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using Anton.Utilities.DependencyInjection.CommandDotNet;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using CommandDotNet;
 using CommandDotNet.Execution;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,8 +19,11 @@ public static class CliHost
     {
         // Disposed last, after the root container, so services log to the result's output as they end.
         using var run = new CliRun();
-        await using var rootServices = new CliRootServices(run, overrides?.Services);
+        var services = new ServiceCollection();
+        CliServices.Configure(services, run);
+        overrides?.Services?.Invoke(services);
         var invoked = false;
+        int? exitBeforeTeardown = null;
         var startupRequest = StartupRequest.None;
         string? parseDetail = null;
         CommandContext? commandContext = null;
@@ -37,7 +42,21 @@ public static class CliHost
             },
             DisableDirectives = true,
         });
-        new InvocationScopeResolver(rootServices, run).Register(runner);
+        await using var rootServices = runner.UseServices(services, AppConfiguration.BuildServiceProvider);
+        // These run inside the invocation scope that UseServices opens: steps in the same place keep
+        // their order.
+        runner.Configure(builder =>
+        {
+            builder.UseMiddleware(
+                async (context, next) =>
+                {
+                    var exit = await next(context);
+                    exitBeforeTeardown = exit;
+                    return exit;
+                },
+                MiddlewareSteps.ResolveCommandClasses - 1);
+            builder.UseMiddleware(CliServices.PopulateSettingsTree, MiddlewareSteps.ResolveCommandClasses - 1);
+        });
         CapturingConsole? capture = null;
         runner.Configure(builder =>
         {
@@ -108,7 +127,74 @@ public static class CliHost
             {
                 overrides?.Runner?.Invoke(runner);
                 var invocationArguments = args.Length == 0 ? ["--help"] : args;
-                var result = await runner.RunAsync(invocationArguments);
+                int result;
+                Exception? teardownFailure = null;
+                try
+                {
+                    result = await runner.RunAsync(invocationArguments);
+                }
+                catch (Exception e) when (exitBeforeTeardown is { } exit && e is ScopeCleanupException or ForkLeftOpenException)
+                {
+                    result = exit;
+                    teardownFailure = e;
+                }
+                var reportedExit = ReportResult(result);
+                if (teardownFailure is null)
+                {
+                    return reportedExit;
+                }
+                return CliTeardown.ReportAfterResult(
+                    teardownFailure,
+                    description: "the command's services",
+                    reportedExit,
+                    run.ResultOutput(startupRequest));
+            }
+            catch (Exception e) when (IsUserCancellation(e))
+            {
+                if (startupRequest.RejectsFormatConflict)
+                {
+                    Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
+                    return CliExit.InvalidArguments;
+                }
+                string[] cleanupErrors = [.. CliTeardown.CleanupMessages(e)];
+                string[] errors = ["Cancelled.", .. cleanupErrors];
+                WriteStartupResult(
+                    CliExit.Cancelled,
+                    errors,
+                    cleanupErrors,
+                    RunStatus.Cancelled);
+                if (!startupRequest.UsesJsonlOutput)
+                {
+                    WriteErrorLines(errors);
+                }
+                return CliExit.Cancelled;
+            }
+            catch (Exception e)
+            {
+                if (startupRequest.RejectsFormatConflict)
+                {
+                    Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
+                    return CliExit.InvalidArguments;
+                }
+                var failure = CleanupAfterFailureException.FailureOf(e);
+                string[] errors = [failure.Message, .. CliTeardown.CleanupMessages(e)];
+                WriteStartupResult(
+                    CliExit.Unexpected,
+                    ["Unexpected CLI startup failure. See stderr for details."],
+                    errors);
+                if (!startupRequest.UsesJsonlOutput)
+                {
+                    WriteErrorLines(errors);
+                }
+                return CliExit.Unexpected;
+            }
+            finally
+            {
+                Console.CancelKeyPress -= cancelHandler;
+            }
+
+            int ReportResult(int result)
+            {
                 if (result == CliExit.Success)
                 {
                     return result;
@@ -168,52 +254,25 @@ public static class CliHost
 
                 WriteStartupResult(
                     exit,
-                    summary,
+                    [summary],
                     details);
                 return exit;
             }
-            catch (OperationCanceledException ex) when (IsUserCancellation(ex))
+
+            void WriteErrorLines(string[] lines)
             {
-                if (startupRequest.RejectsFormatConflict)
+                foreach (var line in lines)
                 {
-                    Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
-                    return CliExit.InvalidArguments;
+                    Console.Error.WriteLine(line);
                 }
-                WriteStartupResult(
-                    CliExit.Cancelled,
-                    "Cancelled.",
-                    [],
-                    RunStatus.Cancelled);
-                if (!startupRequest.UsesJsonlOutput)
-                {
-                    Console.Error.WriteLine("Cancelled.");
-                }
-                return CliExit.Cancelled;
-            }
-            catch (Exception e)
-            {
-                if (startupRequest.RejectsFormatConflict)
-                {
-                    Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
-                    return CliExit.InvalidArguments;
-                }
-                WriteStartupResult(
-                    CliExit.Unexpected,
-                    "Unexpected CLI startup failure. See stderr for details.",
-                    [e.Message]);
-                if (!startupRequest.UsesJsonlOutput)
-                {
-                    Console.Error.WriteLine(e.Message);
-                }
-                return CliExit.Unexpected;
-            }
-            finally
-            {
-                Console.CancelKeyPress -= cancelHandler;
             }
 
-            bool IsUserCancellation(OperationCanceledException ex)
+            bool IsUserCancellation(Exception error)
             {
+                if (CleanupAfterFailureException.FailureOf(error) is not OperationCanceledException ex)
+                {
+                    return false;
+                }
                 if (startupCancellation.IsCancellationRequested)
                 {
                     return true;
@@ -234,7 +293,7 @@ public static class CliHost
 
         void WriteStartupResult(
             int exit,
-            string error,
+            string[] errors,
             IReadOnlyList<string> details,
             RunStatus status = RunStatus.Failed)
         {
@@ -268,7 +327,10 @@ public static class CliHost
                 {
                     if (details.Count == 0)
                     {
-                        output.WriteError(error);
+                        foreach (var error in errors)
+                        {
+                            output.WriteError(error);
+                        }
                     }
                     return;
                 }
@@ -277,7 +339,7 @@ public static class CliHost
                     status,
                     exit,
                     [],
-                    [error],
+                    errors,
                     null);
                 return;
             }
@@ -293,7 +355,7 @@ public static class CliHost
                     [],
                     [],
                     [],
-                    [error],
+                    errors,
                     null);
                 Console.WriteLine(
                     JsonSerializer.Serialize(
