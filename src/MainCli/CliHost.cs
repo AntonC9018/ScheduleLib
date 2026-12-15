@@ -42,7 +42,10 @@ public static class CliHost
             },
             DisableDirectives = true,
         });
-        await using var rootServices = runner.UseServices(services, CliServices.BuildRoot);
+        await using var rootServices = runner.UseServices(services, AppConfiguration.BuildServiceProvider);
+        // Runs after UseServices opens the invocation scope: steps in the same place keep their order.
+        runner.Configure(builder =>
+            builder.UseMiddleware(CliServices.PopulateSettingsTree, MiddlewareSteps.ResolveCommandClasses - 1));
         CapturingConsole? capture = null;
         runner.Configure(builder =>
         {
@@ -179,25 +182,26 @@ public static class CliHost
                     details);
                 return exit;
             }
-            catch (OperationCanceledException ex) when (IsUserCancellation(ex))
+            catch (Exception e) when (IsUserCancellation(e))
             {
                 if (startupRequest.RejectsFormatConflict)
                 {
                     Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
                     return CliExit.InvalidArguments;
                 }
+                string[] cleanupErrors = [.. CliTeardown.CleanupMessages(e)];
                 WriteStartupResult(
                     CliExit.Cancelled,
                     "Cancelled.",
-                    [],
+                    cleanupErrors,
                     RunStatus.Cancelled);
                 if (!startupRequest.UsesJsonlOutput)
                 {
-                    Console.Error.WriteLine("Cancelled.");
+                    WriteErrorLines(["Cancelled.", .. cleanupErrors]);
                 }
                 return CliExit.Cancelled;
             }
-            catch (ScopeCleanupException e) when (reportedExit is { } exit)
+            catch (Exception e) when (reportedExit is { } exit && e is ScopeCleanupException or ForkLeftOpenException)
             {
                 return CliTeardown.ReportAfterResult(
                     e,
@@ -212,21 +216,15 @@ public static class CliHost
                     Console.Error.WriteLine(CliOutput.ConflictingResultFormatsMessage);
                     return CliExit.InvalidArguments;
                 }
-                string[] errors = [e.Message];
-                if (e is CleanupAfterFailureException paired)
-                {
-                    errors = [paired.Failure.Message, .. CliTeardown.CleanupMessages(paired)];
-                }
+                var failure = CleanupAfterFailureException.FailureOf(e);
+                string[] errors = [failure.Message, .. CliTeardown.CleanupMessages(e)];
                 WriteStartupResult(
                     CliExit.Unexpected,
                     "Unexpected CLI startup failure. See stderr for details.",
                     errors);
                 if (!startupRequest.UsesJsonlOutput)
                 {
-                    foreach (var error in errors)
-                    {
-                        Console.Error.WriteLine(error);
-                    }
+                    WriteErrorLines(errors);
                 }
                 return CliExit.Unexpected;
             }
@@ -235,8 +233,20 @@ public static class CliHost
                 Console.CancelKeyPress -= cancelHandler;
             }
 
-            bool IsUserCancellation(OperationCanceledException ex)
+            void WriteErrorLines(string[] lines)
             {
+                foreach (var line in lines)
+                {
+                    Console.Error.WriteLine(line);
+                }
+            }
+
+            bool IsUserCancellation(Exception error)
+            {
+                if (CleanupAfterFailureException.FailureOf(error) is not OperationCanceledException ex)
+                {
+                    return false;
+                }
                 if (startupCancellation.IsCancellationRequested)
                 {
                     return true;

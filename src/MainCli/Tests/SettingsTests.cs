@@ -399,7 +399,8 @@ public sealed class SettingsTests
         using var run = new CliRun();
         var services = new ServiceCollection();
         CliServices.Configure(services, run);
-        await using var root = CliServices.BuildRoot(services);
+        await using var root = AppConfiguration.BuildServiceProvider(services);
+        AppConfiguration.ConfigureLayeredConfig(root);
         var tree = root.GetRequiredService<TreeBuilder>();
         var nodes = CountNodes(tree.BaseNode);
         var loader = root.GetRequiredService<SettingsLoader>();

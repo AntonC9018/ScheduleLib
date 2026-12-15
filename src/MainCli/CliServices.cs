@@ -1,5 +1,7 @@
 using Anton.Utilities.DependencyInjection.CommandDotNet;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using CommandDotNet;
+using CommandDotNet.Execution;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ScheduleLib.Cli;
@@ -25,35 +27,17 @@ public static class CliServices
         services.AddCommand<QueryFreeHoursCommand>();
     }
 
-    /// <summary>Builds the root container and populates its settings tree.</summary>
-    public static ServiceProvider BuildRoot(IServiceCollection services)
+    /// <summary>
+    /// Populates the settings tree before a registered command is created. It is not part of building
+    /// the container, so a failure here leaves the container to the host, which ends it after
+    /// reporting the failure.
+    /// </summary>
+    public static Task<int> PopulateSettingsTree(CommandContext context, ExecutionDelegate next)
     {
-        var root = AppConfiguration.BuildServiceProvider(services);
-        try
+        if (context.Services.GetOrDefault<InvocationScope>() is { } scope)
         {
-            AppConfiguration.ConfigureLayeredConfig(root);
-            return root;
+            AppConfiguration.ConfigureLayeredConfig(scope.Services);
         }
-        catch (Exception failure)
-        {
-            EndAfterFailure(root, failure);
-            throw;
-        }
-    }
-
-    private static void EndAfterFailure(ServiceProvider root, Exception failure)
-    {
-        try
-        {
-            // Some services end only asynchronously, and the container is built synchronously.
-            root.DisposeAsync()
-                .AsTask()
-                .GetAwaiter()
-                .GetResult();
-        }
-        catch (Exception teardown)
-        {
-            throw CleanupAfterFailureException.Create(failure, [teardown]);
-        }
+        return next(context);
     }
 }

@@ -21,9 +21,14 @@ internal static class CliTeardown
         }
     }
 
-    /// <summary>What failed while cleaning up after the failure that decides the outcome.</summary>
-    public static IEnumerable<string> CleanupMessages(CleanupAfterFailureException paired)
+    /// <summary>What failed while cleaning up after the failure that decides the outcome of <paramref name="error"/>.</summary>
+    public static IEnumerable<string> CleanupMessages(Exception error)
     {
+        if (error is not CleanupAfterFailureException paired)
+        {
+            return [];
+        }
+
         return paired.CleanupExceptions.Select(x => $"Cleaning up after the failure failed: {x.Message}");
     }
 

@@ -175,6 +175,96 @@ public sealed class CliHostTeardownTests
     }
 
     [Fact]
+    public async Task ServicesOfAFailedRootSetupLogToTheResultsOutput()
+    {
+        static void FailSetupWithLoggingDisposer(IServiceCollection services)
+        {
+            CliTestHost.FixtureSchedule(services);
+            services.AddSingleton<RootLoggingDisposer>();
+            services.AddSingleton<TreeBuilder>(root =>
+            {
+                _ = root.GetRequiredService<RootLoggingDisposer>();
+                throw new InvalidOperationException("tree setup failure");
+            });
+        }
+
+        string[] args = ["query", "lessons", "--jsonl", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, FailSetupWithLoggingDisposer);
+
+        Assert.Equal(expected: CliExit.Unexpected, actual: run.Exit);
+        var final = Assert.Single(Finals(run.Output));
+        var records = JsonLines(run.Error);
+        AssertContinuesTheResult(final, records);
+        var messages = records.Select(x => x.GetProperty("message").GetString())
+            .ToArray();
+        Assert.Equal(expected: RootLoggingDisposer.Message, actual: messages[^1]);
+    }
+
+    [Theory]
+    [InlineData("0", CliExit.InvalidArguments)]
+    [InlineData("3", CliExit.Success)]
+    public async Task ForkLeftOpenInTheInvocationScopeKeepsTheCommandsResult(string beforeSlot, int commandExit)
+    {
+        static async Task<int> LeaveForkOpen(CommandContext context, ExecutionDelegate next)
+        {
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            var forks = scope.Services.GetRequiredService<ScopeForkFactory<ForkedHandler>>();
+            _ = await forks.OpenAsync(supply: null, context.CancellationToken);
+            return await next(context);
+        }
+
+        static void ConfigureRunner(AppRunner<Commands> runner) =>
+            runner.Configure(builder => builder.UseMiddleware(LeaveForkOpen, MiddlewareSteps.InvokeCommand - 1));
+
+        string[] args = ["query", "lessons", "--json", "--before-slot", beforeSlot, .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, CliTestHost.FixtureSchedule, ConfigureRunner);
+
+        var expectedExit = commandExit == CliExit.Success ? CliExit.Unexpected : commandExit;
+        Assert.Equal(expected: expectedExit, actual: run.Exit);
+        using var result = JsonDocument.Parse(run.Output);
+        Assert.Equal(
+            expected: commandExit,
+            actual: result.RootElement.GetProperty("exitCode")
+                .GetInt32());
+        Assert.Contains(expectedSubstring: "Ending the command's services failed: ", actualString: run.Error);
+    }
+
+    [Fact]
+    public async Task FailingInvocationTeardownKeepsACancellationBeforeTheCommand()
+    {
+        using var cancellation = new CancellationTokenSource();
+
+        static void AddScopedFailingTeardown(IServiceCollection services)
+        {
+            CliTestHost.FixtureSchedule(services);
+            services.AddScoped<FailingTeardown>();
+        }
+
+        Task<int> CancelWithFailingTeardown(CommandContext context, ExecutionDelegate next)
+        {
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            _ = scope.Services.GetRequiredService<FailingTeardown>();
+            context.CancellationToken = cancellation.Token;
+            cancellation.Cancel();
+            context.CancellationToken.ThrowIfCancellationRequested();
+            return next(context);
+        }
+
+        void ConfigureRunner(AppRunner<Commands> runner) =>
+            runner.Configure(builder => builder.UseMiddleware(CancelWithFailingTeardown, MiddlewareSteps.InvokeCommand - 1));
+
+        string[] args = ["query", "lessons", "--jsonl", .. CliTestHost.UncachedSource()];
+        var run = await RunCapturing(args, AddScopedFailingTeardown, ConfigureRunner);
+
+        Assert.Equal(expected: CliExit.Cancelled, actual: run.Exit);
+        var final = Assert.Single(Finals(run.Output));
+        Assert.Equal(
+            expected: "cancelled",
+            actual: final.GetProperty("status").GetString());
+        Assert.Contains(expectedSubstring: CleanupFailurePrefix, actualString: run.Error);
+    }
+
+    [Fact]
     public async Task FailingWorkflowTeardownIsTheOnlyFinal()
     {
         string[] args = ["query", "free-hours", "--jsonl", .. CliTestHost.UncachedSource(), "--group", "IA2301"];
@@ -485,6 +575,8 @@ public sealed class CliHostTeardownTests
     }
 
     private readonly record struct CapturedRun(int Exit, string Output, string Error);
+
+    private sealed class ForkedHandler;
 
     private sealed class DisposalProbe : IDisposable
     {
