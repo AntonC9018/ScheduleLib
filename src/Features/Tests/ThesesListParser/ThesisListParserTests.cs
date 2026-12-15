@@ -182,16 +182,61 @@ public sealed class ThesisListParserTests
     }
 
     [Theory]
-    [InlineData("Иванов", "Иванов")]
-    [InlineData("Pоpescu", "Popescu")] // The first "о" is Cyrillic.
-    public void ReplacesOnlyStrayRussianLettersInNames(string lastName, string expected)
+    [InlineData("Иванов", "Ion", "Иванов Ion")]
+    [InlineData("Сох", "Иван", "Сох Иван")]
+    [InlineData("Pоpescu", "Ion", "Popescu Ion")] // The first "о" is Cyrillic.
+    public void ReplacesOnlyStrayRussianLettersInNames(
+        string lastName,
+        string firstName,
+        string expected)
     {
         var thesis = Assert.Single(ParseSplitNameRow(new()
         {
             StudentLastName = lastName,
+            StudentFirstName = firstName,
         }));
 
-        Assert.Equal(expected: expected, actual: thesis.StudentName.LastName[0]);
+        Assert.Equal(expected: expected, actual: thesis.StudentName.ToString());
+    }
+
+    [Fact]
+    public void ReplacesStrayRussianLettersForEachPersonSeparately()
+    {
+        var theses = ParseSplitNameRow(new()
+        {
+            StudentLastName = "Иванов\nPоpescu",
+            StudentFirstName = "Иван\nIon",
+        });
+
+        var names = theses.Select(x => x.StudentName.ToString());
+        Assert.Equal(expected: ["Иванов Иван", "Popescu Ion"], actual: names);
+    }
+
+    [Theory]
+    [InlineData("1/0")]
+    [InlineData("UNKNOWNFUNCTION(1)")]
+    [InlineData("C8")] // Refers to itself.
+    public void ReportsFormulasThatCannotBeEvaluated(string formula)
+    {
+        using var file = CreateWorkbook(
+            "An",
+            _fullNameHeaders,
+            sheet =>
+            {
+                var studentCell = sheet.Cell(row: FirstDataRow, column: 3);
+                studentCell.FormulaA1 = formula;
+            },
+            ["1", "IA2301", "", "Ionescu Maria", "Titlu", "Тема", "Title"],
+            ["2", "#REF!", "Popescu Ion", "Ionescu Maria", "Titlu", "Тема", "Title"]);
+
+        var list = _parser.Parse(file, ThesisType.An);
+
+        var thesis = Assert.Single(list.Items);
+        Assert.Null(thesis.GroupName);
+        var problems = list.Errors.Select(x => x.Problem);
+        Assert.Equal(
+            expected: [ThesisListProblem.StudentNameUnreadable, ThesisListProblem.GroupMissing],
+            actual: problems);
     }
 
     [Fact]
@@ -409,6 +454,18 @@ public sealed class ThesisListParserTests
         Assert.Equal(expected: "Title", actual: thesis.ThesisNames[ThesisNameLanguage.En]);
     }
 
+    private static MemoryStream CreateWorkbook(
+        string sheetName,
+        string[] headers,
+        params string?[][] rows)
+    {
+        return CreateWorkbook(
+            sheetName,
+            headers,
+            _ => { },
+            rows);
+    }
+
     /// <summary>
     /// Puts a merged title above the headers and formatted blank rows after the data,
     /// like in the real workbooks.
@@ -416,6 +473,7 @@ public sealed class ThesisListParserTests
     private static MemoryStream CreateWorkbook(
         string sheetName,
         string[] headers,
+        Action<IXLWorksheet> configure,
         params string?[][] rows)
     {
         using var workbook = new XLWorkbook();
@@ -434,6 +492,7 @@ public sealed class ThesisListParserTests
             WriteRow(FirstDataRow + i, rows[i]);
         }
         WriteRow(FirstDataRow + rows.Length, new string?[headers.Length]);
+        configure(sheet);
 
         var file = new MemoryStream();
         workbook.SaveAs(file);

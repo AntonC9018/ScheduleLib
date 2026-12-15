@@ -183,13 +183,7 @@ public sealed partial class ThesisListParser(
                 case Action.Data:
                     {
                         var thesis = new ThesisInParsing();
-                        var cells = row.CellsWithMergedAppearingOnce()
-                            .ToArray();
-                        if (cells.All(x => x.Value.IsBlank))
-                        {
-                            break;
-                        }
-                        foreach (var cell in cells)
+                        foreach (var cell in row.CellsWithMergedAppearingOnce())
                         {
                             ReadColumn(
                                 cell,
@@ -253,10 +247,12 @@ public sealed partial class ThesisListParser(
 
         foreach (var studentName in studentNames)
         {
-            var mappedStudentName = _studentNameRemapper.RemapName(studentName);
+            var latinStudentName = ConfusableNamesHelper.ReplaceConfusableRussianChars(studentName);
+            var mappedStudentName = _studentNameRemapper.RemapName(latinStudentName);
             foreach (var teacherName in teacherNames)
             {
-                var mappedTeacherName = _teacherNameRemapper.RemapName(teacherName);
+                var latinTeacherName = ConfusableNamesHelper.ReplaceConfusableRussianChars(teacherName);
+                var mappedTeacherName = _teacherNameRemapper.RemapName(latinTeacherName);
                 state.Result.Add(new()
                 {
                     GroupName = thesis.GroupName,
@@ -389,10 +385,7 @@ public sealed partial class ThesisListParser(
         {
             return;
         }
-        if (!cell.TryGetValue(out string text))
-        {
-            return;
-        }
+        var text = ReadText(cell);
         if (string.IsNullOrWhiteSpace(text))
         {
             return;
@@ -402,37 +395,40 @@ public sealed partial class ThesisListParser(
         {
             case Column.StudentName:
                 {
-                    thesis.Student.FullName = GetStringForName();
+                    thesis.Student.FullName = text;
                     break;
                 }
             case Column.StudentLastName:
                 {
-                    thesis.Student.LastName = GetStringForName();
+                    thesis.Student.LastName = text;
                     break;
                 }
             case Column.StudentFirstName:
                 {
-                    thesis.Student.FirstName = GetStringForName();
+                    thesis.Student.FirstName = text;
                     break;
                 }
             case Column.Mentor:
                 {
-                    thesis.Teacher.FullName = GetStringForName();
+                    thesis.Teacher.FullName = text;
                     break;
                 }
             case Column.MentorLastName:
                 {
-                    thesis.Teacher.LastName = GetStringForName();
+                    thesis.Teacher.LastName = text;
                     break;
                 }
             case Column.MentorFirstName:
                 {
-                    thesis.Teacher.FirstName = GetStringForName();
+                    thesis.Teacher.FirstName = text;
                     break;
                 }
             case Column.Group:
                 {
-                    thesis.GroupName = text.Trim();
+                    if (!IsExcelError(text))
+                    {
+                        thesis.GroupName = text.Trim();
+                    }
                     break;
                 }
             case Column.ThesisNameRu:
@@ -451,12 +447,33 @@ public sealed partial class ThesisListParser(
                     break;
                 }
         }
-        return;
+    }
 
-        string GetStringForName()
+    /// <summary>
+    /// Returns an Excel error like "#REF!" if the cell cannot be evaluated.
+    /// It is not a valid name, so it gets reported when it is in the place of one.
+    /// </summary>
+    private static string ReadText(IXLCell cell)
+    {
+        const string unreadableText = "#VALUE!";
+        try
         {
-            return ConfusableNamesHelper.ReplaceConfusableRussianChars(text);
+            if (cell.TryGetValue(out string text))
+            {
+                return text;
+            }
+            return unreadableText;
         }
+        catch (InvalidOperationException)
+        {
+            // ClosedXML throws this for circular formulas.
+            return unreadableText;
+        }
+    }
+
+    private static bool IsExcelError(string text)
+    {
+        return text.StartsWith('#');
     }
 
     private static List<Name> ParseStudentNames(NameCells cells)
@@ -844,13 +861,37 @@ file static class ConfusableNamesHelper
         ['у'] = 'y',
     };
 
-    public static string ReplaceConfusableRussianChars(string s)
+    /// <summary>Fixes stray Russian letters in a Latin name. Russian names are left alone.</summary>
+    public static Name ReplaceConfusableRussianChars(Name name)
     {
-        if (s.Any(IsUnmistakablyRussian))
+        var fullName = name.ToString(NameToStringParams.IncludeEverything);
+        if (fullName.Any(IsUnmistakablyRussian))
         {
-            return s;
+            return name;
         }
 
+        return new(new NameFields
+        {
+            LastName = ReplaceInParts(name.LastName),
+            FirstName = ReplaceInParts(name.FirstName),
+            Patronymic = ReplaceInParts(name.Patronymic),
+        });
+
+        static NameParts<string?> ReplaceInParts(NameParts<string?> parts)
+        {
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i] is { } part)
+                {
+                    parts[i] = ReplaceChars(part);
+                }
+            }
+            return parts;
+        }
+    }
+
+    private static string ReplaceChars(string s)
+    {
         var chars = s.ToCharArray();
         for (int i = 0; i < chars.Length; i++)
         {

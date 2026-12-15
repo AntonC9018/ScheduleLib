@@ -226,7 +226,7 @@ public sealed class CliCommandContext : IDisposable
             {
                 Output.WriteProblem(error);
             }
-            Output.WriteProblem($"Problems found in the input: {_inputErrors.Count}. Everything else was read.");
+            Output.WriteProblem($"Problems found in the input: {_inputErrors.Count}.");
         }
 
         void WriteWarnings()
