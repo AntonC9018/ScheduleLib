@@ -106,9 +106,9 @@ public sealed class CliHostTeardownTests
 
         static Task<int> ResolveLoggingDisposers(CommandContext context, ExecutionDelegate next)
         {
-            var resolver = context.DependencyResolver!;
-            _ = resolver.Resolve(typeof(InvocationLoggingDisposer));
-            _ = resolver.Resolve(typeof(RootLoggingDisposer));
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            _ = scope.Services.GetRequiredService<InvocationLoggingDisposer>();
+            _ = scope.Services.GetRequiredService<RootLoggingDisposer>();
             return next(context);
         }
 
@@ -371,7 +371,8 @@ public sealed class CliHostTeardownTests
     {
         static Task<int> ResolveFailingTeardown(CommandContext context, ExecutionDelegate next)
         {
-            _ = context.DependencyResolver!.Resolve(typeof(FailingTeardown));
+            var scope = context.Services.GetOrThrow<InvocationScope>();
+            _ = scope.Services.GetRequiredService<FailingTeardown>();
             return next(context);
         }
 

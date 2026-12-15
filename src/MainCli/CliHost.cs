@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using Anton.Utilities.DependencyInjection.CommandDotNet;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using CommandDotNet;
 using CommandDotNet.Execution;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,8 +19,11 @@ public static class CliHost
     {
         // Disposed last, after the root container, so services log to the result's output as they end.
         using var run = new CliRun();
-        await using var rootServices = new CliRootServices(run, overrides?.Services);
+        var services = new ServiceCollection();
+        CliServices.Configure(services, run);
+        overrides?.Services?.Invoke(services);
         var invoked = false;
+        int? reportedExit = null;
         var startupRequest = StartupRequest.None;
         string? parseDetail = null;
         CommandContext? commandContext = null;
@@ -37,7 +42,7 @@ public static class CliHost
             },
             DisableDirectives = true,
         });
-        new InvocationScopeResolver(rootServices, run).Register(runner);
+        await using var rootServices = runner.UseServices(services, CliServices.BuildRoot);
         CapturingConsole? capture = null;
         runner.Configure(builder =>
         {
@@ -64,10 +69,12 @@ public static class CliHost
         runner.Configure(builder =>
         {
             builder.UseMiddleware(
-                (context, next) =>
+                async (context, next) =>
                 {
                     invoked = true;
-                    return next(context);
+                    var exit = await next(context);
+                    reportedExit = exit;
+                    return exit;
                 },
                 MiddlewareSteps.InvokeCommand - 1);
         });
@@ -189,6 +196,14 @@ public static class CliHost
                     Console.Error.WriteLine("Cancelled.");
                 }
                 return CliExit.Cancelled;
+            }
+            catch (ScopeCleanupException e) when (reportedExit is { } exit)
+            {
+                return CliTeardown.ReportAfterResult(
+                    e,
+                    description: "the command's services",
+                    exit,
+                    run.ResultOutput(startupRequest));
             }
             catch (Exception e)
             {

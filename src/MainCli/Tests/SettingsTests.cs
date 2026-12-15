@@ -397,10 +397,12 @@ public sealed class SettingsTests
         await files.Project(
             """{"schemaVersion":1,"defaults":{"GoogleCalendarConfig":{"calendarName":"project"}}}""");
         using var run = new CliRun();
-        await using var services = new CliRootServices(run, overrides: null);
-        var tree = services.Root.GetRequiredService<TreeBuilder>();
+        var services = new ServiceCollection();
+        CliServices.Configure(services, run);
+        await using var root = CliServices.BuildRoot(services);
+        var tree = root.GetRequiredService<TreeBuilder>();
         var nodes = CountNodes(tree.BaseNode);
-        var loader = services.Root.GetRequiredService<SettingsLoader>();
+        var loader = root.GetRequiredService<SettingsLoader>();
         var project = Path.Combine(files.Root, "project");
 
         var defaults = await loader.Load(new(ProjectPath: project), CancellationToken.None);

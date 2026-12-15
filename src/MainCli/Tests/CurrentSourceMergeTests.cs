@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Application.Config;
@@ -360,7 +361,7 @@ public sealed class CurrentSourceMergeTests
             options.EnrichWithFullNames = false;
             options.LoadConsultations = false;
         });
-        services.AddFixed(new ScheduleDerivationOptions
+        services.ReplaceScopeValue(new ScheduleDerivationOptions
         {
             AutoMergeLabSubGroups = enabled,
         });
