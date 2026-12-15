@@ -16,7 +16,7 @@ public sealed record SettingsSelection(string? ProjectPath = null, string? Profi
     }
 }
 
-// The tree is populated once when the root container is built; each load only overlays its own nodes.
+// The host populates the tree once, before the command is created; each load only overlays its own nodes.
 public sealed class SettingsLoader(TreeBuilder tree)
 {
     public Task<ResolvedSettings> Load(SettingsSelection selection, CancellationToken cancellationToken)

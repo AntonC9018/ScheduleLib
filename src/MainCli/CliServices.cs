@@ -30,7 +30,8 @@ public static class CliServices
     /// <summary>
     /// Populates the settings tree before a registered command is created. It is not part of building
     /// the container, so a failure here leaves the container to the host, which ends it after
-    /// reporting the failure.
+    /// reporting the failure. Each container must run only one command, as in <see cref="CliHost"/>,
+    /// because populating the tree again duplicates its nodes.
     /// </summary>
     public static Task<int> PopulateSettingsTree(CommandContext context, ExecutionDelegate next)
     {
