@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using Anton.LayeredData;
 using OnlineRegistry.OnlineRegistry.Impl;
@@ -12,6 +13,7 @@ public static class DefaultConfig
 {
     public static void AddDefaultConfig(this TreeBuilder b)
     {
+        Debug.Assert(b.BaseNode.ChildNodes.Count == 0, "Adding the default config twice is not supported.");
         b.BaseNode.GetOrAdd(ScheduleDerivationConfig.Key)
             .SetValue(new()
             {
