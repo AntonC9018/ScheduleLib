@@ -197,6 +197,16 @@ public sealed class CliOutput
         }
     }
 
+    /// <summary>Writes a problem in red when stderr is a terminal that allows colors.</summary>
+    public void WriteProblem(string message)
+    {
+        var useColor = !Jsonl && CliColors.ShouldColor(
+            isRedirected: Console.IsErrorRedirected,
+            noColor: Environment.GetEnvironmentVariable("NO_COLOR"));
+        var text = CliColors.FormatProblem(message, useColor);
+        WriteError(text);
+    }
+
     public void WriteError(string message)
     {
         if (Jsonl)

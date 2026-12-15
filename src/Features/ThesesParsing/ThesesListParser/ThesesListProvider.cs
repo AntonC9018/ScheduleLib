@@ -16,7 +16,9 @@ public sealed partial class ThesesListProvider
         ThesisListParser.Register(services);
     }
 
+    /// <param name="reportError">Receives the <see cref="ThesisList.Errors"/> of every list.</param>
     public async Task<OneForEachEnumMemberArray<ThesisType, ThesisList>> DownloadAndParse(
+        Action<ThesisListError> reportError,
         CancellationToken cancellationToken)
     {
         await using var inputFile = await _thesesFileProvider.Open(cancellationToken);
@@ -27,6 +29,10 @@ public sealed partial class ThesesListProvider
         {
             inputFile.Seek(0, SeekOrigin.Begin);
             var thesisList = _parser.Parse(inputFile, t.Key);
+            foreach (var error in thesisList.Errors)
+            {
+                reportError(error);
+            }
             t.Value = thesisList;
         }
         return ret;

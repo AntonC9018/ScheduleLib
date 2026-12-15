@@ -13,11 +13,16 @@ public sealed class ThesisListSheetNotFoundException(ThesisType targetThesisType
     public ThesisType TargetThesisType { get; } = targetThesisType;
 }
 
-public sealed class ThesisTeacherNameMissingException()
-    : InvalidOperationException("Teacher name is required");
+/// <summary>The text of a student or supervisor does not have the expected form.</summary>
+public abstract class ThesisNameException(string message) : InvalidOperationException(message);
 
-public sealed class ThesisGroupNameMissingException()
-    : InvalidOperationException("Group name is required");
+public sealed class SplitThesisNameCountMismatchException(int lastNameCount, int firstNameCount)
+    : ThesisNameException(
+        $"Found {lastNameCount} surname(s) but {firstNameCount} first name(s) for the same people.")
+{
+    public int LastNameCount { get; } = lastNameCount;
+    public int FirstNameCount { get; } = firstNameCount;
+}
 
 public sealed class ThesisListHeaderRowNotFoundException(ThesisType targetThesisType)
     : InvalidOperationException($"Header row not found for thesis type {targetThesisType}.")
@@ -26,13 +31,13 @@ public sealed class ThesisListHeaderRowNotFoundException(ThesisType targetThesis
 }
 
 public sealed class TrailingThesisStudentNameTextException(string remainingText)
-    : InvalidOperationException($"Parser not empty after student name: '{remainingText}'.")
+    : ThesisNameException($"Parser not empty after student name: '{remainingText}'.")
 {
     public string RemainingText { get; } = remainingText;
 }
 
 public sealed class TrailingThesisMentorNameTextException(string remainingText)
-    : InvalidOperationException($"Parser not empty after mentor name: '{remainingText}'.")
+    : ThesisNameException($"Parser not empty after mentor name: '{remainingText}'.")
 {
     public string RemainingText { get; } = remainingText;
 }

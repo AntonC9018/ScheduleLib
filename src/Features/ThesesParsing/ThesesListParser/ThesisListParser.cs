@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Core.Services;
@@ -12,6 +13,12 @@ namespace ScheduleLib.Theses.Parsing;
 public sealed class ThesisList
 {
     public required ImmutableArray<Thesis> Items;
+
+    /// <summary>
+    /// Problems in single rows. They do not stop the parsing,
+    /// so everything without a problem is still in <see cref="Items"/>.
+    /// </summary>
+    public required ImmutableArray<ThesisListError> Errors;
 }
 
 public enum ThesisNameLanguage
@@ -25,13 +32,32 @@ public sealed class Thesis
 {
     public required Name StudentName;
     public required Name TeacherName;
-    public required string GroupName;
+
+    /// <summary>Null when the workbook does not say which group the student is in.</summary>
+    public required string? GroupName;
+
+    /// <summary>Contains null for each language without a title.</summary>
     public required OneForEachEnumMemberArray<ThesisNameLanguage, string?> ThesisNames;
+}
+
+/// <summary>The text of a student or supervisor, in one cell or split into two.</summary>
+internal struct NameCells
+{
+    public string? FullName;
+    public string? LastName;
+    public string? FirstName;
+
+    public override readonly string ToString()
+    {
+        string?[] texts = [FullName, LastName, FirstName];
+        return string.Join(" | ", texts.Where(x => !string.IsNullOrWhiteSpace(x)));
+    }
 }
 
 internal struct ThesisInParsing()
 {
-    public List<Name>? TeacherName;
+    public NameCells Student;
+    public NameCells Teacher;
     public string? GroupName;
     public OneForEachEnumMemberArray<ThesisNameLanguage, string?> ThesisNames = new();
 }
@@ -56,7 +82,7 @@ public sealed class DoNothingNameRemapper : INameRemapper
     }
 }
 
-public sealed class ThesisListParser(
+public sealed partial class ThesisListParser(
     INameRemapper _teacherNameRemapper,
     INameRemapper _studentNameRemapper)
 {
@@ -75,7 +101,12 @@ public sealed class ThesisListParser(
         Unknown = -1,
         Number,
         Group,
+        // Headers match the first suitable column, so exact headers precede the looser keywords.
+        StudentLastName,
+        StudentFirstName,
         StudentName,
+        MentorLastName,
+        MentorFirstName,
         Mentor,
         ThesisNameRu,
         ThesisNameRo,
@@ -141,7 +172,6 @@ public sealed class ThesisListParser(
                     {
                         if (!TryReadHeaderRow(
                                 row: row,
-                                targetThesisType: targetThesisType,
                                 state: ref state))
                         {
                             break;
@@ -161,43 +191,15 @@ public sealed class ThesisListParser(
                         }
                         foreach (var cell in cells)
                         {
-                            try
-                            {
-                                if (!ParseColumn(
-                                        cell,
-                                        ref state,
-                                        ref thesis))
-                                {
-                                    break;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                throw cell.Exception("Error while parsing thesis list cell", ex);
-                            }
+                            ReadColumn(
+                                cell,
+                                ref state,
+                                ref thesis);
                         }
-                        // Won't fail if no students parsed, which is fine.
-                        foreach (var studentName in state.StudentNames)
-                        {
-                            if (thesis.TeacherName is null
-                                || thesis.TeacherName.Count == 0)
-                            {
-                                throw new ThesisTeacherNameMissingException();
-                            }
-                            foreach (var teacherName in thesis.TeacherName)
-                            {
-                                var mappedTeacherName = _teacherNameRemapper.RemapName(teacherName);
-                                state.Result.Add(new()
-                                {
-                                    GroupName =
-                                        thesis.GroupName ?? throw new ThesisGroupNameMissingException(),
-                                    StudentName = studentName,
-                                    TeacherName = mappedTeacherName,
-                                    ThesisNames = thesis.ThesisNames,
-                                });
-                            }
-                        }
-                        state.StudentNames.Clear();
+                        AddTheses(
+                            row,
+                            ref state,
+                            in thesis);
                         break;
                     }
             }
@@ -209,12 +211,98 @@ public sealed class ThesisListParser(
         return new ThesisList
         {
             Items = state.Result.DrainToImmutable(),
+            Errors = state.Errors.DrainToImmutable(),
         };
+    }
+
+    private void AddTheses(
+        IXLRow row,
+        ref State state,
+        in ThesisInParsing thesis)
+    {
+        var errors = state.Errors;
+
+        var studentNames = ParseNamesOrReport(
+            thesis.Student,
+            ParseStudentNames,
+            ThesisListProblem.StudentNameUnreadable);
+        if (studentNames is [])
+        {
+            // Nobody has chosen this thesis yet, which is fine.
+            return;
+        }
+
+        if (thesis.GroupName is null)
+        {
+            Report(ThesisListProblem.GroupMissing);
+        }
+
+        var teacherNames = ParseNamesOrReport(
+            thesis.Teacher,
+            ParseTeacherNames,
+            ThesisListProblem.SupervisorNameUnreadable);
+        if (teacherNames is [])
+        {
+            Report(ThesisListProblem.SupervisorNameMissing);
+        }
+
+        if (studentNames is null || teacherNames is null)
+        {
+            return;
+        }
+
+        foreach (var studentName in studentNames)
+        {
+            var mappedStudentName = _studentNameRemapper.RemapName(studentName);
+            foreach (var teacherName in teacherNames)
+            {
+                var mappedTeacherName = _teacherNameRemapper.RemapName(teacherName);
+                state.Result.Add(new()
+                {
+                    GroupName = thesis.GroupName,
+                    StudentName = mappedStudentName,
+                    TeacherName = mappedTeacherName,
+                    ThesisNames = thesis.ThesisNames,
+                });
+            }
+        }
+        return;
+
+        List<Name>? ParseNamesOrReport(
+            NameCells cells,
+            Func<NameCells, List<Name>> parse,
+            ThesisListProblem problem)
+        {
+            try
+            {
+                return parse(cells);
+            }
+            catch (Exception ex) when (ex is NameParsingException or ThesisNameException)
+            {
+                Report(
+                    problem,
+                    cellText: cells.ToString(),
+                    cause: ex);
+                return null;
+            }
+        }
+
+        void Report(
+            ThesisListProblem problem,
+            string? cellText = null,
+            Exception? cause = null)
+        {
+            errors.Add(new(
+                SheetName: row.Worksheet.Name,
+                RowNumber: row.RowNumber(),
+                Problem: problem,
+                CellText: cellText,
+                Cause: cause));
+        }
     }
 
     private static bool TryReadHeaderRow(
         IXLRow row,
-        ThesisType targetThesisType,
         ref State state)
     {
         var columnMappings = new SizedItemArray<Column>();
@@ -244,7 +332,7 @@ public sealed class ThesisListParser(
 
         var missingRequiredColumns = presentColumns
             .Flipped
-            .Intersect(GetRequiredHeaderColumns(targetThesisType));
+            .Intersect(GetRequiredHeaderColumns(presentColumns));
         if (missingRequiredColumns.AreAnySet)
         {
             return false;
@@ -259,15 +347,36 @@ public sealed class ThesisListParser(
         return true;
     }
 
-    private static EnumBitArray<Column> GetRequiredHeaderColumns(ThesisType targetThesisType)
+    private static EnumBitArray<Column> GetRequiredHeaderColumns(EnumBitArray<Column> presentColumns)
     {
         var requiredColumns = EnumBitArray<Column>.AllSet;
         requiredColumns.Clear(Column.ThesisNameEn);
+        RequireOneNameLayout(
+            fullName: Column.StudentName,
+            lastName: Column.StudentLastName,
+            firstName: Column.StudentFirstName);
+        RequireOneNameLayout(
+            fullName: Column.Mentor,
+            lastName: Column.MentorLastName,
+            firstName: Column.MentorFirstName);
 
         return requiredColumns;
+
+        void RequireOneNameLayout(Column fullName, Column lastName, Column firstName)
+        {
+            if (presentColumns.IsSet(fullName))
+            {
+                requiredColumns.Clear(lastName);
+                requiredColumns.Clear(firstName);
+            }
+            else
+            {
+                requiredColumns.Clear(fullName);
+            }
+        }
     }
 
-    private bool ParseColumn(
+    private static void ReadColumn(
         IXLCell cell,
         ref State state,
         ref ThesisInParsing thesis)
@@ -278,112 +387,125 @@ public sealed class ThesisListParser(
                     .ColumnNumber(),
                 out var column))
         {
-            return false;
+            return;
         }
-
-        string? GetStringForName()
+        if (!cell.TryGetValue(out string text))
         {
-            if (!cell.TryGetValue(out string text))
-            {
-                return null;
-            }
-            text = ConfusableNamesHelper.ReplaceConfusableRussianChars(text);
-            return text;
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
         }
 
         switch (column)
         {
-            case Column.Number:
-                {
-                    return true;
-                }
-
             case Column.StudentName:
                 {
-                    if (GetStringForName() is not { } text)
-                    {
-                        return false;
-                    }
-                    var parser = new SequenceReader(text);
-                    try
-                    {
-                        while (true)
-                        {
-                            parser.SkipWhitespace();
-                            while (TrySkipParenthesizedText(ref parser))
-                            {
-                                parser.SkipWhitespace();
-                            }
-                            if (parser.IsEmpty)
-                            {
-                                break;
-                            }
-
-                            var studentName = NameHelper.Parse(ref parser);
-                            studentName = _studentNameRemapper.RemapName(studentName);
-                            state.StudentNames.Add(studentName);
-                            if (!parser.SkipWhitespace().SkippedAny)
-                            {
-                                break;
-                            }
-                        }
-                    }
-                    catch (NameParsingException) when (state.StudentNames.Count == 0)
-                    {
-                        return false;
-                    }
-                    if (!parser.IsEmpty)
-                    {
-                        throw new TrailingThesisStudentNameTextException(parser.ToString());
-                    }
-                    if (state.StudentNames.Count == 0)
-                    {
-                        return false;
-                    }
+                    thesis.Student.FullName = GetStringForName();
+                    break;
+                }
+            case Column.StudentLastName:
+                {
+                    thesis.Student.LastName = GetStringForName();
+                    break;
+                }
+            case Column.StudentFirstName:
+                {
+                    thesis.Student.FirstName = GetStringForName();
                     break;
                 }
             case Column.Mentor:
                 {
-                    if (GetStringForName() is not { } text)
-                    {
-                        return false;
-                    }
-                    if (string.IsNullOrWhiteSpace(text))
-                    {
-                        return false;
-                    }
-                    thesis.TeacherName = ParseNames(text);
+                    thesis.Teacher.FullName = GetStringForName();
+                    break;
+                }
+            case Column.MentorLastName:
+                {
+                    thesis.Teacher.LastName = GetStringForName();
+                    break;
+                }
+            case Column.MentorFirstName:
+                {
+                    thesis.Teacher.FirstName = GetStringForName();
                     break;
                 }
             case Column.Group:
                 {
-                    if (!cell.TryGetValue(out string text))
-                    {
-                        return false;
-                    }
                     thesis.GroupName = text.Trim();
                     break;
                 }
-            case Column.ThesisNameRu
-                or Column.ThesisNameRo
-                or Column.ThesisNameEn:
+            case Column.ThesisNameRu:
                 {
-                    var lang = column switch
-                    {
-                        Column.ThesisNameRu => ThesisNameLanguage.Ru,
-                        Column.ThesisNameRo => ThesisNameLanguage.Ro,
-                        Column.ThesisNameEn => ThesisNameLanguage.En,
-                        _ => throw Unreachable(),
-                    };
-                    if (!cell.TryGetValue(out string text))
-                    {
-                        return false;
-                    }
-                    thesis.ThesisNames[lang] = text;
+                    thesis.ThesisNames[ThesisNameLanguage.Ru] = text;
+                    break;
+                }
+            case Column.ThesisNameRo:
+                {
+                    thesis.ThesisNames[ThesisNameLanguage.Ro] = text;
+                    break;
+                }
+            case Column.ThesisNameEn:
+                {
+                    thesis.ThesisNames[ThesisNameLanguage.En] = text;
                     break;
                 }
         }
-        return true;
+        return;
+
+        string GetStringForName()
+        {
+            return ConfusableNamesHelper.ReplaceConfusableRussianChars(text);
+        }
+    }
+
+    private static List<Name> ParseStudentNames(NameCells cells)
+    {
+        if (cells.FullName is not { } text)
+        {
+            return ParseSplitNames(cells);
+        }
+
+        var ret = new List<Name>();
+        var parser = new SequenceReader(text);
+        while (true)
+        {
+            parser.SkipWhitespace();
+            while (TrySkipParenthesizedText(ref parser))
+            {
+                parser.SkipWhitespace();
+            }
+            if (parser.IsEmpty)
+            {
+                break;
+            }
+
+            var studentName = NameHelper.Parse(ref parser);
+            ret.Add(studentName);
+            if (!parser.SkipWhitespace().SkippedAny)
+            {
+                break;
+            }
+        }
+        if (!parser.IsEmpty)
+        {
+            throw new TrailingThesisStudentNameTextException(parser.ToString());
+        }
+        return ret;
+    }
+
+    /// <summary>Returns only the last supervisor if there are several.</summary>
+    private static List<Name> ParseTeacherNames(NameCells cells)
+    {
+        if (cells.FullName is { } text)
+        {
+            return ParseNames(text);
+        }
+        if (ParseSplitNames(cells) is [.., var lastTeacher])
+        {
+            return [lastTeacher];
+        }
+        return [];
     }
 
     private static bool TrySkipParenthesizedText(ref SequenceReader reader)
@@ -431,35 +553,96 @@ public sealed class ThesisListParser(
         }
     }
 
+    private static List<Name> ParseSplitNames(NameCells cells)
+    {
+        var lastNames = SplitNameCell(cells.LastName);
+        var firstNames = SplitNameCell(cells.FirstName);
+        if (lastNames.Length != firstNames.Length)
+        {
+            throw new SplitThesisNameCountMismatchException(
+                lastNameCount: lastNames.Length,
+                firstNameCount: firstNames.Length);
+        }
+
+        var ret = new List<Name>();
+        for (int i = 0; i < lastNames.Length; i++)
+        {
+            var fullName = $"{lastNames[i]} {firstNames[i]}";
+            ret.Add(NameHelper.Parse(fullName));
+        }
+        return ret;
+    }
+
+    /// <summary>
+    /// Returns the surname or first name of each person in the cell.
+    /// Single spaces do not separate people, because they are used in double names.
+    /// </summary>
+    private static string[] SplitNameCell(string? text)
+    {
+        if (text is null)
+        {
+            return [];
+        }
+
+        var withoutNotes = ParenthesizedTextRegex.Replace(input: text, replacement: "");
+        return PersonSeparatorRegex.Split(withoutNotes)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(JoinDoubleName)
+            .ToArray();
+
+        static string JoinDoubleName(string personText)
+        {
+            return DoubleNameSeparatorRegex.Replace(
+                input: personText.Trim(),
+                replacement: NameConstants.DoubleNameSeparator);
+        }
+    }
+
+    [GeneratedRegex(@"[^\S\r\n]*\([^()]*\)")]
+    private static partial Regex ParenthesizedTextRegex { get; }
+
+    [GeneratedRegex(@"[\r\n,;]|\s{2,}")]
+    private static partial Regex PersonSeparatorRegex { get; }
+
+    [GeneratedRegex(@"\s*-\s*|\s")]
+    private static partial Regex DoubleNameSeparatorRegex { get; }
+
     private static Column MatchColumn(string text)
     {
         text = text.Replace("\n", " ");
 
         for (int index = 0; index < _headerKeys.Length; index++)
         {
-            var key = _headerKeys[index];
-            var column = (Column) index;
-            var it = _headerKeys[index];
-            if (it.ExactString is { } exactString)
+            if (_headerKeys[index].Any(key => MatchesHeader(text, key)))
             {
-                if (IgnoreDiacriticsAndCaseComparer.Instance.Equals(x: text, y: exactString))
-                {
-                    return column;
-                }
-            }
-            else if (it.OrderedKeywords.Length > 0)
-            {
-                if (CheckKeywords(text, key))
-                {
-                    return column;
-                }
-            }
-            else
-            {
-                throw Unreachable();
+                return (Column) index;
             }
         }
         return Column.Unknown;
+    }
+
+    private static bool MatchesHeader(string text, SearchFilter key)
+    {
+        if (key.ExactString is { } exactString)
+        {
+            var trimmedText = text.Trim();
+            if (IgnoreDiacriticsAndCaseComparer.Instance.Equals(x: trimmedText, y: exactString))
+            {
+                return true;
+            }
+
+            return false;
+        }
+        if (key.OrderedKeywords.Length == 0)
+        {
+            throw Unreachable();
+        }
+        if (CheckKeywords(text, key))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static bool CheckKeywords(string text, SearchFilter key)
@@ -512,51 +695,105 @@ public sealed class ThesisListParser(
         return false;
     }
 
-    private static readonly ImmutableArray<SearchFilter> _headerKeys =
-        StringSearchHelper.SetupSearchArray<Column, SearchFilter>(b =>
+    private static readonly ImmutableArray<SearchFilter[]> _headerKeys =
+        StringSearchHelper.SetupSearchArray<Column, SearchFilter[]>(b =>
         {
             b.Set(
                 Column.Number,
-                new()
-                {
-                    OrderedKeywords = ["nr."],
-                });
+                [
+                    new()
+                    {
+                        OrderedKeywords = ["nr."],
+                    },
+                ]);
             b.Set(
                 Column.Group,
-                new()
-                {
-                    OrderedKeywords = ["grupa"],
-                });
+                [
+                    new()
+                    {
+                        OrderedKeywords = ["grupa"],
+                    },
+                ]);
+            b.Set(
+                Column.StudentLastName,
+                [
+                    new()
+                    {
+                        ExactString = "nume student",
+                    },
+                ]);
+            b.Set(
+                Column.StudentFirstName,
+                [
+                    new()
+                    {
+                        ExactString = "prenume student",
+                    },
+                ]);
             b.Set(
                 Column.StudentName,
-                new()
-                {
-                    OrderedKeywords = ["student"],
-                });
+                [
+                    new()
+                    {
+                        OrderedKeywords = ["student"],
+                    },
+                ]);
+            b.Set(
+                Column.MentorLastName,
+                [
+                    new()
+                    {
+                        ExactString = "nume conducator",
+                    },
+                ]);
+            b.Set(
+                Column.MentorFirstName,
+                [
+                    new()
+                    {
+                        ExactString = "prenume conducator",
+                    },
+                ]);
             b.Set(
                 Column.Mentor,
-                new()
-                {
-                    OrderedKeywords = ["conducatorului", "stiintific"],
-                });
+                [
+                    new()
+                    {
+                        OrderedKeywords = ["conducatorului", "stiintific"],
+                    },
+                ]);
             b.Set(
                 Column.ThesisNameRu,
-                new()
-                {
-                    OrderedKeywords = ["rusa"],
-                });
+                [
+                    new()
+                    {
+                        OrderedKeywords = ["rusa"],
+                    },
+                    new()
+                    {
+                        OrderedKeywords = ["русский"],
+                    },
+                ]);
             b.Set(
                 Column.ThesisNameRo,
-                new()
-                {
-                    OrderedKeywords = ["romana"],
-                });
+                [
+                    new()
+                    {
+                        OrderedKeywords = ["romana"],
+                    },
+                ]);
             b.Set(
                 Column.ThesisNameEn,
-                new()
-                {
-                    OrderedKeywords = ["engleza"],
-                });
+                [
+                    new()
+                    {
+                        OrderedKeywords = ["engleza"],
+                    },
+                    new()
+                    {
+                        OrderedKeywords = ["english"],
+                    },
+                ]);
         });
 
     private enum Action
@@ -572,7 +809,8 @@ public sealed class ThesisListParser(
         public readonly SizedItemArray<Column> ColumnMappings = new();
         public EnumBitArray<Column> PresentColumns = default;
         public ImmutableArray<Thesis>.Builder Result = ImmutableArray.CreateBuilder<Thesis>();
-        public readonly List<Name> StudentNames = new();
+        public readonly ImmutableArray<ThesisListError>.Builder Errors =
+            ImmutableArray.CreateBuilder<ThesisListError>();
     }
 
     private sealed class SearchFilter
@@ -608,6 +846,11 @@ file static class ConfusableNamesHelper
 
     public static string ReplaceConfusableRussianChars(string s)
     {
+        if (s.Any(IsUnmistakablyRussian))
+        {
+            return s;
+        }
+
         var chars = s.ToCharArray();
         for (int i = 0; i < chars.Length; i++)
         {
@@ -618,5 +861,19 @@ file static class ConfusableNamesHelper
         }
 
         return new string(chars);
+    }
+
+    private static bool IsUnmistakablyRussian(char c)
+    {
+        if (Confusable.ContainsKey(c))
+        {
+            return false;
+        }
+        if (c is >= 'Ѐ' and <= 'ӿ')
+        {
+            return true;
+        }
+
+        return false;
     }
 }

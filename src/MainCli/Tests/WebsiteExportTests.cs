@@ -201,6 +201,69 @@ public sealed class WebsiteExportTests
     }
 
     [Fact]
+    public async Task WebsiteThesesReportsInputErrorsAndExportsTheRest()
+    {
+        var fixture = new FixtureWebsite();
+        var teachers = await fixture.DiscoverTeachersAsync();
+        fixture.Slugs[teachers.ThesisKey1] = "mapped-teacher";
+        fixture.WebsiteTeachers.Add(new(
+            FirstName: teachers.ApiFirst1,
+            LastName: teachers.ApiLast1,
+            Slug: "mapped-teacher"));
+        fixture.ThesesXlsx = BuildThesesXlsx(
+        [
+            new(
+                Mentor: teachers.Display1,
+                Student: "Popescu Ion",
+                Group: ""),
+            new(
+                Mentor: "",
+                Student: "Ionescu Maria",
+                Group: "I2302"),
+        ]);
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        var output = Path.Combine(temp.Path, "theses");
+
+        var (exit, stdout, stderr) = await Capture(async () =>
+            await fixture.WebsiteTheses(
+                FixtureSource,
+                new()
+                {
+                    Directory = output,
+                },
+                new()
+                {
+                    Json = true,
+                }));
+
+        Assert.Equal(expected: 0, actual: exit);
+        using var document = JsonDocument.Parse(stdout);
+        var root = document.RootElement;
+        var missingSlugs = root.GetProperty("data")
+            .GetProperty("missingSlugs");
+        Assert.Empty(missingSlugs.EnumerateArray());
+        string[] expectedErrors =
+        [
+            "Theses list, sheet 'An', row 2: the student has no group.",
+            "Theses list, sheet 'An', row 3: the supervisor is missing; thesis skipped.",
+        ];
+        var warnings = root.GetProperty("warnings")
+            .EnumerateArray()
+            .Select(x => x.GetString());
+        Assert.Equal(expected: expectedErrors, actual: warnings);
+        Assert.All(expectedErrors, x => Assert.Contains(expectedSubstring: x, actualString: stderr));
+        Assert.Contains(expectedSubstring: "Problems found in the input: 2.", actualString: stderr);
+
+        var teacherFile = Path.Combine(output, "mapped-teacher.json");
+        using var content = JsonDocument.Parse(await File.ReadAllTextAsync(teacherFile));
+        var theses = content.RootElement.GetProperty("content");
+        var thesis = Assert.Single(theses.EnumerateArray());
+        Assert.Equal(
+            expected: "",
+            actual: thesis.GetProperty("studentGroup").GetString());
+    }
+
+    [Fact]
     public async Task WebsiteSchedulesRejectsTraversalSlugBeforeAnyPublish()
     {
         var fixture = new FixtureWebsite();
@@ -643,20 +706,26 @@ public sealed class WebsiteExportTests
 
     private static byte[] BuildThesesXlsx(string mappedMentor, string unmappedMentor)
     {
+        return BuildThesesXlsx(
+        [
+            new(
+                Mentor: mappedMentor,
+                Student: "Popescu Ion",
+                Group: "I2301"),
+            new(
+                Mentor: unmappedMentor,
+                Student: "Ionescu Maria",
+                Group: "I2302"),
+        ]);
+    }
+
+    private static byte[] BuildThesesXlsx(ThesisRow[] yearTheses)
+    {
         using var workbook = new XLWorkbook();
         AddThesisSheet(
             workbook,
             "An",
-            [
-                new(
-                    Mentor: mappedMentor,
-                    Student: "Popescu Ion",
-                    Group: "I2301"),
-                new(
-                    Mentor: unmappedMentor,
-                    Student: "Ionescu Maria",
-                    Group: "I2302"),
-            ]);
+            yearTheses);
         AddThesisSheet(
             workbook,
             "Licenta",

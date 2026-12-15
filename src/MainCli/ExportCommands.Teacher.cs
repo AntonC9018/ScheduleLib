@@ -171,7 +171,10 @@ public partial class ExportCommands
                     runId: context.RunId,
                     cancellation.Token,
                     projectDirectory: resolvedSettings.ProjectDirectory);
-                var workbooks = await handler.BuildWorkbooks(ThesisType.An, cancellation.Token);
+                var workbooks = await handler.BuildWorkbooks(
+                    ThesisType.An,
+                    reportError: error => context.ReportInputError(new ThesisListErrorMessage(error)),
+                    cancellation.Token);
                 foreach (var (number, students) in workbooks.OrderBy(x => x.Key))
                 {
                     await output.Publish(

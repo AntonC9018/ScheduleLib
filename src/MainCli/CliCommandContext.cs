@@ -48,6 +48,7 @@ public sealed class CliCommandContext : IDisposable
     private IDisposable? _logging;
     private int _streamed;
     private bool _started;
+    private readonly List<string> _inputErrors = [];
 
     private static readonly JsonSerializerOptions JsonOptions =
         new()
@@ -92,6 +93,16 @@ public sealed class CliCommandContext : IDisposable
     public CancellationTokenSource Cancellation { get; }
 
     public List<string> Warnings { get; } = [];
+
+    /// <summary>
+    /// Records a problem in the input that did not stop the command.
+    /// The result lists it as a warning, and stderr shows it more prominently than other warnings.
+    /// </summary>
+    public void ReportInputError(ICliMessage message)
+    {
+        var text = message.Format(System.Globalization.CultureInfo.CurrentCulture);
+        _inputErrors.Add(text);
+    }
 
     public RunOutput? Artifacts { get; set; }
 
@@ -166,6 +177,8 @@ public sealed class CliCommandContext : IDisposable
         {
             WriteWarnings();
         }
+        WriteInputErrors();
+        warnings = [.. warnings, .. _inputErrors];
         if (Output.Json)
         {
             if (completion.ActionMessages is { } messages)
@@ -201,6 +214,20 @@ public sealed class CliCommandContext : IDisposable
             human?.Invoke(status.ToWire());
         }
         return exit;
+
+        void WriteInputErrors()
+        {
+            if (_inputErrors.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var error in _inputErrors)
+            {
+                Output.WriteProblem(error);
+            }
+            Output.WriteProblem($"Problems found in the input: {_inputErrors.Count}. Everything else was read.");
+        }
 
         void WriteWarnings()
         {

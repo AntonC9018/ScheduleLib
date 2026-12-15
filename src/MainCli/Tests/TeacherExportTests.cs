@@ -137,6 +137,55 @@ public sealed class TeacherExportTests
             "comisia_7.xlsx");
     }
 
+    [Fact]
+    public async Task PreDefenseReportsInputErrors()
+    {
+        using var files = new Fixture();
+        files.ConfigureCommission();
+        files.Theses.SecondStudent = "Ionescu";
+
+        var result = await Capture(() => files.Export.PreDefense(
+            files.Output,
+            new()
+            {
+                Json = true,
+            },
+            files.Settings));
+
+        Assert.True(result.Exit == 0, result.Stderr);
+        const string expectedStart = "Theses list, sheet 'An', row 3: cannot read the student name; thesis skipped. Text: 'Ionescu'.";
+        var warnings = result.Json.GetProperty("warnings")
+            .EnumerateArray()
+            .Select(x => x.GetString());
+        Assert.Contains(warnings, x => x!.StartsWith(expectedStart, StringComparison.Ordinal));
+        Assert.Contains(expectedSubstring: expectedStart, actualString: result.Stderr);
+        Assert.Contains(expectedSubstring: "Problems found in the input: 1.", actualString: result.Stderr);
+    }
+
+    [Fact]
+    public async Task PreDefenseLeavesMissingThesisTitleBlank()
+    {
+        using var files = new Fixture();
+        files.ConfigureCommission();
+        files.Theses.Title = null;
+
+        var result = await Capture(() => files.Export.PreDefense(
+            files.Output,
+            new()
+            {
+                Json = true,
+            },
+            files.Settings));
+
+        Assert.True(result.Exit == 0, result.Stderr);
+        using var book = new XLWorkbook(Path.Combine(files.Output.Directory!, "comisia_7.xlsx"));
+        var sheet = Assert.Single(book.Worksheets);
+        var studentCell = sheet.Cell(row: 2, column: 2);
+        var titleCell = sheet.Cell(row: 2, column: 7);
+        Assert.Equal(expected: "Popescu Ion", actual: studentCell.GetString());
+        Assert.Equal(expected: "", actual: titleCell.GetString());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -945,6 +994,10 @@ public sealed class TeacherExportTests
 
         public Action? OnRead { get; set; }
 
+        public string? Title { get; set; } = "Tema sintetica";
+
+        public string SecondStudent { get; set; } = "Ionescu Maria";
+
         public ValueTask<Stream> Open(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -979,9 +1032,9 @@ public sealed class TeacherExportTests
                 {
                     sheet.Cell(row: row, column: 1).Value = row - 1;
                     sheet.Cell(row: row, column: 2).Value = "I2301";
-                    sheet.Cell(row: row, column: 3).Value = row == 2 ? "Popescu Ion" : "Ionescu Maria";
+                    sheet.Cell(row: row, column: 3).Value = row == 2 ? "Popescu Ion" : SecondStudent;
                     sheet.Cell(row: row, column: 4).Value = row == 2 ? "Curmanschi Anton" : "Ionescu Maria";
-                    sheet.Cell(row: row, column: 6).Value = "Tema sintetica";
+                    sheet.Cell(row: row, column: 6).Value = Title;
                 }
             }
             var stream = new MemoryStream();
