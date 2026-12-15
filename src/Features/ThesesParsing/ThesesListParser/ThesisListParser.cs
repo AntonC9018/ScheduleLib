@@ -59,7 +59,6 @@ internal struct ThesisInParsing()
     public NameCells Student;
     public NameCells Teacher;
     public string? GroupName;
-    public string? UnreadableTitle;
     public OneForEachEnumMemberArray<ThesisNameLanguage, string?> ThesisNames = new();
 }
 
@@ -232,13 +231,17 @@ public sealed partial class ThesisListParser(
             Report(ThesisListProblem.GroupMissing);
         }
 
-        if (thesis.UnreadableTitle is { } unreadableTitle)
-        {
-            Report(ThesisListProblem.TitleUnreadable, cellText: unreadableTitle);
-        }
-        else if (thesis.ThesisNames.Storage.All(x => x is null))
+        if (thesis.ThesisNames.Storage.All(x => x is null))
         {
             Report(ThesisListProblem.TitleMissing);
+        }
+        foreach (ref var title in thesis.ThesisNames.Storage.AsSpan())
+        {
+            if (title is { } titleText && IsExcelError(titleText))
+            {
+                Report(ThesisListProblem.TitleUnreadable, cellText: titleText);
+                title = null;
+            }
         }
 
         var teacherNames = ParseNamesOrReport(
@@ -443,30 +446,19 @@ public sealed partial class ThesisListParser(
                 }
             case Column.ThesisNameRu:
                 {
-                    SetTitle(ref thesis, ThesisNameLanguage.Ru);
+                    thesis.ThesisNames[ThesisNameLanguage.Ru] = text;
                     break;
                 }
             case Column.ThesisNameRo:
                 {
-                    SetTitle(ref thesis, ThesisNameLanguage.Ro);
+                    thesis.ThesisNames[ThesisNameLanguage.Ro] = text;
                     break;
                 }
             case Column.ThesisNameEn:
                 {
-                    SetTitle(ref thesis, ThesisNameLanguage.En);
+                    thesis.ThesisNames[ThesisNameLanguage.En] = text;
                     break;
                 }
-        }
-        return;
-
-        void SetTitle(ref ThesisInParsing t, ThesisNameLanguage language)
-        {
-            if (IsExcelError(text))
-            {
-                t.UnreadableTitle = text;
-                return;
-            }
-            t.ThesisNames[language] = text;
         }
     }
 

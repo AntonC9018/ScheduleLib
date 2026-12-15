@@ -229,13 +229,14 @@ public sealed class ThesisListParserTests
                 studentCell.FormulaA1 = formula;
             },
             ["1", "IA2301", "", "Ionescu Maria", "Titlu", "Тема", "Title"],
-            ["2", "#REF!", "Popescu Ion", "Ionescu Maria", "#N/A", "Тема", "Title"]);
+            ["2", "#REF!", "Popescu Ion", "Ionescu Maria", "#N/A", "#REF!", "Title"]);
 
         var list = _parser.Parse(file, ThesisType.An);
 
         var thesis = Assert.Single(list.Items);
         Assert.Null(thesis.GroupName);
         Assert.Null(thesis.ThesisNames[ThesisNameLanguage.Ro]);
+        Assert.Null(thesis.ThesisNames[ThesisNameLanguage.Ru]);
         Assert.Equal(expected: "Title", actual: thesis.ThesisNames[ThesisNameLanguage.En]);
 
         var studentError = list.Errors[0];
@@ -247,7 +248,12 @@ public sealed class ThesisListParserTests
             .Skip(1)
             .Select(x => x.Problem);
         Assert.Equal(
-            expected: [ThesisListProblem.GroupMissing, ThesisListProblem.TitleUnreadable],
+            expected:
+            [
+                ThesisListProblem.GroupMissing,
+                ThesisListProblem.TitleUnreadable,
+                ThesisListProblem.TitleUnreadable,
+            ],
             actual: otherProblems);
     }
 
