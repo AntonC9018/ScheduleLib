@@ -285,7 +285,10 @@ public partial class ExportCommands
                 var staging = new OutputDirectory(directory);
                 staging.Initialize(clear: true);
                 var handler = scope.ServiceProvider.GetRequiredService<ThesesConversionTaskHandler>();
-                await handler.Handle(cancellation.Token, staging);
+                await handler.Handle(
+                    cancellation.Token,
+                    staging,
+                    reportError: error => context.ReportInputError(new ThesisListErrorMessage(error)));
                 foreach (var file in staging.FilePaths(
                                  "*.json",
                                  new()

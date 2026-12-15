@@ -148,9 +148,13 @@ public sealed partial class ListsForPredzashitaTaskHandler
     public async Task Handle(
         ThesisType thesisType,
         OutputDirectory outputDirectory,
+        Action<ThesisListError> reportError,
         CancellationToken cancellationToken)
     {
-        var data = await BuildWorkbooks(thesisType, cancellationToken);
+        var data = await BuildWorkbooks(
+            thesisType,
+            reportError,
+            cancellationToken);
         await WriteAllAsync(
             data,
             outputDirectory,
@@ -159,6 +163,7 @@ public sealed partial class ListsForPredzashitaTaskHandler
 
     public async Task<Dictionary<int, List<StudentThesisRecord>>> BuildWorkbooks(
         ThesisType thesisType,
+        Action<ThesisListError> reportError,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -173,7 +178,7 @@ public sealed partial class ListsForPredzashitaTaskHandler
             throw new InvalidDataException(error);
         }
 
-        var theses = await _thesesListProvider.DownloadAndParse(cancellationToken);
+        var theses = await _thesesListProvider.DownloadAndParse(reportError, cancellationToken);
 
         var avrLookup = new HashSet<NameAndGroup>(Hasher.Instance);
         foreach (var x in _options.AvrStudents ?? AvrStudents)
@@ -186,11 +191,11 @@ public sealed partial class ListsForPredzashitaTaskHandler
         var studentByTeacher = new Dictionary<Name, List<ThesisRecord>>(nameComparer);
         foreach (var t in theses[thesisType].Items)
         {
-            var group = t.GroupName;
+            var group = t.GroupName ?? "";
             var studentName = t.StudentName;
             var teacherName = t.TeacherName;
 
-            var thesisName = t.ThesisNames.Storage.First(x => x != null) ?? "";
+            var thesisName = t.ThesisNames.Storage.FirstOrDefault(x => x != null) ?? "";
             var list = studentByTeacher.GetOrAdd(teacherName, _ => new());
             list.Add(new ThesisRecord(
                 studentName,

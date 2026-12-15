@@ -234,6 +234,11 @@ selection, teacher enrichment and slug mapping; theses keep the configured
 thesis input. Missing-slug and intentional omissions (such as teachers with
 no schedule entries) appear as warnings and in the JSON result alongside an
 artifact manifest; ZIP entries are verified against the published files.
+A bad row in the theses list does not stop `export website-theses` or
+`export pre-defense`. Rows with a missing or unreadable name are skipped, and
+theses without a group or title are kept with a blank one. Each such problem is printed
+to stderr in red, followed by their count, and listed in the result's `warnings`;
+the exit code stays 0. Colors are off when stderr is redirected or `NO_COLOR` is not empty.
 Website JSON remains on disk as artifacts, distinct from the command-result
 envelope, and legacy progress messages go to stderr. No Explorer window is
 opened. Cancellation, output ownership, locks and exit codes follow the same

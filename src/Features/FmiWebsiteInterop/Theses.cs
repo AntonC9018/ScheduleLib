@@ -73,7 +73,7 @@ public static class ThesesJsonHelper
         return new()
         {
             ThesisType = ConvertType(type),
-            StudentGroup = thesis.GroupName,
+            StudentGroup = thesis.GroupName ?? "",
             StudentName = thesis.StudentName.ToString(),
             Teacher = thesis.TeacherName.ToString(),
             ThesisNameRo = thesis.ThesisNames[Parsing.ThesisNameLanguage.Ro],
@@ -92,9 +92,10 @@ public sealed class ThesesConversionTaskHandler(
 {
     public async Task Handle(
         CancellationToken cancellationToken,
-        OutputDirectory outputDirectory)
+        OutputDirectory outputDirectory,
+        Action<Parsing.ThesisListError> reportError)
     {
-        var theses = await _thesesListProvider.DownloadAndParse(cancellationToken);
+        var theses = await _thesesListProvider.DownloadAndParse(reportError, cancellationToken);
         var slugByName = await _teacherData.SlugMap(cancellationToken);
 
         var forSerialization = theses.SelectMany(x =>
