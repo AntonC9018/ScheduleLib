@@ -54,8 +54,8 @@ public sealed class IntegrationTest
     {
         var fixture = Fixture();
         var marker = ScopeNode.Unkeyed(typeof(TeacherLayerConfig));
-        var plan = fixture.ServiceProvider.GetRequiredService<ScopePlanGraph>()
-            .GetPlan(typeof(THandler));
+        var plan = fixture.ServiceProvider.GetRequiredService<ScopePlan<THandler>>()
+            .Plan;
         Assert.Contains(expected: marker, collection: plan.Seeds);
 
         static void SupplyNothing(ScopeInputs inputs)
