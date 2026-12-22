@@ -20,8 +20,8 @@ Workflows run in planned scopes of `Anton.Utilities.DependencyInjection.ScopePla
 and why, is recorded [with the package][record]. This record covers what ScheduleLib does with them.
 
 - **Bundles:** one initializer produces a value from which factories project others;
-  the initializer runs once. `ScheduleBuilder` becomes such an immutable bundle for
-  `Schedule`, the lookup module and the teacher remappings.
+  the initializer runs once. `LoadedSchedule` is such an immutable bundle for `Schedule`
+  and `ScheduleLookup` (see [Schedule](#schedule)).
 - **Verification:** a test checks that `FindPlanErrors` finds none in the CLI's registrations,
   which covers every command and every workflow it can open.
 - **Children that always run with the parent are constructor parameters,** such as the export
