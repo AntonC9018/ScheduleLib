@@ -1,5 +1,5 @@
 using System.Reflection;
-using Anton.Utilities.DependencyInjection;
+using Anton.Utilities.DependencyInjection.Helpers;
 
 namespace Anton.LayeredData.Retrieval;
 

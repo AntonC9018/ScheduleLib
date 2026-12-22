@@ -283,7 +283,7 @@ public sealed class CliHostTeardownTests
         {
             var scope = context.Services.GetOrThrow<InvocationScope>();
             var forks = scope.Services.GetRequiredService<ScopeForkFactory<ForkedHandler>>();
-            _ = await forks.OpenAsync(supply: null, context.CancellationToken);
+            _ = await forks.OpenAsync(context.CancellationToken);
             return await next(context);
         }
 
@@ -671,7 +671,7 @@ public sealed class CliHostTeardownTests
         public ValueTask<ScheduleSource> InitializeAsync(CancellationToken cancellationToken)
         {
 #pragma warning disable CA2000 // ScopeResources closes the resource when the scope ends.
-            resources.Add(new FailingTeardown());
+            resources.AddAsyncDisposable(new FailingTeardown());
 #pragma warning restore CA2000
             var source = selection.Resolve();
             return ValueTask.FromResult(source);
@@ -684,7 +684,7 @@ public sealed class CliHostTeardownTests
         public ValueTask<ScheduleSource> InitializeAsync(CancellationToken cancellationToken)
         {
 #pragma warning disable CA2000 // ScopeResources closes the resource when the scope ends.
-            resources.Add(new FailingTeardown());
+            resources.AddAsyncDisposable(new FailingTeardown());
 #pragma warning restore CA2000
             cancellation.Cancel();
             cancellationToken.ThrowIfCancellationRequested();

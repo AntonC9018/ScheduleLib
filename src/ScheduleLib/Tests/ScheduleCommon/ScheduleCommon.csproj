@@ -6,6 +6,6 @@
         <ProjectReference Include="..\..\ScheduleLib.Core\ScheduleLib.Core.csproj" />
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Anton.Utilities.DependencyInjection" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
+        <PackageReference Include="Anton.Utilities.DependencyInjection.ScopePlans" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
     </ItemGroup>
 </Project>
