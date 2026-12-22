@@ -109,7 +109,7 @@ public sealed partial class ScopeFilteredScheduleProvider
 /// Removed once every command runs through a scope plan (#247).
 /// </summary>
 public sealed class HostScope<THandler> : IAsyncDisposable
-    where THandler : notnull
+    where THandler : class
 {
     private readonly InvocationScope _invocation;
     private readonly PlannedScope<THandler> _scope;

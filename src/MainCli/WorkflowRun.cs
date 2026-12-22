@@ -18,7 +18,7 @@ internal static class WorkflowRun
         Action<ScopeInputs> inputs,
         Func<THandler, T> work,
         CancellationToken cancellationToken)
-        where THandler : notnull
+        where THandler : class
     {
         var scope = await workflows.OpenAsync(inputs, cancellationToken);
         T result;
@@ -42,7 +42,7 @@ internal static class WorkflowRun
         Action<ScopeInputs> inputs,
         Action<THandler> work,
         CancellationToken cancellationToken)
-        where THandler : notnull
+        where THandler : class
     {
         bool Run(THandler handler)
         {
