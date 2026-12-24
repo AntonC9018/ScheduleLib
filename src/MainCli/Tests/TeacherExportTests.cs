@@ -924,7 +924,7 @@ public sealed class TeacherExportTests
         public void Dispose() => _temp.Dispose();
     }
 
-    private sealed class FixtureExport(FakeTheses theses) : ExportCommands
+    private sealed class FixtureExport(FakeTheses theses) : ExportFixture
     {
         public Commission<CommissionMember>[]? Commissions { get; set; }
 
@@ -934,7 +934,6 @@ public sealed class TeacherExportTests
 
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var loaderOptions = x;

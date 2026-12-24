@@ -80,12 +80,16 @@ public sealed class CommandContextTests
                     },
                     CancellationToken.None);
 
-                var failure = context.ClassifyInputFailure(new IOException("Disk failure."), export: true);
+                var options = new InputFailureOptions
+                {
+                    PublishesArtifacts = true,
+                };
+                var failure = context.ClassifyInputFailure(new IOException("Disk failure."), options);
                 Assert.Equal(expected: CliExit.Partial, actual: failure.ExitCode);
 
                 var renderingFailure = context.ClassifyInputFailure(
                     new GeneralCliOutputStreamingException("Output failed."),
-                    export: true);
+                    options);
                 Assert.Equal(expected: CliExit.Partial, actual: renderingFailure.ExitCode);
                 var paths = await context.CompleteArtifacts(failure.ExitCode);
                 Assert.Contains(context.Artifacts.ManifestPath, paths);

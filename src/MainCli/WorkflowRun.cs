@@ -16,7 +16,7 @@ internal static class WorkflowRun
     public static async Task<T> RunAsync<THandler, T>(
         this ScopeForkFactory<THandler> workflows,
         Action<ScopeInputs> inputs,
-        Func<THandler, T> work,
+        Func<THandler, Task<T>> work,
         CancellationToken cancellationToken)
         where THandler : class
     {
@@ -24,7 +24,7 @@ internal static class WorkflowRun
         T result;
         try
         {
-            result = work(scope.Handler);
+            result = await work(scope.Handler);
         }
         catch (Exception failure)
         {
@@ -36,7 +36,37 @@ internal static class WorkflowRun
         return result;
     }
 
-    /// <inheritdoc cref="RunAsync{THandler, T}"/>
+    /// <inheritdoc cref="RunAsync{THandler, T}(ScopeForkFactory{THandler}, Action{ScopeInputs}, Func{THandler, Task{T}}, CancellationToken)"/>
+    public static Task<T> RunAsync<THandler, T>(
+        this ScopeForkFactory<THandler> workflows,
+        Action<ScopeInputs> inputs,
+        Func<THandler, T> work,
+        CancellationToken cancellationToken)
+        where THandler : class
+    {
+        Task<T> Run(THandler handler) => Task.FromResult(work(handler));
+
+        return workflows.RunAsync(inputs, Run, cancellationToken);
+    }
+
+    /// <inheritdoc cref="RunAsync{THandler, T}(ScopeForkFactory{THandler}, Action{ScopeInputs}, Func{THandler, Task{T}}, CancellationToken)"/>
+    public static Task RunAsync<THandler>(
+        this ScopeForkFactory<THandler> workflows,
+        Action<ScopeInputs> inputs,
+        Func<THandler, Task> work,
+        CancellationToken cancellationToken)
+        where THandler : class
+    {
+        async Task<bool> Run(THandler handler)
+        {
+            await work(handler);
+            return true;
+        }
+
+        return workflows.RunAsync(inputs, Run, cancellationToken);
+    }
+
+    /// <inheritdoc cref="RunAsync{THandler, T}(ScopeForkFactory{THandler}, Action{ScopeInputs}, Func{THandler, Task{T}}, CancellationToken)"/>
     public static Task RunAsync<THandler>(
         this ScopeForkFactory<THandler> workflows,
         Action<ScopeInputs> inputs,

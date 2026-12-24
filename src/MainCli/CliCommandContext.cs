@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FmiWebsiteInterop.Api;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -34,6 +35,18 @@ public static class CliExit
 }
 
 public sealed record CliFailure(int ExitCode, string[] Errors);
+
+/// <summary>How a command reports failures that commands classify differently.</summary>
+public readonly record struct InputFailureOptions
+{
+    /// <summary>A failure after an artifact was published leaves a partial result.</summary>
+    public bool PublishesArtifacts { get; init; }
+
+    public bool ReportsTimeoutMessage { get; init; }
+
+    /// <summary>An error status from the teacher website is an I/O failure instead of an unexpected one.</summary>
+    public bool ReadsTeacherWebsite { get; init; }
+}
 
 public readonly record struct StreamedUpdate(
     string Id,
@@ -333,12 +346,9 @@ public sealed class CliCommandContext : IDisposable
         return Artifacts?.PublishedPaths.ToArray() ?? [];
     }
 
-    public CliFailure ClassifyInputFailure(
-        Exception error,
-        bool export = false,
-        bool originalTimeoutMessage = false)
+    public CliFailure ClassifyInputFailure(Exception error, InputFailureOptions options = default)
     {
-        var partial = export && Artifacts?.PublishedPaths.Count > 0;
+        var partial = options.PublishesArtifacts && Artifacts?.PublishedPaths.Count > 0;
         var ioExit = CliExit.IoFailure;
         var unexpectedExit = CliExit.Unexpected;
         if (partial)
@@ -353,7 +363,7 @@ public sealed class CliCommandContext : IDisposable
                 return new(CliExit.Cancelled, ["Cancelled."]);
             }
             var message = "Schedule provider request timed out.";
-            if (originalTimeoutMessage)
+            if (options.ReportsTimeoutMessage)
             {
                 message = error.Message;
             }
@@ -362,15 +372,20 @@ public sealed class CliCommandContext : IDisposable
         if (error is CleanupAfterFailureException paired)
         {
             // The primary failure decides the outcome; the cleanup failures are reported with it.
-            var primary = ClassifyInputFailure(
-                paired.Failure,
-                export: export,
-                originalTimeoutMessage: originalTimeoutMessage);
+            var primary = ClassifyInputFailure(paired.Failure, options);
             var cleanup = CliTeardown.CleanupMessages(paired);
             return primary with
             {
                 Errors = [.. primary.Errors, .. cleanup],
             };
+        }
+        if (error is CommandFailureException failure)
+        {
+            return new(failure.ExitCode, [failure.Message]);
+        }
+        if (error is ItUsmWebsiteHttpException && options.ReadsTeacherWebsite)
+        {
+            return new(ioExit, [error.Message]);
         }
         var exit = error switch
         {

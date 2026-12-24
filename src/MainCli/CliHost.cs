@@ -452,7 +452,7 @@ internal sealed record CliHostOverrides(
 
 public sealed partial class Commands
 {
-    [Subcommand] public ExportCommands Export { get; set; } = new();
+    [Subcommand] public ExportCommands? Export { get; set; }
 
     [Subcommand] public QueryCommands Query { get; set; } = new();
 }

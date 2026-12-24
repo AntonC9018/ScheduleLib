@@ -2061,35 +2061,35 @@ public sealed class CliJsonlTests
                 () => CliTestHost.Run(["query", "free-hours", "--json", "--jsonl"])),
             new(
                 "export teachers-excel",
-                () => new ExportCommands().TeachersExcel(
+                () => new ExportFixture().TeachersExcel(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export free-rooms",
-                () => new ExportCommands().FreeRooms(
+                () => new ExportFixture().FreeRooms(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export pdf",
-                () => new ExportCommands().Pdf(
+                () => new ExportFixture().Pdf(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export ics",
-                () => new ExportCommands().Ics(
+                () => new ExportFixture().Ics(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export lab-deadlines",
-                () => new ExportCommands().LabDeadlines(
+                () => new ExportFixture().LabDeadlines(
                     new(),
                     new(),
                     both,
@@ -2097,21 +2097,21 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "export pre-defense",
-                () => new ExportCommands().PreDefense(
+                () => new ExportFixture().PreDefense(
                     new(),
                     both,
                     new(),
                     default)),
             new(
                 "export website-schedules",
-                () => new ExportCommands().WebsiteSchedules(
+                () => new ExportFixture().WebsiteSchedules(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export website-theses",
-                () => new ExportCommands().WebsiteTheses(
+                () => new ExportFixture().WebsiteTheses(
                     new(),
                     new(),
                     both,

@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Core;
-using ScheduleLib.Cli;
 using ScheduleLib.Dates;
 
 public static class StorageProbe
@@ -60,11 +59,10 @@ public static class StorageProbe
         return 0;
     }
 
-    private sealed class FixtureExport : ExportCommands
+    private sealed class FixtureExport : ExportFixture
     {
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var loaderOptions = x;

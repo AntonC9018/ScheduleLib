@@ -7,7 +7,7 @@ public sealed class CliExceptionContextTests
     {
         string[] missing = ["first.json"];
         string[] extra = ["unexpected.json"];
-        var error = ExportCommands.WebsiteZipContentMismatch.CreateException(
+        var error = WebsiteZipContentMismatch.CreateException(
             "site.zip",
             missing: missing,
             extra: extra);
@@ -16,8 +16,8 @@ public sealed class CliExceptionContextTests
         extra[0] = "changed.json";
 
         Assert.IsType<InvalidDataException>(error);
-        var context = Assert.IsType<ExportCommands.WebsiteZipContentMismatch>(
-            error.Data[typeof(ExportCommands.WebsiteZipContentMismatch)]);
+        var context = Assert.IsType<WebsiteZipContentMismatch>(
+            error.Data[typeof(WebsiteZipContentMismatch)]);
         Assert.Equal(expected: "site.zip", actual: context.ZipPath);
         Assert.Equal(expected: ["first.json"], actual: context.Missing);
         Assert.Equal(expected: ["unexpected.json"], actual: context.Extra);

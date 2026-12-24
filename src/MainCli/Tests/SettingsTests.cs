@@ -832,11 +832,10 @@ public sealed class SettingsTests
             StringComparison.Ordinal);
     }
 
-    private sealed class SettingsFixtureExport : ExportCommands
+    private sealed class SettingsFixtureExport : ExportFixture
     {
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var

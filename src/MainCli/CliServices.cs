@@ -25,6 +25,20 @@ public static class CliServices
         QueryFreeHoursWorkflow.Register(services);
         services.AddCommand<QueryLessonsCommand>();
         services.AddCommand<QueryFreeHoursCommand>();
+        AddExports(services);
+    }
+
+    private static void AddExports(IServiceCollection services)
+    {
+        services.AddScoped<LatestPeriodExport>();
+        services.AddCommand<ExportTeachersExcelCommand>();
+        services.AddCommand<ExportFreeRoomsCommand>();
+        services.AddCommand<ExportPdfCommand>();
+        services.AddCommand<ExportIcsCommand>();
+        services.AddCommand<ExportLabDeadlinesCommand>();
+        services.AddCommand<ExportPreDefenseCommand>();
+        services.AddCommand<ExportWebsiteSchedulesCommand>();
+        services.AddCommand<ExportWebsiteThesesCommand>();
     }
 
     /// <summary>

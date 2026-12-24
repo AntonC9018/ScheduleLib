@@ -274,11 +274,10 @@ public sealed class ScheduleExportTests
             token);
     }
 
-    private sealed class FixtureExport(bool missingDates = false) : ExportCommands
+    private sealed class FixtureExport(bool missingDates = false) : ExportFixture
     {
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var loaderOptions = x;
