@@ -1,8 +1,8 @@
-using Anton.LayeredData;
-using ScheduleLib.Application.Core;
-using ScheduleLib.Application.Config;
-using ScheduleLib.Application.Core.Helper;
+using Anton.Utilities.LayeredData;
 using Microsoft.Extensions.DependencyInjection;
+using ScheduleLib.Application.Config;
+using ScheduleLib.Application.Core;
+using ScheduleLib.Application.Core.Helper;
 using ScheduleLib.Dates;
 
 public static class AppConfiguration

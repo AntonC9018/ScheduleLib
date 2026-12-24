@@ -1274,15 +1274,11 @@ public sealed class LessonChangesTimelineTests
             IReadOnlyList<RegistryLabMergeRule>? labMerges = null,
             IReadOnlyList<RegistryAssessmentRule>? assessments = null)
         {
-            return new BuiltRegistryConfig
+            return TestRegistryConfig.Build(x =>
             {
-                Credentials = null!,
-                ExtraLessonInstanceAction = ExtraLessonInstanceAction.LeaveAlone,
-                EquationCommandsDerivation = null!,
-                CommandProcessingConfig = default,
-                LabMerges = labMerges ?? [],
-                Assessments = assessments ?? [],
-            };
+                x.LabMerges = [.. labMerges ?? []];
+                x.Assessments = [.. assessments ?? []];
+            });
         }
 
         public EffectiveLessonTimeline BuildTimeline(

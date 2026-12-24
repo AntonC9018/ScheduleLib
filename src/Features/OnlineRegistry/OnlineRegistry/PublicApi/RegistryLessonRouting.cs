@@ -164,7 +164,7 @@ internal static class RegistryLessonRouting
                 config,
                 schedule,
                 lesson) is not { } merge
-            || lesson.SubGroup == new SubGroup(merge.SourceSubGroup);
+            || lesson.SubGroup == merge.SurvivingSubGroup;
     }
 
     private static RegistryLabMergeRule? ManualMerge(

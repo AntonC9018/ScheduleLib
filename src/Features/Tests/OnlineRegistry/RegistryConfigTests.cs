@@ -1,9 +1,6 @@
-using Anton.LayeredData;
-using Microsoft.Extensions.DependencyInjection;
-using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.OnlineRegistry;
+using ScheduleLib.OnlineRegistry.Tests;
 using ScheduleLib.Scraping.Common;
-using ScheduleLib.Scraping.Common.Config;
 
 namespace ScheduleLib.Tests.OnlineRegistry;
 
@@ -12,10 +9,7 @@ public sealed class RegistryConfigTests
     [Fact]
     public void LaterGroupMatchRuleReplacesMatchingFacultyAndSubGroupKey()
     {
-        var services = new ServiceCollection();
-        RegistryConfig.Register(services);
-        using var provider = services.BuildServiceProvider();
-        var merger = provider.GetRequiredService<IMerger<List<RegistryGroupMatchRule>>>();
+        var merger = TestRegistryConfig.Merger<List<RegistryGroupMatchRule>>();
 
         var existingRule = Rule(
             faculty: "DJ",
@@ -56,12 +50,12 @@ public sealed class RegistryConfigTests
                     return false;
                 }
 
-                if (rule.MatchByLanguage)
+                if (rule.MatchByLanguage is true)
                 {
                     return false;
                 }
 
-                if (!rule.AllowParentGroup)
+                if (rule.AllowParentGroup is not true)
                 {
                     return true;
                 }
@@ -85,7 +79,7 @@ public sealed class RegistryConfigTests
                     return false;
                 }
 
-                if (rule.MatchByLanguage)
+                if (rule.MatchByLanguage is true)
                 {
                     return true;
                 }
@@ -95,63 +89,39 @@ public sealed class RegistryConfigTests
     }
 
     [Fact]
-    public void MapperUsesDefaultDelayWhenUnset()
+    public void BuildUsesDefaultDelayWhenUnset()
     {
-        var mapped = new RegistryConfigMapper().Map(ValidConfig());
-        Assert.Equal(expected: BuiltRegistryConfig.DefaultHttpCallDelay, actual: mapped.HttpCallDelay);
+        var built = TestRegistryConfig.Build();
+        Assert.Equal(expected: RegistryConfig.DefaultHttpCallDelay, actual: built.HttpCallDelay);
     }
 
     [Fact]
-    public void MapperPreservesCustomDelay()
+    public void BuildPreservesCustomDelay()
     {
-        var input = ValidConfig();
-        input.HttpCallDelay = TimeSpan.FromSeconds(2);
-        var mapped = new RegistryConfigMapper().Map(input);
+        var built = TestRegistryConfig.Build(x => x.HttpCallDelay = TimeSpan.FromSeconds(2));
         var expected2 = TimeSpan.FromSeconds(2);
-        var actual2 = mapped.HttpCallDelay;
+        var actual2 = built.HttpCallDelay;
         Assert.Equal(expected: expected2, actual: actual2);
     }
 
     [Fact]
-    public void MapperAllowsZeroDelayForExperiments()
+    public void BuildAllowsZeroDelayForExperiments()
     {
-        var input = ValidConfig();
-        input.HttpCallDelay = TimeSpan.Zero;
-        var mapped = new RegistryConfigMapper().Map(input);
-        Assert.Equal(expected: TimeSpan.Zero, actual: mapped.HttpCallDelay);
+        var built = TestRegistryConfig.Build(x => x.HttpCallDelay = TimeSpan.Zero);
+        Assert.Equal(expected: TimeSpan.Zero, actual: built.HttpCallDelay);
     }
 
     [Fact]
-    public void MapperRejectsNegativeDelay()
+    public void BuildRejectsNegativeDelay()
     {
-        var input = ValidConfig();
-        input.HttpCallDelay = TimeSpan.FromSeconds(-1);
-        Assert.Throws<InvalidRegistryHttpCallDelayException>(() => new RegistryConfigMapper().Map(input));
-    }
-
-    private static RegistryConfig ValidConfig()
-    {
-        return new()
-        {
-            Credentials = new ValueCredentialsSource
-            {
-                Value = new()
-                {
-                    Login = "login",
-                    Password = "pass",
-                },
-            },
-            EquationCommandsDerivation = new AnyDayDerivation(),
-        };
+        Assert.Throws<InvalidRegistryHttpCallDelayException>(
+            () => TestRegistryConfig.Build(x => x.HttpCallDelay = TimeSpan.FromSeconds(-1)));
     }
 
     [Fact]
     public void LaterHttpCallDelayOverridesEarlierLayer()
     {
-        var services = new ServiceCollection();
-        RegistryConfig.Register(services);
-        using var provider = services.BuildServiceProvider();
-        var merger = provider.GetRequiredService<IMerger<RegistryConfig>>();
+        var merger = TestRegistryConfig.Merger<RegistryConfig>();
 
         var overridden = merger.Merge(
             @from: new RegistryConfig

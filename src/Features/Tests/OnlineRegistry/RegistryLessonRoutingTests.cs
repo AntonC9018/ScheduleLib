@@ -48,16 +48,12 @@ public sealed class RegistryLessonRoutingTests
 
         builder.RefreshLookup();
         var schedule = builder.Build();
-        var config = EmptyConfig();
-        config.LabMerges =
-        [
-            new()
-            {
-                Course = "Synthetic course",
-                Group = "IA2601",
-                SourceSubGroup = "I",
-            },
-        ];
+        var config = TestRegistryConfig.Build(x => x.LabMerges.Add(new()
+        {
+            Course = "Synthetic course",
+            Group = "IA2601",
+            SourceSubGroup = "I",
+        }));
         var fallback = MakeLink(
             [parent],
             GroupPartitionKey.All,
@@ -99,25 +95,6 @@ public sealed class RegistryLessonRoutingTests
                 schedule,
                 survivorLesson));
         Assert.Equal(expected: DayOfWeek.Monday, actual: schedule.Get(survivor).Weekly!.Value.Date.DayOfWeek);
-    }
-
-    private static BuiltRegistryConfig EmptyConfig()
-    {
-        return new()
-        {
-            Credentials = new ValueCredentialsSource
-            {
-                Value = new Credentials
-                {
-                    Login = "synthetic",
-                    Password = "synthetic",
-                },
-            },
-            ExtraLessonInstanceAction = ExtraLessonInstanceAction.LeaveAlone,
-            EquationCommandsDerivation = new AnyDayDerivation(),
-            CommandProcessingConfig = CommandProcessingConfig.DryRun,
-            LabMerges = [],
-        };
     }
 
     private static ScheduleBuilder NewBuilder()
@@ -198,7 +175,7 @@ public sealed class RegistryLessonRoutingTests
         FoundGroups groups,
         GroupPartitionKey partition)
     {
-        var config = EmptyConfig();
+        var config = TestRegistryConfig.Build();
         var parameters = ParamsFor(
             builder,
             schedule,
@@ -1382,7 +1359,7 @@ public sealed class RegistryLessonRoutingTests
         var specialization = Specialization.All;
         var expected2 = new GroupPartitionKey(subGroup2, specialization);
         var actual2 = RegistryLessonRouting.ProjectPartition(
-            EmptyConfig(),
+            TestRegistryConfig.Build(),
             schedule,
             lesson);
         Assert.Equal(expected: expected2, actual: actual2);

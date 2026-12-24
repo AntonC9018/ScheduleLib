@@ -4,6 +4,7 @@ using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.Builders;
 using ScheduleLib.Dates;
 using ScheduleLib.OnlineRegistry;
+using ScheduleLib.OnlineRegistry.Tests;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.ScheduleDefaults;
 using ScheduleLib.Scraping.Common;
@@ -327,20 +328,7 @@ public sealed class CombinedGroupMatchingTests
             actual: parents.ToArray());
 
         var selection = RegistryLessonRouting.Candidates(
-            new BuiltRegistryConfig
-            {
-                Credentials = new ValueCredentialsSource
-                {
-                    Value = new Credentials
-                    {
-                        Login = "synthetic",
-                        Password = "synthetic",
-                    },
-                },
-                ExtraLessonInstanceAction = ExtraLessonInstanceAction.LeaveAlone,
-                EquationCommandsDerivation = new AnyDayDerivation(),
-                CommandProcessingConfig = CommandProcessingConfig.DryRun,
-            },
+            TestRegistryConfig.Build(),
             new LessonMatchParams(
                 new LessonSearchFilter(
                     fixture.Course,

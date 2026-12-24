@@ -1,8 +1,8 @@
-using Anton.Utilities.DependencyInjection.ScopePlans;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
-using Anton.LayeredData;
+using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.LayeredData;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Application.Config;
@@ -937,7 +937,7 @@ public sealed class RegistryLabDestinationTests
         var unusedSource = new ScheduleSource(DataDirectory: AppContext.BaseDirectory);
         var owner = new TeacherLayerConfig
         {
-            TeacherName = NameHelper.Parse(TestProfiles.Owner),
+            Name = NameHelper.Parse(TestProfiles.Owner),
         };
         await using var scope = await provider.OpenScopeAsync<LoadedSchedule>(
             inputs => inputs.Add(unusedSource)
@@ -1968,7 +1968,7 @@ public sealed class RegistryLabDestinationTests
             var unusedSource = new ScheduleSource(DataDirectory: AppContext.BaseDirectory);
             var owner = new TeacherLayerConfig
             {
-                TeacherName = NameHelper.Parse(TestProfiles.Owner),
+                Name = NameHelper.Parse(TestProfiles.Owner),
             };
             var scope = await provider.OpenScopeAsync<LoadedSchedule>(
                 inputs => inputs.Add(unusedSource)
@@ -2111,7 +2111,7 @@ public sealed class RegistryLabDestinationTests
             Assert.Equal(
                 expected: ExtraLessonInstanceAction.Delete,
                 actual: _scope.Services
-                    .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
+                    .GetRequiredService<DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .ExtraLessonInstanceAction);
         }
@@ -2144,7 +2144,7 @@ public sealed class RegistryLabDestinationTests
                     ]);
             Assert.Single(
                 _scope.Services
-                    .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
+                    .GetRequiredService<DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .Assessments);
         }

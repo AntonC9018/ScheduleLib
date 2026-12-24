@@ -913,7 +913,7 @@ internal sealed class EffectiveLessonTimeline
                     excludedByFilter);
             }
 
-            if (count > 1 && !rule.MatchMultiple)
+            if (count > 1 && rule.MatchMultiple is not true)
             {
                 throw new LessonChangeSelectorAmbiguousException(
                     ruleIndex: ruleIndex,

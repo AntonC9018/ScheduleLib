@@ -1,8 +1,8 @@
 using System.Net;
-using Anton.LayeredData.Retrieval;
 using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
+using Anton.Utilities.LayeredData;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -258,11 +258,11 @@ public sealed class GroupsNavigator
         }
         foreach (var rule in rules)
         {
-            if (!rule.MatchByLanguage)
+            if (rule.MatchByLanguage is not true)
             {
                 continue;
             }
-            if (!rule.AllowParentGroup)
+            if (rule.AllowParentGroup is not true)
             {
                 continue;
             }
@@ -414,7 +414,7 @@ public sealed class GroupsNavigator
     {
         foreach (var rule in rules)
         {
-            if (!rule.MatchByLanguage)
+            if (rule.MatchByLanguage is not true)
             {
                 continue;
             }
@@ -464,7 +464,7 @@ public sealed class GroupsNavigator
                         {
                             return true;
                         }
-                        if (!rule.AllowParentGroup)
+                        if (rule.AllowParentGroup is not true)
                         {
                             return false;
                         }
@@ -1213,7 +1213,7 @@ public readonly record struct RegistryScrapingContext(
         var provider = sp.GetService(typeof(DataProvider<BuiltRegistryConfig>)) as DataProvider<BuiltRegistryConfig>;
         if (provider is null)
         {
-            return BuiltRegistryConfig.DefaultHttpCallDelay;
+            return RegistryConfig.DefaultHttpCallDelay;
         }
         // Null means registry not enabled at this path; mapping errors (e.g. negative delay) propagate.
         var result = provider.Get()?.HttpCallDelay;
@@ -1222,13 +1222,13 @@ public readonly record struct RegistryScrapingContext(
             return result.Value;
         }
 
-        return BuiltRegistryConfig.DefaultHttpCallDelay;
+        return RegistryConfig.DefaultHttpCallDelay;
     }
 }
 
 public static partial class RegistryScraping
 {
-    internal static readonly TimeSpan RegistryRequestSpacing = BuiltRegistryConfig.DefaultHttpCallDelay;
+    internal static readonly TimeSpan RegistryRequestSpacing = RegistryConfig.DefaultHttpCallDelay;
 
     /// <summary>Dedicated read-only history transport; authentication uses the application's existing login builder.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(category: "Reliability",

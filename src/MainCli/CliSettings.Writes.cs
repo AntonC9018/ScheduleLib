@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
-using Anton.LayeredData;
 using ScheduleLib.Application.Core;
 
 namespace ScheduleLib.Cli;
@@ -112,7 +111,7 @@ public static partial class CliSettings
         ReadEnvelope(
             probe,
             file,
-            initial.Json,
+            initial.Schema,
             initial.Profiles);
         await using var lease = await LocalFileLock.Acquire(
             $"{file}.lock",
@@ -187,13 +186,7 @@ public static partial class CliSettings
     private static void ValidateEditKey(string key, ResolvedSettings settings)
     {
         var parts = key.Split('.');
-        NodeDataKey blockKey = new(parts[0]);
-        var type = NodeDataKey.Registry.TryGetTypeFromKey(blockKey);
-        if (type is null)
-        {
-            throw new UnsupportedSettingKeyException(key);
-        }
-        if (!SupportedBlocks.Contains(parts[0]))
+        if (settings.Schema.FindBlock(parts[0]) is not { } block)
         {
             throw new UnsupportedSettingKeyException(key);
         }
@@ -202,9 +195,10 @@ public static partial class CliSettings
             throw new UnsupportedSettingKeyException(key);
         }
 
+        var type = block.Type;
         foreach (var part in parts.Skip(1))
         {
-            var info = settings.Json.GetTypeInfo(type);
+            var info = settings.Schema.Json.GetTypeInfo(type);
             if (info.Kind != JsonTypeInfoKind.Object)
             {
                 // Custom converter member representations are checked by their converter and inspection.

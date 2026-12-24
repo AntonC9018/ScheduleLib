@@ -472,7 +472,7 @@ public sealed partial class AttendanceListsExcelParser
             var lookupIgnoredFields = additionallyIgnoredFields;
             if (merge is not null)
             {
-                lookupKey.GroupPartition = new(new SubGroup(merge.SourceSubGroup), Specialization.All);
+                lookupKey.GroupPartition = new(merge.SurvivingSubGroup, Specialization.All);
                 lookupIgnoredFields.LessonType = false;
             }
             var ret = LookupLesson(
@@ -561,7 +561,7 @@ public sealed partial class AttendanceListsExcelParser
                         ? destination
                         : destination with
                         {
-                            SubGroup = new(rule.SourceSubGroup),
+                            SubGroup = rule.SurvivingSubGroup,
                         };
                     var ignored = additionallyIgnoredFields;
                     ignored.LessonType = false;
@@ -704,7 +704,7 @@ public sealed partial class AttendanceListsExcelParser
                         wholeGroup);
                     if (labMerge is not null)
                     {
-                        var sourceSubGroup = new SubGroup(labMerge.SourceSubGroup);
+                        var sourceSubGroup = labMerge.SurvivingSubGroup;
                         if (lesson.SubGroup != sourceSubGroup)
                         {
                             // Obsolete subgroup lab superseded by manual lab merge.

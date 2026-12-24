@@ -42,3 +42,10 @@ public sealed class UnsupportedDebugDocumentTypeException(Type documentType)
 {
     public Type DocumentType { get; } = documentType;
 }
+
+public sealed class OptionsBindingNullException(string sectionPath, Type optionsType)
+    : InvalidOperationException($"Failed to bind options `{optionsType.Name}` from section `{sectionPath}`.")
+{
+    public string SectionPath { get; } = sectionPath;
+    public Type OptionsType { get; } = optionsType;
+}

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
-using Anton.LayeredData;
+using Anton.Utilities.LayeredData;
 using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core.Topics;
@@ -83,7 +83,7 @@ public static class DefaultConfig
                     x.CalendarName = "lessons";
                 });
 
-            defaults.Builder(RegistryLessonFilterConfig.Key)
+            defaults.Builder<RegistryLessonFilterConfig>()
                 .ConfigureValue(x =>
                 {
                 });
@@ -145,7 +145,7 @@ public static class DefaultConfig
                         x.FallbackProvider<NoNameProvider>(LessonType.Prelegere);
                         x.FallbackProvider<NoNameProvider>(LessonType.Curs);
                     });
-                t.Builder(RegistryLessonFilterConfig.Key)
+                t.Builder<RegistryLessonFilterConfig>()
                     .ConfigureValue(x =>
                     {
                         x.SkipAttendance = AttendanceMode.FrecventaRedusa;

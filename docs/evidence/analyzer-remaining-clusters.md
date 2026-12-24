@@ -69,8 +69,9 @@ Debug.Assert(
 ```
 
 See [CallHelper.cs:26][assertion] and [OpenHierarchy.cs:312][hierarchy-assertion].
-They remain as written. CR0300 currently considers IsAssignableTo with its type
-argument a nested computation. This is the whole C2 concern; it does not require
+They remained as written until the library that held them was replaced by the
+`Anton.Utilities.LayeredData` package. CR0300 considered IsAssignableTo with its type
+argument a nested computation. This is the whole C2 concern; it did not require
 splitting this readable check into more variables.
 
 ## Applied changes
@@ -138,8 +139,10 @@ explicitly unverified. No machine configuration changes are included here.
   ../../src/Features/Tests/OnlineRegistry/RegistryStudentCoverageTests.cs#L22
 [authentication]: ../../src/MainCli/Tests/AuthenticationTests.cs#L34
 [website-teachers]: ../../src/MainCli/Tests/WebsiteExportTests.cs#L137
-[assertion]: ../../src/Features/LayeredData/BasicOperations/CallHelper.cs#L26
-[hierarchy-assertion]: ../../src/Features/LayeredData/BasicOperations/OpenHierarchy.cs#L312
+[assertion]:
+  https://github.com/AntonC9018/ScheduleLib/blob/9e09740/src/Features/LayeredData/BasicOperations/CallHelper.cs#L26
+[hierarchy-assertion]:
+  https://github.com/AntonC9018/ScheduleLib/blob/9e09740/src/Features/LayeredData/BasicOperations/OpenHierarchy.cs#L312
 [destination]:
   ../../src/Features/OnlineRegistry/OnlineRegistry/PublicApi/RegistryIntakeLabCleanup.cs#L51
 [date-match]: ../../src/Features/OnlineRegistry/OnlineRegistry/PublicApi/Attendance.cs#L40

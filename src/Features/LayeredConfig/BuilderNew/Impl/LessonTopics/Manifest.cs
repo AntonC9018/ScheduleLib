@@ -1,6 +1,6 @@
 using AutoConstructor.Attributes;
 using CsvHelper;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.LayeredData;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -189,12 +189,12 @@ public readonly record struct ManifestAtLocation(
 // TODO: Separate this from the runtime factory.
 public sealed class ManifestLessonTopicSourceDefinition : LessonTopicSourceDefinition
 {
-    public string? Path { get; set; }
+    [Key] public string? Path { get; set; }
 
     public ILessonTopicSource Create(IServiceProvider sp)
     {
         var configProvider = sp.GetRequiredService<DataProvider>();
-        var teacherName = configProvider.Get(TeacherLayerConfig.Key)!.TeacherName;
+        var teacherName = configProvider.Get<TeacherLayerConfig>()!.TeacherName;
         if (Path == null)
         {
             var manifestDirectoriesConfig = sp.GetRequiredService<IOptions<ManifestDirectoriesOptions>>().Value;

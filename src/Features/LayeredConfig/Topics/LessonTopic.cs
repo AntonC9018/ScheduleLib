@@ -9,6 +9,7 @@ using CsvHelper.Configuration;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
 using Anton.Utilities;
+using Anton.Utilities.LayeredData;
 using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Application.Core.Topics;
@@ -147,6 +148,8 @@ public interface ILessonNameProviderBase
 {
 }
 
+[OpenHierarchy]
+[Immutable]
 public interface ILessonNameProviderFactory : ILessonNameProviderBase
 {
     public ILessonNameProvider Get(Language language);
@@ -156,12 +159,16 @@ public sealed class NonLocalizedLessonNameProvider(
     ILessonNameProvider provider)
     : ILessonNameProviderFactory
 {
+    public ILessonNameProvider Provider { get; } = provider;
+
     public ILessonNameProvider Get(Language language)
     {
-        return provider;
+        return Provider;
     }
 }
 
+[OpenHierarchy]
+[Immutable]
 public interface ILessonNameProvider : ILessonNameProviderBase
 {
     public string? Get(int index);
@@ -205,7 +212,7 @@ public sealed class LabAutoNumberingNameProviderFactory : ILessonNameProviderFac
 
 public sealed class LabAutoNumberingNameProvider : ILessonNameProvider
 {
-    private readonly Language _language;
+    public Language Language { get; }
 
     private static readonly LocalizedString _labs = new LocalizedStringBuilder()
         .Set(Language.Ru, "Лабораторная работа")
@@ -215,12 +222,12 @@ public sealed class LabAutoNumberingNameProvider : ILessonNameProvider
 
     public LabAutoNumberingNameProvider(Language language)
     {
-        _language = language;
+        Language = language;
     }
 
     public string Get(int index)
     {
-        return $"{_labs[_language]} {index + 1}";
+        return $"{_labs[Language]} {index + 1}";
     }
 }
 

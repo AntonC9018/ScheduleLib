@@ -576,11 +576,11 @@ internal sealed class RegistryTargetCoverage(
 
                 bool IsMatchingLanguageRule(RegistryGroupMatchRule rule)
                 {
-                    if (!rule.MatchByLanguage)
+                    if (rule.MatchByLanguage is not true)
                     {
                         return false;
                     }
-                    if (!rule.AllowParentGroup)
+                    if (rule.AllowParentGroup is not true)
                     {
                         return false;
                     }

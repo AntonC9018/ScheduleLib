@@ -1,7 +1,4 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.JsonConverters;
+using Anton.Utilities.LayeredData;
 using ScheduleLib.Parsing;
 
 namespace ScheduleLib.Application.Config;
@@ -10,21 +7,12 @@ namespace ScheduleLib.Application.Config;
 /// The teacher marker: which teacher's layer a scope's settings come from. Immutable; a scope that
 /// selects another teacher receives another marker.
 /// </summary>
-public sealed record class TeacherLayerConfig : INodeData<TeacherLayerConfig>
+[LayeredData]
+public sealed partial record class TeacherLayerConfig
 {
-    public static NodeDataKey<TeacherLayerConfig> Key { get; } = NodeDataKey.Registry.Register<TeacherLayerConfig>();
-    public Name TeacherName { get; init; } = null!;
+    public Name? Name { get; init; }
 
-    public static void Register(IServiceCollection services)
-    {
-        services.SetImmutable<Name>();
-        services.RegisterBasicOperationsAndMergers<TeacherLayerConfig>();
-        services.AddConfigProvider(Key);
-        services.ConfigureNodeDataJsonSerialization(opts =>
-        {
-            opts.Converters.Add(new NameJsonConverter());
-        });
-    }
+    public Name TeacherName => Name ?? throw new TeacherLayerConfigMissingException();
 }
 
 public partial class Extensions
@@ -39,7 +27,7 @@ public partial class Extensions
             var layerBuilder = builder.AddLayer(LayerKeys.TeacherLayerKey);
             var marker = new TeacherLayerConfig
             {
-                TeacherName = name,
+                Name = name,
             };
             layerBuilder.Builder<TeacherLayerConfig>()
                 .Enable()

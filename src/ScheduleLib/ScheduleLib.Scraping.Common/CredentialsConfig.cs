@@ -1,8 +1,8 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Options;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.LayeredData;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
+
+[assembly: LayeredDataModule("ScrapingCommonLayeredData")]
 
 namespace ScheduleLib.Scraping.Common.Config;
 
@@ -11,26 +11,16 @@ public interface ICredentialsHolder
     public CredentialsSource? Credentials { get; set; }
 }
 
-public sealed class AppConfigCredentialsSource : CredentialsSource
-{
-}
+public sealed class AppConfigCredentialsSource : CredentialsSource;
 
 public sealed class ValueCredentialsSource : CredentialsSource
 {
     public Credentials? Value { get; set; }
 }
 
-public abstract class CredentialsSource
-{
-    public static void Register(IServiceCollection services)
-    {
-        var hierarchy = services.AddOpenHierarchy<CredentialsSource>();
-        hierarchy.AddDerived<ValueCredentialsSource>()
-            .SetImmutable();
-        hierarchy.AddDerived<AppConfigCredentialsSource>()
-            .SetImmutable();
-    }
-}
+[OpenHierarchy]
+[Immutable]
+public abstract class CredentialsSource;
 
 public readonly struct CredentialsSourceBuilder
 {
@@ -45,7 +35,7 @@ public readonly struct CredentialsSourceBuilder
 public static class CredentialsBuilderExtensions
 {
     extension<T>(NodeDataBuilder<T> builder)
-        where T : class, ICredentialsHolder
+        where T : class, INodeData<T>, ICredentialsHolder
     {
         public CredentialsSourceBuilder Credentials()
         {
@@ -90,7 +80,7 @@ public static class CredentialsBuilderExtensions
         public void AddCredentialsResolver<T>(
             string serviceKey,
             Func<T, CredentialsSource> getter)
-            where T : class
+            where T : class, ILayeredData
         {
             services.AddScoped<CredentialsResolver<T>>(sp =>
             {
@@ -183,7 +173,7 @@ public sealed partial class CredentialsResolver : ICredentialsResolver
 
 [AutoConstructor]
 public sealed partial class CredentialsResolver<T>
-    where T : class
+    where T : class, ILayeredData
 {
     private readonly string _serviceKey;
     private readonly ICredentialsResolver _generalResolver;

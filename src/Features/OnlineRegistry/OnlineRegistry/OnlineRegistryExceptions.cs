@@ -95,12 +95,6 @@ public sealed class InvalidCourseNameMaxDistanceException(int maxDistance)
     public int MaxDistance { get; } = maxDistance;
 }
 
-public sealed class MissingRegistryCredentialsConfigException()
-    : InvalidOperationException("No credentials configured.");
-
-public sealed class MissingRegistryCommandDerivationConfigException()
-    : InvalidOperationException("No command derivation configured.");
-
 public sealed class OnlineRegistryNotEnabledException()
     : InvalidOperationException("Registry not enabled.");
 

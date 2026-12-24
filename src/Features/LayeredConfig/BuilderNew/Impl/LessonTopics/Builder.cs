@@ -1,4 +1,4 @@
-using Anton.LayeredData;
+using Anton.Utilities.LayeredData;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Core.Topics;
 
@@ -24,16 +24,17 @@ public partial class Extensions
             ILessonNameProviderFactory provider)
         {
             var sources = builder.Value().FallbackProviders;
-            var x = sources.Find(x => x.LessonType == lessonType);
-            if (x == null)
+            var existing = sources.Find(x => x.LessonType == lessonType);
+            if (existing is not null)
             {
-                x = new LessonNameProviderConfig
-                {
-                    LessonType = lessonType,
-                };
-                sources.Add(x);
+                existing.Provider = provider;
+                return;
             }
-            x.Provider = provider;
+            sources.Add(new()
+            {
+                LessonType = lessonType,
+                Provider = provider,
+            });
         }
 
         public void FallbackProvider(

@@ -2,7 +2,7 @@ using AutoConstructor.Attributes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
-namespace Anton.LayeredData.Options;
+namespace ScheduleLib.Scraping.Common.Config;
 
 public interface IMarkedConfigurationSectionResolver
 {

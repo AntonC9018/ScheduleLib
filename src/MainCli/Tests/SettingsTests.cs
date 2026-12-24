@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.LayeredData;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Application.Config;
@@ -184,7 +183,7 @@ public sealed class SettingsTests
             actual: actual2);
         await using var scope = await files.OpenScope<DataProvider>(TestProfiles.Owner);
         string expected8 = "project-profile";
-        var get5 = scope.Handler.Get(GoogleCalendarConfig.Key);
+        var get5 = scope.Handler.Get<GoogleCalendarConfig>();
         string? actual7 = get5!.CalendarName;
         Assert.Equal(
             expected: expected8,
@@ -200,9 +199,9 @@ public sealed class SettingsTests
         // Selecting another teacher uses that teacher's path, rather than reusing the first teacher's settings.
         await using var other = await files.OpenScope<DataProvider>(TestProfiles.OtherTeacher);
 
-        Assert.Null(other.Handler.Get(GoogleDriveConfig.Key));
+        Assert.Null(other.Handler.Get<GoogleDriveConfig>());
         string expected9 = "project";
-        var get6 = other.Handler.Get(GoogleCalendarConfig.Key);
+        var get6 = other.Handler.Get<GoogleCalendarConfig>();
         string? actual8 = get6!.CalendarName;
         Assert.Equal(
             expected: expected9,
@@ -231,7 +230,7 @@ public sealed class SettingsTests
         Assert.Equal(expected: expected2, actual: actual2);
         int expected3 = 8;
         var get2 = settings.Get(DeadlinesExcelConfig.Key);
-        int actual3 = get2!.LessonDelayLimit;
+        int? actual3 = get2!.LessonDelayLimit;
         Assert.Equal(expected: expected3, actual: actual3);
         System.Drawing.Color? expected4 = System.Drawing.Color.Blue;
         var get3 = settings.Get(DeadlinesExcelConfig.Key);

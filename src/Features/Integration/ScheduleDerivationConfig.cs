@@ -1,24 +1,13 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Anton.LayeredData.TreeEnumeration;
-using Microsoft.Extensions.DependencyInjection;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.LayeredData;
+using Anton.Utilities.LayeredData.TreeEnumeration;
 
 namespace ScheduleLib.Application.Config;
 
-public sealed class ScheduleDerivationConfig : INodeData<ScheduleDerivationConfig>
+[LayeredData]
+public sealed partial class ScheduleDerivationConfig
 {
-    public static NodeDataKey<ScheduleDerivationConfig> Key { get; } =
-        NodeDataKey.Registry.Register<ScheduleDerivationConfig>();
-
-    public bool? AutoMergeLabSubGroups { get; set; }
-
-    public static void Register(IServiceCollection services)
-    {
-        services.AddConfigProvider(Key);
-        services.RegisterBasicOperationsAndMergers<ScheduleDerivationConfig>();
-        services.AddDerived<ScheduleDerivationOptions, CodeScheduleDerivationFactory>();
-    }
+    [Optional] public bool? AutoMergeLabSubGroups { get; set; }
 }
 
 public sealed class CodeScheduleDerivationFactory(TreeBuilder tree) : IFactory<ScheduleDerivationOptions>

@@ -30,15 +30,6 @@ public sealed class ConflictingEnumConverterFilterException(
 public sealed class TeacherLayerConfigMissingException()
     : InvalidOperationException("Teacher layer config must be explicitly set!");
 
-public sealed class GoogleDriveCredentialsMissingException()
-    : InvalidOperationException("No credentials config");
-
-public sealed class GoogleDriveFolderMissingException()
-    : InvalidOperationException("No drive folder configured");
-
-public sealed class GoogleCalendarCredentialsMissingException()
-    : InvalidOperationException("Credentials not provided for Calendar");
-
 public sealed class PrimaryGoogleCalendarNotAllowedException()
     : InvalidOperationException("Using `primary` calendar might clear all your events! Don't");
 

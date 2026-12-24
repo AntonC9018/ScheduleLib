@@ -1,12 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Anton.Utilities;
-using ScheduleLib.Application.Config;
+using Anton.Utilities.LayeredData;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Scraping.Common;
 using ScheduleLib.Scraping.Common.Config;
 
-namespace Anton.LayeredData.Tests;
+namespace BuilderNewTests;
 
 public sealed class SerializationTests
 {
@@ -15,15 +15,14 @@ public sealed class SerializationTests
     {
         var services = new ServiceCollection();
         services.AddLayeredData();
-        var serviceCollection = services;
+        services.AddOnlineRegistryLayeredData();
+        services.AddScrapingCommonLayeredData();
+        services.ConfigureNodeDataJsonSerialization(CommandProcessingConfigJsonConverter.Register);
         var descriptor = new ServiceDescriptor(
             serviceType: typeof(TreeBuilder),
             implementationType: typeof(TreeBuilder),
             ServiceLifetime.Transient);
-        serviceCollection.Replace(descriptor);
-        CredentialsSource.Register(services);
-        RegistryConfig.Register(services);
-        TeacherLayerConfig.Register(services);
+        services.Replace(descriptor);
         var sp = services.BuildServiceProvider();
         var t1 = sp.GetRequiredService<TreeBuilder>();
 

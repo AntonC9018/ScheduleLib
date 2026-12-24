@@ -1,5 +1,5 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Options;
+using Anton.Utilities;
+using Anton.Utilities.LayeredData;
 using AutoConstructor.Attributes;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Auth.OAuth2.Flows;
@@ -11,7 +11,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Anton.Utilities;
+using ScheduleLib.Scraping.Common.Config;
 using IConfiguration = Microsoft.Extensions.Configuration.IConfiguration;
 
 namespace ScheduleLib.Application.Config;
@@ -23,22 +23,6 @@ public sealed class GoogleCredentialsConfig
     // user = teacher name
     public bool? SaveCredentials { get; set; }
     public IGoogleApiKeysSource? ApiKeysSource { get; set; }
-
-    public static void Register(IServiceCollection services)
-    {
-        var hierarchy = services.AddOpenHierarchy<IGoogleApiKeysSource>();
-        hierarchy
-            .AddDerived<ManualGoogleApiKeysSource>()
-            .SetImmutable();
-        hierarchy
-            .AddDerived<MarkedConfigurationApiKeysSource>()
-            .SetImmutable();
-        hierarchy
-            .AddDerived<GlobalConfigurationApiKeysSource>()
-            .SetImmutable();
-
-        services.RegisterBasicOperationsAndMergers<GoogleCredentialsConfig>();
-    }
 
     public BuiltGoogleCredentialsConfig Build()
     {
@@ -62,21 +46,22 @@ public sealed class GoogleCredentialsConfig
 /// <summary>The configured source has no Google API keys; a login or reconfiguration can fix this.</summary>
 public sealed class GoogleApiKeysMissingException(string message) : InvalidOperationException(message);
 
+[OpenHierarchy]
+[Immutable]
 public interface IGoogleApiKeysSource
 {
     public ValueTask<ClientSecrets> Get(IServiceProvider sp, CancellationToken cancellationToken);
 }
 
-[AutoConstructor]
-public sealed partial class GlobalConfigurationApiKeysSource : IGoogleApiKeysSource
+public sealed class GlobalConfigurationApiKeysSource(string serviceKey) : IGoogleApiKeysSource
 {
-    private readonly string _serviceKey;
+    public string ServiceKey { get; } = serviceKey;
 
     public ValueTask<ClientSecrets> Get(IServiceProvider sp, CancellationToken cancellationToken)
     {
         var binder = sp.GetRequiredService<DynamicOptionsBinder<ClientSecrets>>();
         var config = sp.GetRequiredService<IConfiguration>();
-        var section = config.GetSection(_serviceKey);
+        var section = config.GetSection(ServiceKey);
         if (!section.Exists())
         {
             throw new GoogleApiKeysMissingException("Secrets not contained in IConfiguration");
@@ -86,15 +71,14 @@ public sealed partial class GlobalConfigurationApiKeysSource : IGoogleApiKeysSou
     }
 }
 
-[AutoConstructor]
-public sealed partial class MarkedConfigurationApiKeysSource : IGoogleApiKeysSource
+public sealed class MarkedConfigurationApiKeysSource(string serviceKey) : IGoogleApiKeysSource
 {
-    private readonly string _serviceKey;
+    public string ServiceKey { get; } = serviceKey;
 
     public ValueTask<ClientSecrets> Get(IServiceProvider sp, CancellationToken cancellationToken)
     {
         var secretsResolver = sp.GetRequiredService<MarkedDynamicOptionsResolver<ClientSecrets>>();
-        var value = secretsResolver.Resolve(_serviceKey);
+        var value = secretsResolver.Resolve(ServiceKey);
         if (value == null)
         {
             throw new GoogleApiKeysMissingException("Secrets not contained in IConfiguration");

@@ -194,11 +194,15 @@ public static class CommandProcessingConfigBuilderExtensions
 
 public sealed class CommandProcessingConfigJsonConverter : JsonConverter<CommandProcessingConfig>
 {
+    private static readonly RentedOneForEachEnumMemberArrayConverter<
+        CommandProcessingConfigPortion,
+        EnumBitArray<LessonEquationCommandType>> _PortionsConverter = new();
+
     public static void Register(JsonSerializerOptions opts)
     {
         opts.Converters.Add(new CommandProcessingConfigJsonConverter());
-        opts.Converters.TryAdd(EnumBitArrayJsonHelper.ConverterFactory);
-        opts.Converters.TryAdd(OneForEach.RentedConverterFactory);
+        opts.Converters.Add(new EnumBitArrayJsonConverter<LessonEquationCommandType>());
+        opts.TypeInfoResolverChain.Add(CommandProcessingConfigJsonContext.Default);
     }
 
     public override CommandProcessingConfig Read(
@@ -206,10 +210,10 @@ public sealed class CommandProcessingConfigJsonConverter : JsonConverter<Command
         Type typeToConvert,
         JsonSerializerOptions options)
     {
-        using var model = JsonSerializer.Deserialize<
-            RentedOneForEachEnumMemberArray<
-                CommandProcessingConfigPortion,
-                EnumBitArray<LessonEquationCommandType>>>(ref reader, options);
+        using var model = _PortionsConverter.Read(
+            ref reader,
+            typeToConvert,
+            options);
         var b = new CommandProcessingConfigBuilder();
         foreach (var x in model)
         {
@@ -231,9 +235,14 @@ public sealed class CommandProcessingConfigJsonConverter : JsonConverter<Command
         {
             x.Value = b.Portion(x.Key).RestoredSlice;
         }
-        JsonSerializer.Serialize(
+        _PortionsConverter.Write(
             writer,
             model,
             options);
     }
 }
+
+/// <summary>Describes what <see cref="CommandProcessingConfigJsonConverter"/> writes for each portion.</summary>
+[JsonSerializable(typeof(EnumBitArray<LessonEquationCommandType>))]
+[JsonSerializable(typeof(LessonEquationCommandType))]
+internal sealed partial class CommandProcessingConfigJsonContext : JsonSerializerContext;

@@ -1,5 +1,3 @@
-using Anton.LayeredData;
-using Microsoft.Extensions.DependencyInjection;
 using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.Builders;
 using ScheduleLib.OnlineRegistry.Impl;
@@ -317,10 +315,7 @@ public sealed class RegistryAssessmentTests
     [Fact]
     public void LaterConfigurationReplacesDatesRatherThanRetainingOldDates()
     {
-        var services = new ServiceCollection();
-        RegistryConfig.Register(services);
-        using var provider = services.BuildServiceProvider();
-        var merger = provider.GetRequiredService<IMerger<List<RegistryAssessmentRule>>>();
+        var merger = TestRegistryConfig.Merger<List<RegistryAssessmentRule>>();
         var lessons = Lessons();
         var result = merger.Merge(@from: [Rule(lessons[2], lessons[3])], @into: [Rule(lessons[0], lessons[1])]);
         var rule = Rule(lessons[2], lessons[3]);

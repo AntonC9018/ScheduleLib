@@ -1,9 +1,9 @@
-using Anton.Utilities.DependencyInjection.ScopePlans;
 using System.Globalization;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
-using Anton.LayeredData;
+using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.LayeredData;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Application.Config;
@@ -342,7 +342,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
             var unusedSource = new ScheduleSource(DataDirectory: AppContext.BaseDirectory);
             var owner = new TeacherLayerConfig
             {
-                TeacherName = NameHelper.Parse(TestProfiles.Owner),
+                Name = NameHelper.Parse(TestProfiles.Owner),
             };
             var scope = await provider.OpenScopeAsync<LoadedSchedule>(
                 inputs => inputs.Add(unusedSource)

@@ -1,11 +1,12 @@
 using System.Diagnostics;
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Anton.LayeredData.TreeEnumeration;
-using Anton.LayeredData.TreeEnumeration.Infrastructure;
 using Anton.Utilities;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.LayeredData;
+using Anton.Utilities.LayeredData.TreeEnumeration;
+using Anton.Utilities.LayeredData.TreeEnumeration.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using ScheduleLib.Application.Core;
+using ScheduleLib.JsonConverters;
 
 namespace ScheduleLib.Application.Config;
 
@@ -13,11 +14,17 @@ public static class MarkerConfigExtension
 {
     public readonly record struct MarkerNode(TeacherLayerConfig Config, NodeBuilder Builder);
 
-    public static void AddMarkerServices(this IServiceCollection services)
+    public static void AddLayeredConfigs(this IServiceCollection services)
     {
         MarkerDataHelper.Register(services);
         services.AddLayeredData();
-        TeacherLayerConfig.Register(services);
+        services.AddLayeredConfigLayeredData();
+        services.ConfigureNodeDataJsonSerialization(options =>
+        {
+            options.Converters.Add(new NameJsonConverter());
+            options.Converters.Add(new ConfigColorConverter());
+            options.TypeInfoResolverChain.Add(GoogleJsonContext.Default);
+        });
     }
 
     private readonly record struct NodeDeletion(MutableNode Parent, MutableNode Node);

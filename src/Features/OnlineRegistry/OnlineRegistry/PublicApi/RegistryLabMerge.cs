@@ -1,11 +1,17 @@
+using Anton.Utilities.LayeredData;
+
 namespace ScheduleLib.OnlineRegistry;
 
 /// <summary>Explicit registry-only projection; historical schedule lessons remain unchanged.</summary>
 public sealed class RegistryLabMergeRule
 {
-    public required string Course { get; set; }
-    public required string Group { get; set; }
-    public string SourceSubGroup { get; set; } = "I";
+    [Key] public required string Course { get; set; }
+    [Key] public required string Group { get; set; }
+
+    /// <summary>The subgroup whose labs replace the merged ones. The first one when it isn't set.</summary>
+    public string? SourceSubGroup { get; set; }
+
+    internal SubGroup SurvivingSubGroup => new(SourceSubGroup ?? "I");
 }
 
 internal readonly record struct RegistryLessonSelection(
@@ -111,7 +117,7 @@ internal static class RegistryLabMerges
                     group: rule.Group);
             }
 
-            if (string.IsNullOrWhiteSpace(rule.SourceSubGroup))
+            if (rule.SourceSubGroup is { } source && string.IsNullOrWhiteSpace(source))
             {
                 throw new MissingRegistryLabMergeSurvivingSubGroupException(
                     course: rule.Course,
@@ -148,7 +154,7 @@ internal static class RegistryLabMerges
                     ? filter.GroupPartition
                     : parameters.Schedule.Get(ordinary[0]).Lesson.GroupPartitionKey);
         }
-        var subGroup = new SubGroup(rule.SourceSubGroup);
+        var subGroup = rule.SurvivingSubGroup;
         var specialization = Specialization.All;
         var survivingPartition = new GroupPartitionKey(subGroup, specialization);
         // Exact surviving lab partition; no elective fallback or cross-parent lesson.
