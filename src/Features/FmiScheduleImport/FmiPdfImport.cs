@@ -69,7 +69,8 @@ public static class FmiPdfImport
             CurrentStudyYear = new(AdjustedYear()),
             GroupLabelsThatAreMaster = Config.GroupLabelsThatAreMaster,
         });
-        context.Schedule.UseRemappings(Remappings.Create(Config.ConfigureRemappings));
+        var remappings = Remappings.Create(Config.ConfigureRemappings);
+        context.Schedule.UseRemappings(remappings);
         var cohorts = new ElectiveCohorts(context, cells);
         context.Schedule.ImplicitSplitConfig = cohorts.SplitConfig;
         context.Schedule.OverlapValidationConfig = new()
