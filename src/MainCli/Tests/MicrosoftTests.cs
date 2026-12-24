@@ -55,10 +55,11 @@ public sealed class MicrosoftTests
             Assert.Equal(expected: CliExit.Unexpected, actual: exit);
             using var document = JsonDocument.Parse(output.ToString());
             var result = document.RootElement;
+            var errors = result.GetProperty("errors");
+            var error = Assert.Single(errors.EnumerateArray());
             Assert.StartsWith(
                 expectedStartString: "Ending the command's services failed: ",
-                actualString: Assert.Single(result.GetProperty("errors").EnumerateArray())
-                    .GetString());
+                actualString: error.GetString());
             Assert.Equal(
                 expected: Teacher,
                 actual: result.GetProperty("data")

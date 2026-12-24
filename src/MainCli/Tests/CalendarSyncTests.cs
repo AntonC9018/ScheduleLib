@@ -567,9 +567,8 @@ public sealed class CalendarSyncTests
 
             Assert.Equal(expected: CliExit.InvalidConfiguration, actual: exit);
             using var document = JsonDocument.Parse(output.ToString());
-            var error = Assert.Single(
-                document.RootElement.GetProperty("errors")
-                    .EnumerateArray());
+            var errors = document.RootElement.GetProperty("errors");
+            var error = Assert.Single(errors.EnumerateArray());
             Assert.Equal(
                 expected: $"Selected teacher '{TestProfiles.Owner}' is absent from this schedule.",
                 actual: error.GetString());
