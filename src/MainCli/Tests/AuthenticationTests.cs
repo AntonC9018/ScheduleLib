@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Auth.OAuth2.Flows;
 using Google.Apis.Auth.OAuth2.Responses;
@@ -173,7 +174,7 @@ public sealed class AuthenticationTests
                  })
         {
             Assert.Same(expected: failure, actual: error);
-            var classified = CliAuthenticationExecution.ClassifyGoogle(error);
+            var classified = GoogleAuthorization.Classify(error, cancellationRequested: false);
             Assert.Equal(expected: CliExit.Unexpected, actual: classified.ExitCode);
             Assert.DoesNotContain(expectedSubstring: "secret", actualString: string.Join('\n', classified.Errors));
         }
@@ -195,7 +196,7 @@ public sealed class AuthenticationTests
                 .WithCredentials(fixture.Config)
                 .Execute(default));
         Assert.Same(expected: fixture.Tokens.ConsentError, actual: error.InnerException);
-        var classification = CliAuthenticationExecution.ClassifyGoogle(error);
+        var classification = GoogleAuthorization.Classify(error, cancellationRequested: false);
         Assert.Equal(
             expected: CliExit.AuthenticationRequired,
             actual: classification.ExitCode);
@@ -471,41 +472,37 @@ public sealed class AuthenticationTests
     {
         using var fixture = new Fixture();
 
-        var missingUserFile = Path.Combine(fixture.Root, "missing-settings.json");
-        var settings = await CliSettings.Load(
-            new()
-            {
-                Profile = Teacher,
-            },
-            invocationDirectory: fixture.Root,
-            userFile: missingUserFile);
-        var services = new ServiceCollection();
-        services.AddConfigsServices();
-        services.AddOnlineRegistry();
-        settings.ConfigureServices(services);
-        services.AddScoped<CurrentUserNameProvider>();
-        services.AddScoped<GoogleCredentialResolver>();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        void ConfigureServices(IServiceCollection services)
         {
-            ["Google:ClientId"] = "configured-client",
-            ["Google:ClientSecret"] = "configured-client-secret",
-        })
-            .Build());
-        services.AddSingleton<IGoogleCredentialAuthorization>(_ => fixture.Auth);
-        await using var container = services.BuildServiceProvider();
-        await using var scope = container.CreateAsyncScope();
-        var config = settings.Get(GoogleCalendarConfig.Key)!.Credentials!
+            services.AddSingleton(fixture.Auth);
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Google:ClientId"] = "configured-client",
+                ["Google:ClientSecret"] = "configured-client-secret",
+            })
+                .Build());
+        }
+
+        await using var root = CliTestHost.CreateServices(ConfigureServices);
+        var settings = new SettingsSelection(Profile: Teacher);
+        await using var resolving = await root.OpenScopeAsync<GoogleCredentialResolver>(
+            inputs => inputs.Add(settings),
+            CancellationToken.None);
+        var resolver = resolving.Handler;
+        var config = resolving.Services.GetRequiredService<ResolvedSettings>()
+            .Get(GoogleCalendarConfig.Key)!.Credentials!
             .Build();
-        var resolver = scope.ServiceProvider.GetRequiredService<GoogleCredentialResolver>();
         await Assert.ThrowsAsync<AuthenticationRequiredException>(() => resolver.Resolve(
             config,
             Scopes,
             default));
-        var authorization =
-            (GoogleAuthentication) scope.ServiceProvider.GetRequiredService<IGoogleCredentialAuthorization>();
-        await authorization.Login(Teacher, scope.ServiceProvider)
-            .WithCredentials(config)
-            .Execute(default);
+        await using var signingIn = await root.OpenScopeAsync<AuthWorkflow<GoogleAuthorization>>(
+            inputs => inputs.Add(settings),
+            CancellationToken.None);
+        var status = await signingIn.Handler.Run(
+            (authorization, profile, token) => authorization.Login(profile, token),
+            CancellationToken.None);
+        Assert.Single(status.Accounts);
         Assert.Equal(
             expected: "access-secret",
             actual: (await resolver.Resolve(
@@ -527,11 +524,8 @@ public sealed class AuthenticationTests
         {
             Console.SetOut(output);
 
-            var cancelledStatus = await new AuthCommands().Status(
-                new()
-                {
-                    Provider = provider,
-                },
+            var cancelledStatus = await new AuthFixture().Status(
+                provider,
                 new()
                 {
                     Profile = Teacher,

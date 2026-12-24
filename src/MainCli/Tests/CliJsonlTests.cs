@@ -1895,11 +1895,8 @@ public sealed class CliJsonlTests
                 .GetInt32());
         Assert.DoesNotContain(expectedSubstring: "\"profiles\"", actualString: finalLine);
 
-        var (authExit, authStdout, _) = await CaptureJsonl(() => new AuthCommands().Status(
-            new()
-            {
-                Provider = AuthProvider.google,
-            },
+        var (authExit, authStdout, _) = await CaptureJsonl(() => new AuthFixture().Status(
+            AuthProvider.google,
             new()
             {
                 Profile = TestProfiles.Owner,
@@ -2162,61 +2159,43 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "auth login google",
-                () => new AuthCommands().Login(
-                    new()
-                    {
-                        Provider = AuthProvider.google,
-                    },
+                () => new AuthFixture().Login(
+                    AuthProvider.google,
                     new(),
                     both,
                     default)),
             new(
                 "auth status google",
-                () => new AuthCommands().Status(
-                    new()
-                    {
-                        Provider = AuthProvider.google,
-                    },
+                () => new AuthFixture().Status(
+                    AuthProvider.google,
                     new(),
                     both,
                     default)),
             new(
                 "auth logout google",
-                () => new AuthCommands().Logout(
-                    new()
-                    {
-                        Provider = AuthProvider.google,
-                    },
+                () => new AuthFixture().Logout(
+                    AuthProvider.google,
                     new(),
                     both,
                     default)),
             new(
                 "auth login microsoft",
-                () => new AuthCommands().Login(
-                    new()
-                    {
-                        Provider = AuthProvider.microsoft,
-                    },
+                () => new AuthFixture().Login(
+                    AuthProvider.microsoft,
                     new(),
                     both,
                     default)),
             new(
                 "auth status microsoft",
-                () => new AuthCommands().Status(
-                    new()
-                    {
-                        Provider = AuthProvider.microsoft,
-                    },
+                () => new AuthFixture().Status(
+                    AuthProvider.microsoft,
                     new(),
                     both,
                     default)),
             new(
                 "auth logout microsoft",
-                () => new AuthCommands().Logout(
-                    new()
-                    {
-                        Provider = AuthProvider.microsoft,
-                    },
+                () => new AuthFixture().Logout(
+                    AuthProvider.microsoft,
                     new(),
                     both,
                     default)),

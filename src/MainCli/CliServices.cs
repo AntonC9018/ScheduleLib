@@ -3,6 +3,7 @@ using Anton.Utilities.DependencyInjection.ScopePlans;
 using CommandDotNet;
 using CommandDotNet.Execution;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
 
 namespace ScheduleLib.Cli;
@@ -29,6 +30,22 @@ public static class CliServices
         AddExports(services);
         AddGoogle(services);
         AddRegistry(services);
+        AddAuthorization(services);
+    }
+
+    private static void AddAuthorization(IServiceCollection services)
+    {
+        services.AddScoped<GoogleAuthorization>();
+        // Client secrets that name a configuration section are looked up for the current teacher.
+        services.AddHiddenNeeds<GoogleAuthorization, CurrentUserNameProvider>();
+        services.AddSingleton(sp =>
+            new MicrosoftAuthentication(logger: sp.GetRequiredService<ILogger<MicrosoftAuthentication>>()));
+        services.AddSingleton<IMicrosoftClientSource, MicrosoftClientSource>();
+        services.AddScoped<MicrosoftAuthorization>();
+        services.AddScoped<AuthRunner>();
+        services.AddCommand<AuthLoginCommand>();
+        services.AddCommand<AuthStatusCommand>();
+        services.AddCommand<AuthLogoutCommand>();
     }
 
     private static void AddRegistry(IServiceCollection services)

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using System.Reflection;
 using CommandDotNet;
 
@@ -26,9 +27,18 @@ internal static class CliArguments
                 continue;
             }
 
+            if (property.IsDefined(typeof(OperandAttribute)))
+            {
+                foreach (var operand in Operands(value))
+                {
+                    yield return operand;
+                }
+                continue;
+            }
+
             if (property.GetCustomAttribute<OptionAttribute>() is not { } option)
             {
-                throw new NotSupportedException($"{property.Name} is not an option.");
+                throw new NotSupportedException($"{property.Name} is neither an operand nor an option.");
             }
 
             var name = $"--{option.LongName}";
@@ -47,14 +57,27 @@ internal static class CliArguments
                     foreach (var item in values)
                     {
                         yield return name;
-                        yield return Convert.ToString(item, System.Globalization.CultureInfo.InvariantCulture)!;
+                        yield return Text(item);
                     }
                     break;
                 default:
                     yield return name;
-                    yield return Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!;
+                    yield return Text(value);
                     break;
             }
         }
     }
+
+    private static IEnumerable<string> Operands(object? value)
+    {
+        return value switch
+        {
+            null => [],
+            string text => [text],
+            IEnumerable values => values.Cast<object>().Select(Text),
+            _ => [Text(value)],
+        };
+    }
+
+    private static string Text(object value) => Convert.ToString(value, CultureInfo.InvariantCulture)!;
 }

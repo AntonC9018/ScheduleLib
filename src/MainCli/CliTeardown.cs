@@ -32,6 +32,16 @@ internal static class CliTeardown
         return paired.CleanupExceptions.Select(x => $"Cleaning up after the failure failed: {x.Message}");
     }
 
+    /// <summary>The failure of the work decides the outcome; failures of cleaning up after it are reported with it.</summary>
+    public static CliFailure Classify(Exception error, Func<Exception, CliFailure> classify)
+    {
+        var failure = classify(CleanupAfterFailureException.FailureOf(error));
+        return failure with
+        {
+            Errors = [.. failure.Errors, .. CleanupMessages(error)],
+        };
+    }
+
     /// <summary>For a result that is not written yet, so the teardown failure becomes one of its errors.</summary>
     public static CliFailure AddToResult(CliFailure result, Exception failure)
     {
