@@ -84,16 +84,12 @@ public sealed class RegistryLabDestinationTests
     {
         await using var fixture = await Fixture.Create(ownLecture: false, ownLabs: true);
         var navigator = fixture.Navigator(wildcard: true, combined: false);
-        var diagnostics = new RegistrySyncDiagnostics();
         using var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
         try
         {
-            await using var provider = new Provider(
-                fixture,
-                navigator,
-                diagnostics);
+            await using var provider = new Provider(fixture, navigator);
             var command = new RegistryFixture(provider);
             Assert.Equal(
                 expected: 0,
@@ -180,8 +176,7 @@ public sealed class RegistryLabDestinationTests
             item => item.Kind == RegistrySyncDiagnosticKind.UnsafeRegistryLabCleanup);
     }
 
-    private sealed class Provider(Fixture fixture, Navigator navigator, RegistrySyncDiagnostics diagnostics)
-        : FakeRegistrySession
+    private sealed class Provider(Fixture fixture, Navigator navigator) : FakeRegistrySession
     {
         public override RegistryDestination Target =>
             new(Account: "synthetic-teacher", Destination: "https://registry.test/");
@@ -190,7 +185,7 @@ public sealed class RegistryLabDestinationTests
         {
             return fixture.Plan(
                 navigator,
-                diagnostics,
+                Diagnostics,
                 explicitApply: true);
         }
 
@@ -200,7 +195,7 @@ public sealed class RegistryLabDestinationTests
         {
             return fixture.Cleanup(
                 navigator,
-                diagnostics,
+                Diagnostics,
                 onGroupPlanned,
                 token);
         }
@@ -238,11 +233,7 @@ public sealed class RegistryLabDestinationTests
         navigator.AllowDeletes = true;
         navigator.FailDelete = failDelete;
         navigator.UncertainSuccessfulResponse = uncertainSuccessfulResponse;
-        var diagnostics = new RegistrySyncDiagnostics();
-        await using var provider = new Provider(
-            fixture,
-            navigator,
-            diagnostics);
+        await using var provider = new Provider(fixture, navigator);
         using var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
@@ -347,6 +338,13 @@ public sealed class RegistryLabDestinationTests
             Assert.Equal(expected: expectedLessonCount, actual: navigator.Lessons.Count);
 
             Assert.DoesNotContain(new Uri("https://registry.test/explicit-group"), navigator.ReadUris);
+
+            Assert.NotEmpty(provider.Diagnostics.Items);
+            Assert.Equal(
+                expected: provider.Diagnostics.Items.Count,
+                actual: result.RootElement.GetProperty("data")
+                    .GetProperty("diagnostics")
+                    .GetArrayLength());
         }
         finally
         {
@@ -390,10 +388,7 @@ public sealed class RegistryLabDestinationTests
         navigator.AllowDeletes = true;
         navigator.RefusedLessonId = 2;
         navigator.UncertainRefusalResponse = uncertainResponse;
-        await using var provider = new Provider(
-            fixture,
-            navigator,
-            new());
+        await using var provider = new Provider(fixture, navigator);
         using var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
