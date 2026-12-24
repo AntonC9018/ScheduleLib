@@ -3,7 +3,7 @@ using ScheduleLib.Cli;
 public sealed class CliRuntimeTests
 {
     [Fact]
-    public void ResolveSourceCapturesRelativeDirectoriesAtEntry()
+    public void SourceSelectionCapturesRelativeDirectoriesAtEntry()
     {
         using var temp = new TestTempDirectory("cliruntime-cache-tests");
         var entryPath = Path.Combine(temp.Path, "entry");
@@ -18,12 +18,13 @@ public sealed class CliRuntimeTests
         try
         {
             Environment.CurrentDirectory = entryDirectory;
-            var source = CliRuntime.ResolveSource(new SourceArguments
-            {
-                DataDirectory = "data",
-                CacheDirectory = "cache",
-                NoCache = true,
-            });
+            var source = ScheduleSourceSelection.From(new()
+                {
+                    DataDirectory = "data",
+                    CacheDirectory = "cache",
+                    NoCache = true,
+                })
+                .Resolve();
             Environment.CurrentDirectory = laterDirectory;
 
             Assert.Equal(expected: dataDirectory, actual: source.DataDirectory);

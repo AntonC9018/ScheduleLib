@@ -13,7 +13,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Application.Config;
-using ScheduleLib.Application.Core;
 using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing;
@@ -90,24 +89,12 @@ public sealed class ResolvedSettings : IMarkerDataHelper
     public T? Get<T>(NodeDataKey<T> key) where T : class => Path.ConstructValue(key, _provider);
     public T? GetGlobal<T>(NodeDataKey<T> key) where T : class => _globalPath.ConstructValue(key, _provider);
 
-    // For commands that do not run through the root container yet (#247).
-    public void ConfigureServices(IServiceCollection services)
-    {
-        services.AddSingleton(Tree);
-        services.AddSingleton(this);
-        AddDerivedValues(services);
-    }
-
     public static void AddScopeValues(IServiceCollection services)
     {
+        services.AddSingleton(_ => SettingsLocations.Current);
         services.AddSingleton<SettingsLoader>();
         services.AddSeed<SettingsSelection>();
         services.AddInitialized<ResolvedSettings, ResolvedSettingsInitializer>();
-        AddDerivedValues(services);
-    }
-
-    private static void AddDerivedValues(IServiceCollection services)
-    {
         // The marker helper registered without settings is replaced, not shadowed; the marker
         // seed and the code-defined derivation options give way to values derived from settings.
         services.RemoveAll<IMarkerDataHelper>();
@@ -314,56 +301,17 @@ public static partial class CliSettings
         }
     }
 
-    /// <summary>
-    /// Layered-data services for commands that load settings outside the root container (#247).
-    /// Registration only: never initialize schedules, credential resolvers, provider clients, or
-    /// user secrets. Built once; loads never mutate them.
-    /// </summary>
-    private static readonly Lazy<ServiceProvider> StandaloneServices = new(() =>
-    {
-        var services = new ServiceCollection();
-        services.AddConfigsServices();
-        services.AddOnlineRegistry();
-        return services.BuildServiceProvider();
-    });
-
-    /// <summary>
-    /// A code-defined settings tree of its own for each load outside the root container, so a
-    /// caller changing its settings' tree affects no other load (#247).
-    /// </summary>
-    private static TreeBuilder CreateStandaloneTree()
-    {
-        var tree = new TreeBuilder(StandaloneServices.Value);
-        tree.AddDefaultConfig();
-        return tree;
-    }
-
-    public static async Task<ResolvedSettings> Load(
-        SettingsArguments arguments,
-        string? invocationDirectory = null,
-        string? userFile = null,
-        CancellationToken cancellationToken = default,
-        ConfigOverrideArguments? overrides = null)
-    {
-        return await LoadCore(
-            CreateStandaloneTree(),
-            SettingsSelection.From(arguments, overrides),
-            invocationDirectory: invocationDirectory,
-            userFile: userFile,
-            cancellationToken);
-    }
-
     // The tree is only read: the user, project and CLI overlay nodes belong to this load.
-    internal static async Task<ResolvedSettings> LoadCore(
+    internal static async Task<ResolvedSettings> Load(
         TreeBuilder tree,
+        SettingsLocations locations,
         SettingsSelection selection,
-        string? invocationDirectory,
-        string? userFile,
         CancellationToken cancellationToken,
-        (string Path, JsonObject Envelope)? replacement = null)
+        SettingsReplacement? replacement = null)
     {
-        var cwd = Path.GetFullPath(invocationDirectory ?? Environment.CurrentDirectory);
-        var project = DiscoverProject(explicitProject: selection.ProjectPath, invocationDirectory: cwd);
+        var project = DiscoverProject(
+            explicitProject: selection.ProjectPath,
+            invocationDirectory: locations.InvocationDirectory);
         var provider = tree.SingletonServiceProvider;
         var codeProfiles = tree.GetMarkerNodes()
             .ToDictionary(
@@ -388,7 +336,7 @@ public static partial class CliSettings
         json.Converters.Insert(0, new ConfigColorConverter());
         json.Converters.Insert(0, new JsonStringEnumConverter(allowIntegerValues: false));
         var user = await ReadFile(
-            userFile ?? UserFile,
+            locations.UserFile,
             json,
             codeProfiles.Keys,
             cancellationToken,
@@ -607,7 +555,7 @@ public static partial class CliSettings
         JsonSerializerOptions json,
         IEnumerable<string> teachers,
         CancellationToken cancellationToken,
-        (string Path, JsonObject Envelope)? replacement = null)
+        SettingsReplacement? replacement)
     {
         if (replacement is { } candidate && Path.GetFullPath(path) == candidate.Path)
         {

@@ -10,15 +10,13 @@ namespace ScheduleLib.Cli;
 
 public static class CliServices
 {
-    /// <summary>
-    /// Commands added here get their services from the invocation scope. CommandDotNet creates the
-    /// others, which build containers of their own until they move to scope plans (#247).
-    /// </summary>
+    /// <summary>The one container of an invocation; its commands are created from the invocation scope.</summary>
     public static void Configure(IServiceCollection services, CliRun run)
     {
         AppConfiguration.ConfigureServices(services);
         services.AddSingleton(run);
-        CliRuntime.AddCliServices(services);
+        CliLogging.Register(services);
+        GoogleAuthentication.Register(services);
         ResolvedSettings.AddScopeValues(services);
         services.AddArguments<SettingsArguments, SettingsSelection>(x => SettingsSelection.From(x));
         ScheduleSourceSelection.AddScopeValues(services);
@@ -31,6 +29,22 @@ public static class CliServices
         AddGoogle(services);
         AddRegistry(services);
         AddAuthorization(services);
+        AddConfig(services);
+    }
+
+    private static void AddConfig(IServiceCollection services)
+    {
+        services.AddSingleton<SettingsEditor>();
+        services.AddScoped<ConfigReader>();
+        services.AddScoped<ConfigWriter>();
+        services.AddCommand<ConfigShowCommand>();
+        services.AddCommand<ConfigGetCommand>();
+        services.AddCommand<ConfigValidateCommand>();
+        services.AddCommand<ConfigProfilesCommand>();
+        services.AddCommand<ConfigSetCommand>();
+        services.AddCommand<ConfigUnsetCommand>();
+        services.AddCommand<ConfigRemoveCommand>();
+        services.AddCommand<ConfigClearCommand>();
     }
 
     private static void AddAuthorization(IServiceCollection services)

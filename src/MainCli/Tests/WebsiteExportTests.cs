@@ -956,7 +956,8 @@ public sealed class WebsiteExportTests
             await using var provider = CliTestHost.CreateServices(ConfigureServices);
             await using var scope = await provider.OpenScope<Schedule>(FixtureSource);
             var full = scope.Handler;
-            var filtered = scope.Services.LatestPeriodSchedule();
+            var filtered = scope.Services.GetRequiredService<LatestPeriodFilteredScheduleProvider>()
+                .Get();
             var remapper = scope.Services.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Teacher);
             var ids = filtered.EnumerateWeeklyLessons()
                 .Where(x => x.Lesson.Teachers.Any())
@@ -999,7 +1000,8 @@ public sealed class WebsiteExportTests
         {
             await using var provider = CliTestHost.CreateServices(ConfigureServices);
             await using var scope = await provider.OpenScope<Schedule>(FixtureSource);
-            var latest = scope.Services.LatestPeriodSchedule()
+            var latest = scope.Services.GetRequiredService<LatestPeriodFilteredScheduleProvider>()
+                .Get()
                 .EnumerateWeeklyLessons()
                 .ToArray();
             var full = scope.Handler;

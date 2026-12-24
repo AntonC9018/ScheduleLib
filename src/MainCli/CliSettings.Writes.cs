@@ -19,15 +19,12 @@ public sealed record SettingsEdit(
     string Key,
     bool Changed);
 
-internal readonly record struct SettingsEditRequest(
-    SettingsArguments Arguments,
+public readonly record struct SettingsEditRequest(
+    SettingsSelection Selection,
     SettingsScope Scope,
     string Key,
     string? Value,
     bool Unset,
-    CancellationToken CancellationToken,
-    string? InvocationDirectory = null,
-    string? UserFile = null,
     string? Operation = null,
     string? Item = null);
 
@@ -36,26 +33,21 @@ public static partial class CliSettings
     private readonly record struct SettingsParent(JsonObject Parent, string Key);
 
     // The candidate is resolved through the same engine as a fresh invocation before publication.
-    internal static async Task<SettingsEdit> Edit(SettingsEditRequest request)
+    internal static async Task<SettingsEdit> Edit(
+        SettingsLoader loader,
+        SettingsEditRequest request,
+        CancellationToken cancellationToken)
     {
-        var arguments = request.Arguments;
+        var selection = request.Selection;
         var scope = request.Scope;
         var key = request.Key;
         var value = request.Value;
         var unset = request.Unset;
-        var cancellationToken = request.CancellationToken;
-        var invocationDirectory = request.InvocationDirectory;
-        var userFile = request.UserFile;
         var operation = request.Operation;
         var item = request.Item;
 
         cancellationToken.ThrowIfCancellationRequested();
-        var cwd = Path.GetFullPath(invocationDirectory ?? Environment.CurrentDirectory);
-        var initial = await Load(
-            arguments,
-            invocationDirectory: cwd,
-            userFile: userFile,
-            cancellationToken);
+        var initial = await loader.Load(selection, cancellationToken);
         ValidateEditKey(key, initial);
         JsonNode? parsed = null;
 
@@ -82,7 +74,7 @@ public static partial class CliSettings
                 initial);
         var file = scope switch
         {
-            SettingsScope.User => Path.GetFullPath(userFile ?? UserFile),
+            SettingsScope.User => loader.Locations.UserFile,
             SettingsScope.Project when initial.ProjectDirectory is { } project => Path.Combine(project, FileName),
             SettingsScope.Project => throw new JsonException(
                 "Project scope requires a discovered settings file or --project DIRECTORY."),
@@ -104,7 +96,7 @@ public static partial class CliSettings
         {
             Apply(
                 probe,
-                profile: arguments.Profile,
+                profile: selection.Profile,
                 key: key,
                 parsed,
                 unset: false);
@@ -113,7 +105,7 @@ public static partial class CliSettings
         {
             ApplyOperation(
                 envelope: probe,
-                arguments.Profile,
+                selection.Profile,
                 action: action);
         }
 
@@ -127,11 +119,7 @@ public static partial class CliSettings
             cancellationToken,
             wait: true);
         // Re-read under the lease so concurrent edits cannot overwrite one another.
-        var current = await Load(
-            arguments,
-            invocationDirectory: cwd,
-            userFile: userFile,
-            cancellationToken);
+        var current = await loader.Load(selection, cancellationToken);
         var exists = File.Exists(file);
         var envelope = exists
             ? JsonNode.Parse(await File.ReadAllTextAsync(file, cancellationToken))!
@@ -149,30 +137,27 @@ public static partial class CliSettings
                 file);
             ApplyOperation(
                 envelope: envelope,
-                arguments.Profile,
+                selection.Profile,
                 action: action);
         }
         else
         {
             RemoveOperations(
                 envelope,
-                profile: arguments.Profile,
+                profile: selection.Profile,
                 key: key,
                 includeAncestors: !unset);
             Apply(
                 envelope,
-                profile: arguments.Profile,
+                profile: selection.Profile,
                 key: key,
                 parsed,
                 unset);
         }
-        var candidate = await LoadCore(
-            CreateStandaloneTree(),
-            SettingsSelection.From(arguments),
-            invocationDirectory: cwd,
-            userFile: userFile,
+        var candidate = await loader.Load(
+            selection,
             cancellationToken,
-            replacement: (file, envelope));
+            replacement: new(file, envelope));
         var changed = before != envelope.ToJsonString();
         if (changed)
         {
@@ -194,7 +179,7 @@ public static partial class CliSettings
         return new(
             File: file,
             Scope: scopeName,
-            Profile: arguments.Profile,
+            Profile: selection.Profile,
             Key: key,
             Changed: changed);
     }

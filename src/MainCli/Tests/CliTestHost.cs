@@ -2,6 +2,7 @@ using Anton.Utilities.DependencyInjection.ScopePlans;
 using CommandDotNet;
 using CommandDotNet.Execution;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ScheduleLib;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
@@ -41,6 +42,20 @@ internal static class CliTestHost
 
         return CliHost.RunCore(args, new CliHostOverrides(services, ConfigureRunner));
     }
+
+    private static readonly ServiceProvider Logging = CreateLogging();
+
+    private static ServiceProvider CreateLogging()
+    {
+        var services = new ServiceCollection();
+        CliLogging.Register(services);
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>A logger that writes where the current run routes its logs.</summary>
+    public static ILogger CreateLogger(string category) =>
+        Logging.GetRequiredService<ILoggerFactory>()
+            .CreateLogger(category);
 
     /// <summary>The CLI's root container, for tests that resolve services instead of running a command.</summary>
     public static ServiceProvider CreateServices(Action<IServiceCollection>? configure = null)

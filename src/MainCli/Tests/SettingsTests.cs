@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using Anton.LayeredData;
 using Anton.LayeredData.Retrieval;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,14 +32,9 @@ public sealed class SettingsTests
         var global2 = settings.GetGlobal(ScheduleDerivationConfig.Key);
         bool? condition2 = global2!.AutoMergeLabSubGroups;
         Assert.True(condition2);
-        var services = new ServiceCollection();
-        services.AddConfigsServices();
-        settings.ConfigureServices(services);
-        await using (var provider = services.BuildServiceProvider())
+        await using (var scope = await files.OpenScope<ScheduleDerivationOptions>(TestProfiles.Owner))
         {
-            await using var scope = provider.CreateAsyncScope();
-            var derivation = scope.ServiceProvider.GetRequiredService<ScheduleDerivationOptions>();
-            Assert.True(derivation.AutoMergeLabSubGroups);
+            Assert.True(scope.Handler.AutoMergeLabSubGroups);
         }
         await files.Project(
             """{"schemaVersion":1,"defaults":{"ScheduleDerivationConfig":{"autoMergeLabSubGroups":false}}}""");
@@ -113,15 +109,10 @@ public sealed class SettingsTests
         var get = settings.Get(RegistryConfig.Key);
         var actual2 = get!.ExtraLessonInstanceAction;
         Assert.Equal(expected: expected2, actual: actual2);
-        var services = new ServiceCollection();
-        services.AddConfigsServices();
-        settings.ConfigureServices(services);
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
+        await using var scope = await files.OpenScope<TeacherLayerConfig>(teacher);
         Assert.Equal(
             expected: teacher,
-            actual: scope.ServiceProvider.GetRequiredService<TeacherLayerConfig>().TeacherName
-                .ToString());
+            actual: scope.Handler.TeacherName.ToString());
     }
 
     [Fact]
@@ -191,46 +182,27 @@ public sealed class SettingsTests
         Assert.Equal(
             expected: expected3,
             actual: actual2);
-        static ServiceProvider BuildProvider(ResolvedSettings settings)
-        {
-            var services = new ServiceCollection();
-            services.AddConfigsServices();
-            services.AddOnlineRegistry();
-            settings.ConfigureServices(services);
-            return services.BuildServiceProvider();
-        }
-
-        using var provider = BuildProvider(teacher);
-        using var scope = provider.CreateScope();
+        await using var scope = await files.OpenScope<DataProvider>(TestProfiles.Owner);
         string expected8 = "project-profile";
-        var get5 = scope.ServiceProvider.GetRequiredService<DataProvider>()
-            .Get(GoogleCalendarConfig.Key);
+        var get5 = scope.Handler.Get(GoogleCalendarConfig.Key);
         string? actual7 = get5!.CalendarName;
         Assert.Equal(
             expected: expected8,
             actual: actual7);
         Assert.Equal(
             expected: "project-profile",
-            actual: scope.ServiceProvider.GetRequiredService<DataProvider<BuiltGoogleCalendarConfig>>()
+            actual: scope.Services.GetRequiredService<DataProvider<BuiltGoogleCalendarConfig>>()
                 .Get()!.CalendarName);
         Assert.Equal(
             expected: TestProfiles.Owner,
-            actual: scope.ServiceProvider.GetRequiredService<TeacherLayerConfig>().TeacherName
+            actual: scope.Services.GetRequiredService<TeacherLayerConfig>().TeacherName
                 .ToString());
         // Selecting another teacher uses that teacher's path, rather than reusing the first teacher's settings.
-        var otherTeacher = await files.Load(new()
-        {
-            Profile = TestProfiles.OtherTeacher,
-        });
-        using var otherProvider = BuildProvider(otherTeacher);
-        using var other = otherProvider.CreateScope();
+        await using var other = await files.OpenScope<DataProvider>(TestProfiles.OtherTeacher);
 
-        Assert.Null(other.ServiceProvider
-            .GetRequiredService<DataProvider>()
-            .Get(GoogleDriveConfig.Key));
+        Assert.Null(other.Handler.Get(GoogleDriveConfig.Key));
         string expected9 = "project";
-        var get6 = other.ServiceProvider.GetRequiredService<DataProvider>()
-            .Get(GoogleCalendarConfig.Key);
+        var get6 = other.Handler.Get(GoogleCalendarConfig.Key);
         string? actual8 = get6!.CalendarName;
         Assert.Equal(
             expected: expected9,
@@ -310,18 +282,15 @@ public sealed class SettingsTests
             path: Path.Combine(nested, CliSettings.FileName),
             contents: """{"schemaVersion":1}""");
         var cwd = Environment.CurrentDirectory;
-        var nearest = await CliSettings.Load(
-            new(),
-            invocationDirectory: Path.Combine(nested, "child"),
-            userFile: files.UserFile);
+        using var host = new SettingsHost(new(
+            InvocationDirectory: Path.Combine(nested, "child"),
+            UserFile: files.UserFile));
+        var nearest = await host.Load(new());
         Assert.Equal(expected: nested, actual: nearest.ProjectDirectory);
-        var explicitRoot = await CliSettings.Load(
-            new()
-            {
-                Project = "../../user",
-            },
-            invocationDirectory: Path.Combine(nested, "child"),
-            userFile: files.UserFile);
+        var explicitRoot = await host.Load(new()
+        {
+            Project = "../../user",
+        });
 
         Assert.Equal(
             expected: Path.Combine(
@@ -681,11 +650,7 @@ public sealed class SettingsTests
         {
             for (var i = 0; i < 8; i++)
             {
-                var settings = await CliSettings.Load(
-                    new(),
-                    invocationDirectory: Path.Combine(files.Root, "project"),
-                    userFile: files.UserFile,
-                    cancellationToken: deadline.Token);
+                var settings = await files.Load(new(), cancellationToken: deadline.Token);
                 Assert.Contains(
                     settings.Get(GoogleCalendarConfig.Key)!.CalendarName,
                     new[]
@@ -853,6 +818,7 @@ public sealed class SettingsTests
     private sealed class SettingsFixture : IDisposable
     {
         private readonly TestTempDirectory _temp = new("schedulelib-tests");
+        private readonly SettingsHost _host;
 
         public string Root => _temp.Path;
 
@@ -873,6 +839,7 @@ public sealed class SettingsTests
             Directory.CreateDirectory(path);
             string path2 = Path.Combine(Root, "project");
             Directory.CreateDirectory(path2);
+            _host = new(new(InvocationDirectory: path2, UserFile: UserFile));
             string path3 = Path.Combine(
                 Root,
                 "project",
@@ -896,20 +863,25 @@ public sealed class SettingsTests
             return writeAllText;
         }
 
-        public Task<ResolvedSettings> Load(SettingsArguments arguments, ConfigOverrideArguments? overrides = null)
+        public Task<ResolvedSettings> Load(
+            SettingsArguments arguments,
+            ConfigOverrideArguments? overrides = null,
+            CancellationToken cancellationToken = default) =>
+            _host.Load(arguments, overrides, cancellationToken);
+
+        public ValueTask<PlannedScope<THandler>> OpenScope<THandler>(string teacher)
+            where THandler : class
         {
-            var arguments2 = arguments;
-            string invocationDirectory2 = Path.Combine(Root, "project");
-            string userFile2 = UserFile;
-            var overrides2 = overrides;
-            var load = CliSettings.Load(
-                arguments2,
-                invocationDirectory: invocationDirectory2,
-                userFile: userFile2,
-                overrides: overrides2);
-            return load;
+            return _host.OpenScope<THandler>(new()
+            {
+                Profile = teacher,
+            });
         }
 
-        public void Dispose() => _temp.Dispose();
+        public void Dispose()
+        {
+            _host.Dispose();
+            _temp.Dispose();
+        }
     }
 }

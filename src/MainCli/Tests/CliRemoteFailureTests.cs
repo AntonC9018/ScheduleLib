@@ -21,7 +21,8 @@ public sealed class CliRemoteFailureTests
     [InlineData("server_error", CliExit.IoFailure)]
     public void TokenProviderResponsesRequireLoginOnlyWhenTheGrantIsRejected(string code, int exit)
     {
-        using var context = new CliCommandContext(
+        using var run = new CliRun();
+        using var context = run.CreateContext(
             "drive sync",
             new(),
             default);

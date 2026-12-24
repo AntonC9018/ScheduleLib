@@ -310,7 +310,7 @@ public static class CliHost
                         .ToString("N"),
                     false,
                     true);
-                if (run.Adopt(output))
+                if (run.TryAdopt(output))
                 {
                     output.EmitStart();
                 }

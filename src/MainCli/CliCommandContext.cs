@@ -1,8 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
 using FmiWebsiteInterop.Api;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Builders;
@@ -57,8 +55,7 @@ public readonly record struct StreamedUpdate(
 public sealed class CliCommandContext : IDisposable
 {
     private readonly ConsoleCancelEventHandler _cancel;
-    private readonly CliRun? _run;
-    private IDisposable? _logging;
+    private readonly CliRun _run;
     private int _streamed;
     private bool _started;
     private readonly List<string> _inputErrors = [];
@@ -69,19 +66,11 @@ public sealed class CliCommandContext : IDisposable
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         };
 
-    public CliCommandContext(
-        string command,
-        ResultArguments arguments,
-        CancellationToken token)
-        : this(command, arguments, token, run: null)
-    {
-    }
-
     internal CliCommandContext(
         string command,
         ResultArguments arguments,
         CancellationToken token,
-        CliRun? run)
+        CliRun run)
     {
         _run = run;
         var runId = Guid.NewGuid()
@@ -99,9 +88,6 @@ public sealed class CliCommandContext : IDisposable
     }
 
     public CliOutput Output { get; }
-
-    public ILogger CreateLogger(string category) =>
-        Output.Jsonl ? CliLogging.CreateLogger(category) : NullLogger.Instance;
 
     public CancellationTokenSource Cancellation { get; }
 
@@ -130,10 +116,8 @@ public sealed class CliCommandContext : IDisposable
             return false;
         }
         // The run keeps routing logs to its result's output until its services have ended.
-        if (_run?.Adopt(Output) != true)
-        {
-            _logging = CliLogging.Use(Output);
-        }
+        var adopted = _run.TryAdopt(Output);
+        Debug.Assert(adopted, "A run reports the result of one command.");
         Output.EmitStart();
         Console.CancelKeyPress += _cancel;
         _started = true;
@@ -252,15 +236,6 @@ public sealed class CliCommandContext : IDisposable
                 }
             }
         }
-    }
-
-    public IServiceCollection CreateServices(
-        ResolvedSettings settings,
-        Action<IServiceCollection> configure)
-    {
-        var services = CliRuntime.CreateServices(configure);
-        settings.ConfigureServices(services);
-        return services;
     }
 
     public void StreamUpdate(StreamedUpdate update)
@@ -404,7 +379,6 @@ public sealed class CliCommandContext : IDisposable
         {
             Console.CancelKeyPress -= _cancel;
         }
-        _logging?.Dispose();
         Artifacts?.Dispose();
         Cancellation.Dispose();
     }

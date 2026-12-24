@@ -15,7 +15,8 @@ public sealed class CalendarSyncTests
     public async Task HumanFormattingFailurePreservesCompletedMutationAndStopsApply()
     {
         using var provider = new Fake();
-        using var context = new CliCommandContext(
+        using var run = new CliRun();
+        using var context = run.CreateContext(
             "calendar sync",
             new(),
             default);

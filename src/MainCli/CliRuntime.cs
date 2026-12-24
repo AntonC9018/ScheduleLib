@@ -1,6 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.Application.Core;
-
 namespace ScheduleLib.Cli;
 
 public static class CliRuntime
@@ -15,28 +12,6 @@ public static class CliRuntime
         }
 
         return Path.GetFullPath(path: path, basePath: basePath);
-    }
-
-    // Relative paths resolve from the invocation directory now, so later directory changes do not move them.
-    public static ScheduleSource ResolveSource(SourceArguments source)
-    {
-        return ScheduleSourceSelection.From(source)
-            .Resolve();
-    }
-
-    /// <summary>A container of its own, for commands that do not run through the root container yet.</summary>
-    public static IServiceCollection CreateServices(Action<IServiceCollection> configure)
-    {
-        var services = new ServiceCollection();
-        configure(services);
-        AddCliServices(services);
-        return services;
-    }
-
-    public static void AddCliServices(IServiceCollection services)
-    {
-        CliLogging.Register(services);
-        GoogleAuthentication.Register(services);
     }
 
     internal sealed class EmptyDirectoryPathException : ArgumentException

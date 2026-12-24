@@ -9,24 +9,6 @@ using ScheduleLib.Parsing;
 
 namespace ScheduleLib.Application.Core;
 
-public static class ServiceProviderHelper
-{
-    extension(IServiceProvider serviceProvider)
-    {
-        public FilteredSchedule LatestPeriodSchedule()
-        {
-            var provider = serviceProvider.GetRequiredService<LatestPeriodFilteredScheduleProvider>();
-            return provider.Get();
-        }
-
-        public FilteredSchedule ScopedSchedule()
-        {
-            var provider = serviceProvider.GetRequiredService<ScopeFilteredScheduleProvider>();
-            return provider.Get();
-        }
-    }
-}
-
 [AutoConstructor]
 public sealed partial class CurrentTeacherIdProvider
 {

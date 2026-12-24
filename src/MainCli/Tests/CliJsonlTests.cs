@@ -272,7 +272,7 @@ public sealed class CliJsonlTests
             Console.SetOut(stdout);
             Console.SetError(stderr);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             logger.LogInformation("Synthetic information {Value}", 42);
             logger.LogWarning("Synthetic warning");
 
@@ -1063,7 +1063,7 @@ public sealed class CliJsonlTests
             Console.SetOut(stdout);
             Console.SetError(stderr);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             logger.LogDebug("Synthetic debug {Value}", 1);
             using (logger.BeginScope("synthetic-scope"))
             {
@@ -1138,7 +1138,7 @@ public sealed class CliJsonlTests
         {
             Console.SetError(stderr);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             logger.LogInformation("Importing {Course}", "Databases");
         }
         finally
@@ -1174,7 +1174,7 @@ public sealed class CliJsonlTests
                 json: false,
                 jsonl: true);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             using var parent = logger.BeginScope(new Dictionary<string, object?>
             {
                 ["Parent"] = "shared",
@@ -1239,7 +1239,7 @@ public sealed class CliJsonlTests
         try
         {
             Console.SetOut(stdout);
-            Assert.Equal(expected: 0, actual: await new ConfigCommands().Profiles(new(), new()));
+            Assert.Equal(expected: 0, actual: await new ConfigFixture().Run("profiles"));
         }
         finally
         {
@@ -1862,9 +1862,9 @@ public sealed class CliJsonlTests
     public async Task ConfigProfilesAndAuthStatusStreamCollectionsWithScalarFinals()
     {
         using var isolation = new XdgIsolation();
-        var (exit, stdout, _) = await CaptureJsonl(() => new ConfigCommands().Profiles(
-            new(),
-            new()
+        var (exit, stdout, _) = await CaptureJsonl(() => new ConfigFixture().Run(
+            "profiles",
+            new ResultArguments
             {
                 Jsonl = true,
             }));
@@ -2100,63 +2100,75 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "config show",
-                () => new ConfigCommands().Show(
-                    new(),
-                    new(),
-                    both,
-                    default)),
+                () => new ConfigFixture().Run("show", both)),
             new(
                 "config get",
-                () => new ConfigCommands().Get(
-                    new()
+                () => new ConfigFixture().Run(
+                    "get",
+                    new ConfigKeyArguments
                     {
                         Key = "key",
                     },
-                    new(),
-                    new(),
-                    both,
-                    default)),
+                    both)),
             new(
                 "config validate",
-                () => new ConfigCommands().Validate(
-                    new(),
-                    both,
-                    default)),
+                () => new ConfigFixture().Run("validate", both)),
             new(
                 "config profiles",
-                () => new ConfigCommands().Profiles(
-                    new(),
-                    both,
-                    default)),
+                () => new ConfigFixture().Run("profiles", both)),
             new(
                 "config set",
-                () => new ConfigCommands().Set(
-                    new()
+                () => new ConfigFixture().Run(
+                    "set",
+                    new ConfigSetArguments
                     {
                         Key = "key",
                         Value = "1",
                     },
-                    new()
+                    new ConfigScopeArguments
                     {
                         Scope = "user",
                     },
-                    new(),
-                    both,
-                    default)),
+                    both)),
             new(
                 "config unset",
-                () => new ConfigCommands().Unset(
-                    new()
+                () => new ConfigFixture().Run(
+                    "unset",
+                    new ConfigKeyArguments
                     {
                         Key = "key",
                     },
-                    new()
+                    new ConfigScopeArguments
                     {
                         Scope = "user",
                     },
-                    new(),
-                    both,
-                    default)),
+                    both)),
+            new(
+                "config remove",
+                () => new ConfigFixture().Run(
+                    "remove",
+                    new ConfigKeyArguments
+                    {
+                        Key = "key",
+                    },
+                    new ConfigScopeArguments
+                    {
+                        Scope = "user",
+                    },
+                    both)),
+            new(
+                "config clear",
+                () => new ConfigFixture().Run(
+                    "clear",
+                    new ConfigKeyArguments
+                    {
+                        Key = "key",
+                    },
+                    new ConfigScopeArguments
+                    {
+                        Scope = "user",
+                    },
+                    both)),
             new(
                 "auth login google",
                 () => new AuthFixture().Login(

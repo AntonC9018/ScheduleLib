@@ -5,7 +5,6 @@ using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Serilog.Extensions.Hosting;
-using Serilog.Extensions.Logging;
 using Serilog.Formatting.Display;
 
 namespace ScheduleLib.Cli;
@@ -15,9 +14,7 @@ public static class CliLogging
     private static readonly ReloadableLogger Logger = new LoggerConfiguration().WriteToConsole()
         .CreateBootstrapLogger();
 
-    private static readonly SerilogLoggerFactory LoggerFactory = new(Logger);
-
-    // Restored when a nested command finishes; commands run one at a time per process.
+    // One run at a time per process; ending it restores what logs went to before.
     private static CliOutput? _output;
 
     public static void Register(IServiceCollection services)
@@ -28,9 +25,6 @@ public static class CliLogging
             logging.AddSerilog(Logger);
         });
     }
-
-    public static Microsoft.Extensions.Logging.ILogger CreateLogger(string category) =>
-        LoggerFactory.CreateLogger(category);
 
     public static IDisposable Use(CliOutput output)
     {

@@ -6,7 +6,8 @@ public sealed class CommandContextTests
     [Fact]
     public void ProviderTimeoutAndUserCancellationHaveDifferentExitCodes()
     {
-        using var context = new CliCommandContext(
+        using var run = new CliRun();
+        using var context = run.CreateContext(
             "test",
             new(),
             CancellationToken.None);
@@ -26,7 +27,8 @@ public sealed class CommandContextTests
     [Fact]
     public void ConfigurationAndStorageFailuresRemainDistinct()
     {
-        using var context = new CliCommandContext(
+        using var run = new CliRun();
+        using var context = run.CreateContext(
             "test",
             new(),
             CancellationToken.None);
@@ -57,7 +59,8 @@ public sealed class CommandContextTests
         var directory = temp.Path;
         try
         {
-            using (var context = new CliCommandContext(
+            using var run = new CliRun();
+            using (var context = run.CreateContext(
                        "test",
                        new(),
                        CancellationToken.None))

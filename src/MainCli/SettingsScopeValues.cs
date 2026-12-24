@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Anton.LayeredData;
 using Anton.LayeredData.Retrieval;
 using ScheduleLib.Application.Config;
@@ -16,18 +17,36 @@ public sealed record SettingsSelection(string? ProjectPath = null, string? Profi
     }
 }
 
-// The host populates the tree once, before the command is created; each load only overlays its own nodes.
-public sealed class SettingsLoader(TreeBuilder tree)
+/// <summary>Where settings files are looked up; both paths are absolute.</summary>
+public sealed record SettingsLocations(string InvocationDirectory, string UserFile)
 {
-    public Task<ResolvedSettings> Load(SettingsSelection selection, CancellationToken cancellationToken)
-    {
-        return CliSettings.LoadCore(
-            tree,
-            selection,
-            invocationDirectory: null,
-            userFile: null,
-            cancellationToken);
-    }
+    public static SettingsLocations Current => new(
+        InvocationDirectory: Environment.CurrentDirectory,
+        UserFile: CliSettings.UserFile);
+}
+
+/// <summary>Content that stands in for a settings file, to resolve an edit before it is saved.</summary>
+internal readonly record struct SettingsReplacement(string Path, JsonObject Envelope);
+
+// The host populates the tree once, before the command is created; each load only overlays its own nodes.
+public sealed class SettingsLoader(TreeBuilder tree, SettingsLocations locations)
+{
+    public SettingsLocations Locations { get; } = locations;
+
+    public Task<ResolvedSettings> Load(SettingsSelection selection, CancellationToken cancellationToken) =>
+        Load(selection, cancellationToken, replacement: null);
+
+    internal Task<ResolvedSettings> Load(
+        SettingsSelection selection,
+        CancellationToken cancellationToken,
+        SettingsReplacement? replacement) =>
+        CliSettings.Load(tree, Locations, selection, cancellationToken, replacement);
+}
+
+public sealed class SettingsEditor(SettingsLoader loader)
+{
+    public Task<SettingsEdit> Edit(SettingsEditRequest request, CancellationToken cancellationToken) =>
+        CliSettings.Edit(loader, request, cancellationToken);
 }
 
 public sealed class ResolvedSettingsInitializer(SettingsSelection selection, SettingsLoader loader)
