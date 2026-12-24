@@ -70,6 +70,15 @@ public static class CalendarSync
         return Path.Combine(root, lockFileName);
     }
 
+    private static string DefaultLockRoot()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ScheduleLib",
+            "remote-locks",
+            "calendar");
+    }
+
     public static async Task<CalendarSyncResult> Run(
         ICalendarSyncProvider provider,
         string name,
@@ -95,12 +104,7 @@ public static class CalendarSync
         await using var lease = apply
             ? await LocalFileLock.Acquire(
                 LockPath(
-                    root: lockRoot
-                    ?? Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                        "ScheduleLib",
-                        "remote-locks",
-                        "calendar"),
+                    root: lockRoot ?? DefaultLockRoot(),
                     account: account,
                     name: name),
                 token)

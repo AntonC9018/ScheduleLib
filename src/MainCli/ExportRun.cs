@@ -124,8 +124,12 @@ internal static class ExportRunner
                     exit,
                     partial: partial,
                     cancellation: request.JsonReportsCancellation),
-                RenderHuman = status => context.Output.WriteHuman(
-                    $"{status}: {result.Counts}, {paths.Length} artifacts in {result.OutputDirectory}."),
+                RenderHuman = status =>
+                {
+                    // A run that stopped before it opened the folder has none to name.
+                    var folder = result.OutputDirectory is { } directory ? $" in {directory}" : "";
+                    context.Output.WriteHuman($"{status}: {result.Counts}, {paths.Length} artifacts{folder}.");
+                },
             });
         }
     }

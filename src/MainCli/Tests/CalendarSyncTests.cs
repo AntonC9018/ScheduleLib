@@ -545,6 +545,41 @@ public sealed class CalendarSyncTests
     }
 
     [Fact]
+    public async Task TeacherOutsideTheScheduleIsNamedInTheErrors()
+    {
+        var original = Console.Out;
+        using var output = new StringWriter();
+        using var fake = new Fake();
+        try
+        {
+            Console.SetOut(output);
+            var exit = await new CalendarFixture(fake).Sync(
+                CliTestHost.FixtureSource,
+                new()
+                {
+                    Profile = TestProfiles.Owner,
+                },
+                new()
+                {
+                    Json = true,
+                },
+                new());
+
+            Assert.Equal(expected: CliExit.InvalidConfiguration, actual: exit);
+            using var document = JsonDocument.Parse(output.ToString());
+            var errors = document.RootElement.GetProperty("errors");
+            var error = Assert.Single(errors.EnumerateArray());
+            Assert.Equal(
+                expected: $"Selected teacher '{TestProfiles.Owner}' is absent from this schedule.",
+                actual: error.GetString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
     public async Task CommandBuildsRealRecurringPayloadAndOutputsOneJsonPreview()
     {
         var original = Console.Out;

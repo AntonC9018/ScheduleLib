@@ -11,4 +11,4 @@ Measurements, chronologies and validation records behind the [decisions](../deci
 - [Runner, formatter and tooling measurements](analyzer-tooling-costs.md)
 - [CodingRules adoption validation (ticket 18)](codingrules-adoption-validation.md)
 - [CodingRules candidate history](codingrules-candidates.md)
-- [ScheduleLib A1–A16 adoption ledger](codingrules-coverage-ledger.md)
+- [Analyzer checklist A1–A16 (#229)](codingrules-coverage-ledger.md)

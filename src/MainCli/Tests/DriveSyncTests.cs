@@ -471,7 +471,8 @@ public sealed class DriveSyncTests
             var data = json.RootElement.GetProperty("data");
             foreach (var reported in new[] { json.RootElement, data })
             {
-                var error = Assert.Single(reported.GetProperty("errors").EnumerateArray());
+                var errors = reported.GetProperty("errors");
+                var error = Assert.Single(errors.EnumerateArray());
                 Assert.Equal(expected: login.Message, actual: error.GetString());
             }
 

@@ -1,10 +1,10 @@
 # Formatting and analyzer review
 
 The [candidate history](evidence/codingrules-candidates.md),
-[coverage ledger](evidence/codingrules-coverage-ledger.md) and
-[validation record](evidence/codingrules-adoption-validation.md) distinguish automatic layout
-from manual architectural review. CleanupCode remains necessary for capabilities
-the package-only workflow does not replace.
+[analyzer checklist](evidence/codingrules-coverage-ledger.md) and
+[validation record](evidence/codingrules-adoption-validation.md) show what the rules check and what
+is left to review. CleanupCode remains necessary for capabilities the package-only workflow does
+not replace.
 
 Run the formatter from any directory using Bash (or Git Bash on Windows):
 
@@ -103,7 +103,7 @@ executes before/after source and checks byte-identical second passes. Use the
 command-scoped audit warning exception described in the candidate document if
 the existing application dependency advisories block restore.
 
-Anton.CodingRules 0.1.0 is referenced centrally with `PrivateAssets="all"`.
+`Directory.Build.props` pins Anton.CodingRules centrally with `PrivateAssets="all"`.
 CR warnings remain visible through `WarningsNotAsErrors` while legacy findings
 are reviewed individually. Other warnings retain the existing build policy.
 This is not a diagnostic baseline or suppression: builds continue to report the

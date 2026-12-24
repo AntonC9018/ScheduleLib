@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Builders;
 using ScheduleLib.OnlineRegistry;
@@ -140,23 +139,16 @@ internal static class CliRegistryFailure
         bool attempted,
         bool grades)
     {
-        if (error is CleanupAfterFailureException paired)
-        {
-            var primary = Classify(
-                paired.Failure,
-                attempted: attempted,
-                grades: grades);
-            return primary with
-            {
-                Errors = [.. primary.Errors, .. CliTeardown.CleanupMessages(paired)],
-            };
-        }
-
-        var rule = LookupRule(error.GetType(), grades);
-        return rule.Create(
+        return CliTeardown.Classify(
             error,
-            attempted: attempted,
-            grades: grades);
+            failure =>
+            {
+                var rule = LookupRule(failure.GetType(), grades);
+                return rule.Create(
+                    failure,
+                    attempted: attempted,
+                    grades: grades);
+            });
     }
 
     private static FailureRule LookupRule(Type exceptionType, bool grades)

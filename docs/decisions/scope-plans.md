@@ -26,8 +26,8 @@ and why, is recorded [with the package][record]. This record covers what Schedul
 - **Verification:** a test checks that `FindPlanErrors` finds none in the CLI's registrations,
   which covers every command and every workflow it can open.
 - **Children that always run with the parent are constructor parameters,** such as the export
-  handlers of `drive publish`. Conditional or repeated ones are forks, such as the Moodle-copy
-  workflow that grade import runs per quiz over its registry session.
+  handlers of `drive publish`. Conditional or repeated ones are forks: `drive publish`
+  checks its settings first, and loads the schedule in a fork only when they allow publishing.
 
 ### Settings
 
