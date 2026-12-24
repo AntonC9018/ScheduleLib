@@ -203,10 +203,9 @@ that artifact and attempts a partial manifest; failure to write that manifest
 is reported as a warning.
 
 `RunOutput.Create(..., projectDirectory)` lets settings-aware commands place
-default outputs beneath their resolved project root. `CliRuntime.CreateServices`
-centralizes source/cache setup; resolved settings can register their layer tree
-on that collection before the provider is built. `ExportCommands` is partial
-and its `ConfigureServices` hook remains overridable for other export slices.
+default outputs beneath their resolved project root. `CliServices` registers the
+services of every command. See [scope plans](../../docs/decisions/scope-plans.md)
+for how a command gets its settings and schedule.
 
 `ScheduleLoader.ConfigurationIdentity` participates in its SHA-256 content
 hash, together with component types, source paths/bytes and implicit split

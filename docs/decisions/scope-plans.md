@@ -1,6 +1,7 @@
 # Scope plans for context-dependent dependencies
 
-- **Status:** accepted 2026-11-18 ([#282][282]); implementation tracked by [#247][247].
+- **Status:** accepted 2026-11-18 ([#282][282]); every CLI command uses it since
+  [#247][247], the GUI follows under [#283][283].
 - **Scope:** how workflows (CLI commands, later GUI actions and a CLI server) receive context
   values such as settings and the loaded schedule through dependency injection.
 - **Background:** [research note][research]; prototype on branch `prototype/context-deps-282`
@@ -10,9 +11,9 @@
 
 A workflow needs context values (data directory, settings profile, loaded schedule) deep in a
 dependency graph. Microsoft DI has no per-scope registrations, so the alternatives are passing
-values through every layer, ambient state, or one container per invocation. Today each CLI
-command builds its own container from runtime arguments, and resolving `Schedule` before
-`InitializeSchedule` silently yields an empty schedule.
+values through every layer, ambient state, or one container per invocation. The CLI used the
+last: each command built its own container from runtime arguments, and resolving `Schedule` before
+`InitializeSchedule` silently yielded an empty schedule.
 
 ## Decision
 
@@ -45,6 +46,13 @@ and why, is recorded [with the package][record]. This record covers what Schedul
   `ScopeForkFactory<THandler>`.
 - Argument classes that commands share become seeds through `AddArguments`; a command passes its
   other seeds when it opens the workflow.
+- `WorkflowRun` opens the workflow's scope, runs it and ends the scope before the command reports
+  its result, so the result includes a failure to end the services. If the work had already failed,
+  the command reports both failures.
+- Export commands load the schedule before they open the output folder, so a schedule that can't be
+  loaded leaves no folder behind.
+- Config commands load and edit settings through `SettingsLoader` and `SettingsEditor`. They open no
+  scope that needs a schedule or a teacher.
 - A failure to end the command's services comes out of the runner after the command's result, so
   `CliHost` reports it without writing a second result.
 - Tests replace values through `ReplaceScopeValue`, or `RemoveScopeValue` then `AddInitialized`,
@@ -91,22 +99,11 @@ and why, is recorded [with the package][record]. This record covers what Schedul
 - How remapping logic and model pieces used both while building and after loading are shared;
   needs analysis beyond moving `Remappings` out of the builder.
 
-## Migration notes
+## What is left to convert
 
-Codebase findings from the design (November 2026):
-
-- Each CLI command builds its own container and repeats the sequence
-  "load settings, build provider, `InitializeSchedule`, open scope, resolve handler"
-  in about ten places (`CliHost.cs`, `ExportCommands*.cs`, `Commands.Calendar.cs`, …).
-- `InitializeSchedule` mutates a singleton `ScheduleBuilder`; resolving `Schedule` before it
-  silently yields an empty schedule (`Registration.cs`, `ScheduleInitialization.cs`).
-- Hidden state that should become seeds: `CliAmbient` (`AsyncLocal`),
-  the mutable scoped `TeacherLayerConfig`, and `ResolvedSettings` with its private container.
-- Sub-workflows already exist: `drive publish` runs export handlers in one scope;
-  grade import reuses the registry session through `IConfiguredRegistrySession.Services`.
-- Obstacles to convert gradually: about eight classes injecting `IServiceProvider`,
-  `ActivatorUtilities` with runtime arguments, about ten lambda registrations,
-  and `ScheduleBuilderInitializer` opening its own scope.
+- Classes that inject `IServiceProvider` or call `ActivatorUtilities` with runtime arguments, mostly
+  in the layered configuration, the registry client and the Moodle client. Plan checks can't see
+  what they resolve, so the CLI declares it with `AddHiddenNeeds` where it matters.
 
 [282]: https://github.com/AntonC9018/ScheduleLib/issues/282
 [247]: https://github.com/AntonC9018/ScheduleLib/issues/247
