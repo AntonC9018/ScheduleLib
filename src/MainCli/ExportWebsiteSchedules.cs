@@ -32,7 +32,10 @@ public sealed class ExportWebsiteSchedulesCommand(
     {
         return run.Export<ExportWebsiteSchedulesWorkflow, WebsiteSchedulesResult>(
             workflows,
-            WebsiteExportRequest.Create("export website-schedules", destination, resultArgs),
+            WebsiteExportRequest.Create(
+                "export website-schedules",
+                destination,
+                resultArgs),
             cancellationToken);
     }
 }
@@ -57,7 +60,11 @@ public sealed class ExportWebsiteSchedulesWorkflow(
         }
 
         var artifacts = new WebsiteArtifacts<WebsiteSchedulesResult>(export);
-        await AddTeachers(artifacts, slugByTeacher, export, cancellationToken);
+        await AddTeachers(
+            artifacts,
+            slugByTeacher,
+            export,
+            cancellationToken);
 
         await export.Artifacts.Open(settings, cancellationToken);
         await artifacts.Publish(
@@ -100,7 +107,10 @@ public sealed class ExportWebsiteSchedulesWorkflow(
             }
 
             using var buffer = new MemoryStream();
-            await WebsiteJsonScheduleHelper.Serialize(model, buffer, cancellationToken);
+            await WebsiteJsonScheduleHelper.Serialize(
+                model,
+                buffer,
+                cancellationToken);
             artifacts.Add(ArtifactName(slug), buffer.ToArray());
         }
     }

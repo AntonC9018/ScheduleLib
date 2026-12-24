@@ -52,7 +52,8 @@ internal sealed class SiteSignIn(string site, ILogger logger)
         TranslatedFailureLog.Translated(logger, new RegistryAuthenticationException(message, cause));
 
     private static bool HasLoginAndPassword(
-        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Credentials? credentials)
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)]
+        Credentials? credentials)
     {
         if (credentials is null)
         {

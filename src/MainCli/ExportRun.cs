@@ -11,8 +11,7 @@ namespace ScheduleLib.Cli;
 /// </summary>
 public abstract class ExportResult
 {
-    [JsonPropertyOrder(-1)]
-    public string? OutputDirectory { get; internal set; }
+    [JsonPropertyOrder(-1)] public string? OutputDirectory { get; internal set; }
 
     /// <summary>The counts shown in the closing line, such as <c>12 lessons</c>.</summary>
     internal abstract string Counts { get; }
@@ -39,7 +38,10 @@ public sealed class ExportRun<TResult> where TResult : ExportResult
 {
     private readonly CliCommandContext _context;
 
-    internal ExportRun(CliCommandContext context, CommandArtifacts artifacts, TResult result)
+    internal ExportRun(
+        CliCommandContext context,
+        CommandArtifacts artifacts,
+        TResult result)
     {
         _context = context;
         Artifacts = artifacts;
@@ -67,7 +69,10 @@ internal static class ExportRunner
         where TWorkflow : class, IExportWorkflow<TResult>
         where TResult : ExportResult, new()
     {
-        using var context = run.CreateContext(request.Command, request.Result, cancellationToken);
+        using var context = run.CreateContext(
+            request.Command,
+            request.Result,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
@@ -84,8 +89,13 @@ internal static class ExportRunner
             }
 
             var artifacts = new CommandArtifacts(context, request.Destination);
-            var export = new ExportRun<TResult>(context, artifacts, result);
-            await workflows.RunAsync(_ => { }, workflow => workflow.Run(export, token), token);
+            var export = new ExportRun<TResult>(
+                context,
+                artifacts,
+                result);
+            await workflows.RunAsync(_ => { },
+                workflow => workflow.Run(export, token),
+                token);
             return await Finish(CliExit.Success, []);
         }
         catch (Exception error)
@@ -102,7 +112,10 @@ internal static class ExportRunner
             var summary = JsonSerializer.SerializeToNode(result, JsonSerializerOptions.Web)!
                 .AsObject();
             summary.Add("artifactCount", JsonValue.Create(paths.Length));
-            return context.Finish(new CliCompletion<TResult>(exit, errors, result)
+            return context.Finish(new CliCompletion<TResult>(
+                exit,
+                errors,
+                result)
             {
                 Summary = summary,
                 Paths = paths,

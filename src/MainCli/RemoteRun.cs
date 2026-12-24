@@ -47,7 +47,9 @@ public sealed class RemoteRun<TResult> where TResult : class, IRemoteSyncResult
         try
         {
             _context.Cancellation.Token.ThrowIfCancellationRequested();
-            await workflows.RunAsync(_ => { }, work, _context.Cancellation.Token);
+            await workflows.RunAsync(_ => { },
+                work,
+                _context.Cancellation.Token);
         }
         catch (Exception error)
         {

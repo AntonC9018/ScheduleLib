@@ -611,8 +611,8 @@ public sealed class CalendarSyncTests
             Console.SetOut(output);
             var command = new CalendarFixture(
                 fake,
-                services => services.AddScoped<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>>(
-                    _ => new ConnectorFailingToEnd(fake)));
+                services => services.AddScoped<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>>(_ =>
+                    new ConnectorFailingToEnd(fake)));
             var exit = await command.Sync(
                 new()
                 {

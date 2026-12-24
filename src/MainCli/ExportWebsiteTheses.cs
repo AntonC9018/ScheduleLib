@@ -30,7 +30,10 @@ public sealed class ExportWebsiteThesesCommand(ScopeForkFactory<ExportWebsiteThe
     {
         return run.Export<ExportWebsiteThesesWorkflow, WebsiteThesesResult>(
             workflows,
-            WebsiteExportRequest.Create("export website-theses", destination, resultArgs),
+            WebsiteExportRequest.Create(
+                "export website-theses",
+                destination,
+                resultArgs),
             cancellationToken);
     }
 }
@@ -63,7 +66,10 @@ public sealed class ExportWebsiteThesesWorkflow : IExportWorkflow<WebsiteThesesR
         var slugByTeacher = await _teacherData.SlugMap(cancellationToken);
         WebsiteArtifacts.ValidateNames(slugByTeacher.Values.Select(x => $"{x}.json"));
         var artifacts = new WebsiteArtifacts<WebsiteThesesResult>(export);
-        await AddTheses(artifacts, export, cancellationToken);
+        await AddTheses(
+            artifacts,
+            export,
+            cancellationToken);
 
         await export.Artifacts.Open(_settings, cancellationToken);
         await artifacts.Publish(

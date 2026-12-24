@@ -14,9 +14,15 @@ public abstract class WebsiteExportResult : ExportResult
 
 internal static class WebsiteExportRequest
 {
-    public static ExportRequest Create(string command, OutputArguments destination, ResultArguments result)
+    public static ExportRequest Create(
+        string command,
+        OutputArguments destination,
+        ResultArguments result)
     {
-        return new(command, destination, result)
+        return new(
+            command,
+            destination,
+            result)
         {
             Failures = new()
             {
@@ -45,18 +51,27 @@ internal sealed class WebsiteArtifacts<TResult>(ExportRun<TResult> export) where
         export.Result.FileCount = _files.Count;
     }
 
-    public async Task Publish(string zipName, string noFilesWarning, CancellationToken cancellationToken)
+    public async Task Publish(
+        string zipName,
+        string noFilesWarning,
+        CancellationToken cancellationToken)
     {
         WebsiteArtifacts.ValidateNames(_files.Keys);
         foreach (var (name, content) in _files)
         {
             // Parsing is the check that the file is valid JSON.
             using var _ = JsonDocument.Parse(content);
-            await PublishBytes(name, content, cancellationToken);
+            await PublishBytes(
+                name,
+                content,
+                cancellationToken);
         }
 
         var zip = await WebsiteArtifacts.Zip(_files, cancellationToken);
-        var zipPath = await PublishBytes(zipName, zip, cancellationToken);
+        var zipPath = await PublishBytes(
+            zipName,
+            zip,
+            cancellationToken);
         WebsiteArtifacts.VerifyZip(zipPath, _files.Keys);
         export.Result.ZipPath = zipPath;
         if (_files.Count == 0)
@@ -65,7 +80,10 @@ internal sealed class WebsiteArtifacts<TResult>(ExportRun<TResult> export) where
         }
     }
 
-    private Task<string> PublishBytes(string name, byte[] content, CancellationToken cancellationToken)
+    private Task<string> PublishBytes(
+        string name,
+        byte[] content,
+        CancellationToken cancellationToken)
     {
         return export.Artifacts.Publish(
             name,
@@ -130,7 +148,10 @@ internal static class WebsiteArtifacts
         CancellationToken cancellationToken)
     {
         using var buffer = new MemoryStream();
-        await using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        await using (var zip = new ZipArchive(
+                         buffer,
+                         ZipArchiveMode.Create,
+                         leaveOpen: true))
         {
             foreach (var (name, content) in files)
             {

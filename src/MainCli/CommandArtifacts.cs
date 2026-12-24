@@ -34,7 +34,10 @@ public sealed class CommandArtifacts
         CancellationToken cancellationToken)
     {
         var output = OpenedOutput();
-        await output.Publish(name, write, cancellationToken);
+        await output.Publish(
+            name,
+            write,
+            cancellationToken);
         _context.StreamArtifacts();
         return Path.Combine(output.DirectoryPath, name);
     }

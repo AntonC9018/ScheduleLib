@@ -19,22 +19,43 @@ internal sealed class AuthFixture(
         AuthProvider provider,
         SettingsArguments settings,
         ResultArguments output,
-        CancellationToken cancellationToken = default) =>
-        Run("login", provider, settings, output, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return Run(
+            "login",
+            provider,
+            settings,
+            output,
+            cancellationToken);
+    }
 
     public Task<int> Status(
         AuthProvider provider,
         SettingsArguments settings,
         ResultArguments output,
-        CancellationToken cancellationToken = default) =>
-        Run("status", provider, settings, output, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return Run(
+            "status",
+            provider,
+            settings,
+            output,
+            cancellationToken);
+    }
 
     public Task<int> Logout(
         AuthProvider provider,
         SettingsArguments settings,
         ResultArguments output,
-        CancellationToken cancellationToken = default) =>
-        Run("logout", provider, settings, output, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return Run(
+            "logout",
+            provider,
+            settings,
+            output,
+            cancellationToken);
+    }
 
     private Task<int> Run(
         string verb,
@@ -47,7 +68,12 @@ internal sealed class AuthFixture(
         {
             Provider = provider,
         };
-        return RunCommand(["auth", verb], cancellationToken, operand, settings, output);
+        return RunCommand(
+            ["auth", verb],
+            cancellationToken,
+            operand,
+            settings,
+            output);
     }
 
     private sealed class FakeMicrosoftClientSource(MicrosoftAuthConfig? client) : IMicrosoftClientSource

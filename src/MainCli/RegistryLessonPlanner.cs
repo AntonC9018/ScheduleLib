@@ -21,13 +21,19 @@ public sealed class RegistryLessonPlanner(
         Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
         CancellationToken token)
     {
-        return lessons.PlanGroups(connection.CreateNavigator(token), onGroupPlanned, token);
+        return lessons.PlanGroups(
+            connection.CreateNavigator(token),
+            onGroupPlanned,
+            token);
     }
 
     public Task PlanIntakeLabCleanup(
         Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
         CancellationToken token)
     {
-        return lessons.PlanIntakeLabCleanup(connection.CreateNavigator(token), onGroupPlanned, token);
+        return lessons.PlanIntakeLabCleanup(
+            connection.CreateNavigator(token),
+            onGroupPlanned,
+            token);
     }
 }

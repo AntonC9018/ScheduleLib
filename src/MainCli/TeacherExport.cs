@@ -13,9 +13,15 @@ public sealed class TeacherExportResult : ExportResult
 
 internal static class TeacherExportRequest
 {
-    public static ExportRequest Create(string command, OutputArguments destination, ResultArguments result)
+    public static ExportRequest Create(
+        string command,
+        OutputArguments destination,
+        ResultArguments result)
     {
-        return new(command, destination, result)
+        return new(
+            command,
+            destination,
+            result)
         {
             Failures = new()
             {

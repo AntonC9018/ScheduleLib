@@ -18,8 +18,17 @@ internal sealed class DriveFixture(IDriveSyncProvider? provider) : CliFixture
         OutputArguments destination,
         ResultArguments result,
         ApplyArguments apply,
-        CancellationToken cancellationToken = default) =>
-        RunCommand(["drive", "publish"], cancellationToken, source, settings, destination, result, apply);
+        CancellationToken cancellationToken = default)
+    {
+        return RunCommand(
+            ["drive", "publish"],
+            cancellationToken,
+            source,
+            settings,
+            destination,
+            result,
+            apply);
+    }
 }
 
 /// <summary>Runs calendar sync with the portable schedule; without a provider, signing in is required.</summary>
@@ -40,11 +49,20 @@ internal sealed class CalendarFixture(
         SettingsArguments settings,
         ResultArguments result,
         ApplyArguments apply,
-        CancellationToken cancellationToken = default) =>
-        RunCommand(["calendar", "sync"], cancellationToken, source, settings, result, apply);
+        CancellationToken cancellationToken = default)
+    {
+        return RunCommand(
+            ["calendar", "sync"],
+            cancellationToken,
+            source,
+            settings,
+            result,
+            apply);
+    }
 }
 
-internal sealed class FakeGoogleConnector<TConfig, TProvider>(TProvider? provider) : IGoogleConnector<TConfig, TProvider>
+internal sealed class FakeGoogleConnector<TConfig, TProvider>(TProvider? provider)
+    : IGoogleConnector<TConfig, TProvider>
     where TProvider : class
 {
     public Task<TProvider> Connect(TConfig config, CancellationToken token)

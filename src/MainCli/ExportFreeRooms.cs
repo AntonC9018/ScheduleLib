@@ -31,7 +31,10 @@ public sealed class ExportFreeRoomsCommand(ScopeForkFactory<ExportFreeRoomsWorkf
     {
         return run.Export<ExportFreeRoomsWorkflow, FreeRoomsResult>(
             workflows,
-            new("export free-rooms", destination, resultArgs),
+            new(
+                "export free-rooms",
+                destination,
+                resultArgs),
             cancellationToken);
     }
 }

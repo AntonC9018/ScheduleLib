@@ -23,7 +23,10 @@ public sealed class ExportPreDefenseCommand(ScopeForkFactory<ExportPreDefenseWor
     {
         return run.Export<ExportPreDefenseWorkflow, TeacherExportResult>(
             workflows,
-            TeacherExportRequest.Create("export pre-defense", destination, resultArgs),
+            TeacherExportRequest.Create(
+                "export pre-defense",
+                destination,
+                resultArgs),
             cancellationToken);
     }
 }
@@ -60,7 +63,11 @@ public sealed class ExportPreDefenseWorkflow(
                 $"comisia_{number}.xlsx",
                 async (stream, token) =>
                 {
-                    await ListsForPredzashitaTaskHandler.WriteAsync(number, students, stream, token);
+                    await ListsForPredzashitaTaskHandler.WriteAsync(
+                        number,
+                        students,
+                        stream,
+                        token);
                     TeacherWorkbook.Verify(stream, token);
                 },
                 cancellationToken);

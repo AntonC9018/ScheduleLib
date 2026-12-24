@@ -38,10 +38,15 @@ internal sealed class RegistryConnector(
     {
         var signIn = new SiteSignIn("Registry", logger);
         var credentials = signIn.FindCredentials(credentialsResolver);
-        var context = await signIn.Connect(
-            () => RegistryScrapingContext.Create(services, credentials, cancellationToken));
+        var context = await signIn.Connect(() => RegistryScrapingContext.Create(
+            services,
+            credentials,
+            cancellationToken));
         resources.AddDisposable(context);
         var target = new RegistryDestination(Account: credentials.Login, Destination: RegistryScraping.BaseUrl);
-        return new RegistryConnection(context, target, services);
+        return new RegistryConnection(
+            context,
+            target,
+            services);
     }
 }

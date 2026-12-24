@@ -199,23 +199,23 @@ public sealed class RegistryGradeTests
             expected: exit,
             actual: await CreateCommands(fake)
                 .ImportGrades(
-                new()
-                {
-                    QuizId = "1",
-                },
-                new(),
-                new()
-                {
-                    Profile = "teacher",
-                },
-                new()
-                {
-                    Json = true,
-                },
-                new()
-                {
-                    Apply = true,
-                }));
+                    new()
+                    {
+                        QuizId = "1",
+                    },
+                    new(),
+                    new()
+                    {
+                        Profile = "teacher",
+                    },
+                    new()
+                    {
+                        Json = true,
+                    },
+                    new()
+                    {
+                        Apply = true,
+                    }));
         Assert.Equal(expected: 1, actual: fake.Executions);
         int expected2;
         if (started)
@@ -259,23 +259,23 @@ public sealed class RegistryGradeTests
             expected: 130,
             actual: await CreateCommands(fake)
                 .ImportGrades(
-                new()
-                {
-                    QuizId = "1",
-                },
-                new(),
-                new()
-                {
-                    Profile = "teacher",
-                },
-                new()
-                {
-                    Json = true,
-                },
-                new()
-                {
-                    Apply = true,
-                }));
+                    new()
+                    {
+                        QuizId = "1",
+                    },
+                    new(),
+                    new()
+                    {
+                        Profile = "teacher",
+                    },
+                    new()
+                    {
+                        Json = true,
+                    },
+                    new()
+                    {
+                        Apply = true,
+                    }));
         var outcomes = capture.Result()
             .GetProperty("data")
             .GetProperty("outcomes");
@@ -342,23 +342,23 @@ public sealed class RegistryGradeTests
             expected: exit,
             actual: await CreateCommands(fake)
                 .ImportGrades(
-                new()
-                {
-                    QuizId = "1",
-                },
-                new(),
-                new()
-                {
-                    Profile = "teacher",
-                },
-                new()
-                {
-                    Json = true,
-                },
-                new()
-                {
-                    Apply = true,
-                }));
+                    new()
+                    {
+                        QuizId = "1",
+                    },
+                    new(),
+                    new()
+                    {
+                        Profile = "teacher",
+                    },
+                    new()
+                    {
+                        Json = true,
+                    },
+                    new()
+                    {
+                        Apply = true,
+                    }));
         Assert.Equal(expected: 0, actual: fake.Submissions);
         if (exit == 7)
         {
@@ -384,23 +384,23 @@ public sealed class RegistryGradeTests
             expected: 6,
             actual: await CreateCommands(fake)
                 .ImportGrades(
-                new()
-                {
-                    QuizId = "1",
-                },
-                new(),
-                new()
-                {
-                    Profile = "teacher",
-                },
-                new()
-                {
-                    Json = true,
-                },
-                new()
-                {
-                    Apply = true,
-                }));
+                    new()
+                    {
+                        QuizId = "1",
+                    },
+                    new(),
+                    new()
+                    {
+                        Profile = "teacher",
+                    },
+                    new()
+                    {
+                        Json = true,
+                    },
+                    new()
+                    {
+                        Apply = true,
+                    }));
         Assert.Equal(
             expected: "partial",
             actual: capture.Result()

@@ -153,7 +153,8 @@ public sealed class TeacherExportTests
             files.Settings));
 
         Assert.True(result.Exit == 0, result.Stderr);
-        const string expectedStart = "Theses list, sheet 'An', row 3: cannot read the student name; thesis skipped. Text: 'Ionescu'.";
+        const string expectedStart =
+            "Theses list, sheet 'An', row 3: cannot read the student name; thesis skipped. Text: 'Ionescu'.";
         var warnings = result.Json.GetProperty("warnings")
             .EnumerateArray()
             .Select(x => x.GetString());

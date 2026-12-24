@@ -368,7 +368,8 @@ public sealed class CurrentSourceMergeTests
         using var provider = AppConfiguration.BuildServiceProvider(services);
         AppConfiguration.ConfigureLayeredConfig(provider);
         var source = new ScheduleSource(DataDirectory: dataDirectory, CacheDirectory: cacheDirectory);
-        await using var scope = await provider.OpenScopeAsync<LoadedSchedule>(inputs => inputs.Add(source), CancellationToken.None);
+        await using var scope =
+            await provider.OpenScopeAsync<LoadedSchedule>(inputs => inputs.Add(source), CancellationToken.None);
         return scope.Services.GetRequiredService<Schedule>();
     }
 

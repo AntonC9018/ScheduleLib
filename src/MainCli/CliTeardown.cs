@@ -8,7 +8,11 @@ namespace ScheduleLib.Cli;
 /// </summary>
 internal static class CliTeardown
 {
-    public static async Task<int> EndAfterResult(IAsyncDisposable services, string description, int exit, CliOutput output)
+    public static async Task<int> EndAfterResult(
+        IAsyncDisposable services,
+        string description,
+        int exit,
+        CliOutput output)
     {
         try
         {
@@ -17,7 +21,11 @@ internal static class CliTeardown
         }
         catch (Exception e)
         {
-            return ReportAfterResult(e, description, exit, output);
+            return ReportAfterResult(
+                e,
+                description,
+                exit,
+                output);
         }
     }
 
@@ -51,7 +59,11 @@ internal static class CliTeardown
             [.. result.Errors, $"Ending the command's services failed: {failure.Message}"]);
     }
 
-    public static int ReportAfterResult(Exception failure, string description, int exit, CliOutput output)
+    public static int ReportAfterResult(
+        Exception failure,
+        string description,
+        int exit,
+        CliOutput output)
     {
         output.WriteError($"Ending {description} failed: {failure.Message}");
         return ExitAfterFailure(exit);

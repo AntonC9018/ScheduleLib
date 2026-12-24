@@ -22,8 +22,13 @@ public interface IMoodleConnector
 
 public sealed class MoodleConnector(IServiceProvider services) : IMoodleConnector
 {
-    public Task<MoodleScrapingContext> Connect(Scraping.Common.Credentials credentials, CancellationToken token) =>
-        MoodleScrapingContext.Create(services, credentials, token);
+    public Task<MoodleScrapingContext> Connect(Scraping.Common.Credentials credentials, CancellationToken token)
+    {
+        return MoodleScrapingContext.Create(
+            services,
+            credentials,
+            token);
+    }
 }
 
 public sealed class RegistryGradePlanner(

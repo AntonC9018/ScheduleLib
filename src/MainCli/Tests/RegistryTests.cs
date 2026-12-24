@@ -828,7 +828,8 @@ public sealed class RegistryTests
         public int Submissions;
         public bool LaterScanStarted;
 
-        public override RegistryDestination Target { get; } = new(Account: "test", Destination: "https://registry.test/");
+        public override RegistryDestination Target { get; } =
+            new(Account: "test", Destination: "https://registry.test/");
 
         public override async Task PlanGroups(
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
@@ -865,15 +866,16 @@ public sealed class RegistryTests
             LaterScanStarted = true;
             throw new JsonException("Later group planning failed.");
         }
-
     }
 
     private sealed class PlannedProvider(IReadOnlyList<RegistrySyncAction> actions)
         : FakeRegistrySession
     {
-        public override RegistryDestination Target { get; } = new(Account: "test", Destination: "https://registry.test/");
+        public override RegistryDestination Target { get; } =
+            new(Account: "test", Destination: "https://registry.test/");
 
-        protected override Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) => Task.FromResult(actions);
+        protected override Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) =>
+            Task.FromResult(actions);
     }
 
     private sealed class FakeProvider : FakeRegistrySession

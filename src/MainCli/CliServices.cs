@@ -86,7 +86,8 @@ public static class CliServices
     private static void AddGoogle(IServiceCollection services)
     {
         services.AddScoped<IGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>, GoogleDriveConnector>();
-        services.AddScoped<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>, GoogleCalendarConnector>();
+        services
+            .AddScoped<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>, GoogleCalendarConnector>();
         services.AddScoped<DriveBundle>();
         services.AddCommand<DrivePublishCommand>();
         services.AddCommand<CalendarSyncCommand>();

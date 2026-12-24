@@ -8,7 +8,10 @@ public readonly record struct AuthRequest(
     ResultArguments Output,
     CancellationToken CancellationToken);
 
-public delegate Task AuthorizationChange(IProviderAuthorization authorization, string profile, CancellationToken token);
+public delegate Task AuthorizationChange(
+    IProviderAuthorization authorization,
+    string profile,
+    CancellationToken token);
 
 /// <summary>Changes a teacher's authorization at the chosen provider and reports the resulting status.</summary>
 public sealed class AuthRunner(
@@ -20,9 +23,18 @@ public sealed class AuthRunner(
     {
         return request.Provider switch
         {
-            AuthProvider.google => Run(google, request, change),
-            AuthProvider.microsoft => Run(microsoft, request, change),
-            _ => throw new ArgumentOutOfRangeException(nameof(request), request.Provider, "Unknown provider."),
+            AuthProvider.google => Run(
+                google,
+                request,
+                change),
+            AuthProvider.microsoft => Run(
+                microsoft,
+                request,
+                change),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(request),
+                request.Provider,
+                "Unknown provider."),
         };
     }
 
@@ -62,7 +74,11 @@ public sealed class AuthRunner(
                 : CliTeardown.AddToResult(outcome, error);
         }
 
-        return Finish(context, outcome, status, TAuthorization.DisplayName);
+        return Finish(
+            context,
+            outcome,
+            status,
+            TAuthorization.DisplayName);
     }
 
     private static int Finish(
@@ -134,7 +150,10 @@ public sealed class AuthWorkflow<TAuthorization>(ResolvedSettings settings, TAut
     public async Task<AuthStatus> Run(AuthorizationChange change, CancellationToken token)
     {
         var profile = settings.Profile ?? throw new TeacherProfileRequiredException();
-        await change(authorization, profile, token);
+        await change(
+            authorization,
+            profile,
+            token);
         return await authorization.Status(profile, token);
     }
 }

@@ -20,7 +20,10 @@ public sealed class ExportPdfCommand(ScopeForkFactory<ExportPdfWorkflow> workflo
     {
         return run.Export<ExportPdfWorkflow, ScheduleExportResult>(
             workflows,
-            new("export pdf", destination, result),
+            new(
+                "export pdf",
+                destination,
+                result),
             cancellationToken);
     }
 }
@@ -41,7 +44,10 @@ public sealed class ExportIcsCommand(ScopeForkFactory<ExportIcsWorkflow> workflo
     {
         return run.Export<ExportIcsWorkflow, ScheduleExportResult>(
             workflows,
-            new("export ics", destination, result),
+            new(
+                "export ics",
+                destination,
+                result),
             cancellationToken);
     }
 }

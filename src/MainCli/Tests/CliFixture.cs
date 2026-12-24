@@ -22,7 +22,10 @@ internal abstract class CliFixture
         string[] args = [.. command, .. CliArguments.From(arguments)];
         if (!cancellationToken.IsCancellationRequested)
         {
-            return await CliTestHost.Run(args, ConfigureServices, cancellationToken);
+            return await CliTestHost.Run(
+                args,
+                ConfigureServices,
+                cancellationToken);
         }
 
         using var cancellation = new CancellationTokenSource();
@@ -35,7 +38,10 @@ internal abstract class CliFixture
             services.AddInitialized<ResolvedSettings, CancelledSettings>();
         }
 
-        return await CliTestHost.Run(args, CancelWhenSettingsLoad, cancellation.Token);
+        return await CliTestHost.Run(
+            args,
+            CancelWhenSettingsLoad,
+            cancellation.Token);
     }
 
     private sealed class CancelledSettings(CancellationTokenSource cancellation) : IInitializer<ResolvedSettings>

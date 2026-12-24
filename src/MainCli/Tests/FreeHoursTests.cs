@@ -695,10 +695,17 @@ public sealed class FreeHoursTests
     }
 
 
-    private static string[] Arguments(string[] groups, bool json = true, string? dataDirectory = null)
+    private static string[] Arguments(
+        string[] groups,
+        bool json = true,
+        string? dataDirectory = null)
     {
         string[] format = json ? ["--json"] : [];
-        var groupOptions = groups.SelectMany(x => new[] { "--group", x });
+        var groupOptions = groups.SelectMany(x => new[]
+        {
+            "--group",
+            x,
+        });
         return ["query", "free-hours", .. format, .. CliTestHost.UncachedSource(dataDirectory), .. groupOptions];
     }
 }

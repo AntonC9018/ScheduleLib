@@ -33,7 +33,10 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
     /// <summary>Whether any change was submitted, whatever became of it.</summary>
     public bool Attempted { get; private set; }
 
-    protected abstract TOutcome Describe(TAction action, ActionState status, string? detail);
+    protected abstract TOutcome Describe(
+        TAction action,
+        ActionState status,
+        string? detail);
 
     protected abstract ActionState StatusOf(TOutcome outcome);
 
@@ -60,14 +63,23 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
     public void Plan(TAction action)
     {
         var status = Apply ? ActionState.NotAttempted : ActionState.Planned;
-        Plan(action, status, detail: null);
+        Plan(
+            action,
+            status,
+            detail: null);
     }
 
-    public void Plan(TAction action, ActionState status, string? detail)
+    public void Plan(
+        TAction action,
+        ActionState status,
+        string? detail)
     {
         var index = _outcomes.Count;
         _indexes.Add(action, index);
-        var outcome = Describe(action, status, detail);
+        var outcome = Describe(
+            action,
+            status,
+            detail);
         _outcomes.Add(outcome);
         Stream(index, outcome);
     }
@@ -78,7 +90,10 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
         var submitted = await RegistryMutation.Execute(request);
         Attempted |= submitted.SubmissionStarted;
         var index = _indexes[action];
-        var outcome = Describe(action, submitted.Status, submitted.Detail);
+        var outcome = Describe(
+            action,
+            submitted.Status,
+            submitted.Detail);
         _outcomes[index] = outcome;
         Stream(index, outcome);
         OnSubmitted(action, submitted);
@@ -115,7 +130,9 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
             try
             {
                 token.ThrowIfCancellationRequested();
-                await workflows.RunAsync(_ => { }, Work, token);
+                await workflows.RunAsync(_ => { },
+                    Work,
+                    token);
             }
             catch (Exception error)
             {
@@ -139,7 +156,10 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
 
     private protected CliCompletion<TData> Complete<TData>(CliFailure failure, TData data)
     {
-        return new(failure.ExitCode, failure.Errors, data)
+        return new(
+            failure.ExitCode,
+            failure.Errors,
+            data)
         {
             Status = CliCommandContext.Status(
                 failure.ExitCode,

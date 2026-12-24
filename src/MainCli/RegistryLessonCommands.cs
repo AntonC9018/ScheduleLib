@@ -34,7 +34,10 @@ public sealed class RegistrySyncCommand(ScopeForkFactory<RegistryLessonWorkflow>
         ApplyArguments apply,
         CancellationToken cancellationToken = default)
     {
-        using var context = run.CreateContext("registry sync", result, cancellationToken);
+        using var context = run.CreateContext(
+            "registry sync",
+            result,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
@@ -62,7 +65,10 @@ public sealed class RegistryCleanupIntakeLabsCommand(ScopeForkFactory<RegistryLe
         ApplyArguments apply,
         CancellationToken cancellationToken = default)
     {
-        using var context = run.CreateContext("registry cleanup-intake-labs", result, cancellationToken);
+        using var context = run.CreateContext(
+            "registry cleanup-intake-labs",
+            result,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
@@ -100,11 +106,21 @@ public sealed class RegistryLessonWorkflow(
     IRegistryAccountLock accountLock,
     RegistrySyncDiagnostics diagnostics)
 {
-    public Task Sync(RegistryLessonRun lessons, CancellationToken cancellationToken) =>
-        Run(lessons, planner.PlanGroups, cancellationToken);
+    public Task Sync(RegistryLessonRun lessons, CancellationToken cancellationToken)
+    {
+        return Run(
+            lessons,
+            planner.PlanGroups,
+            cancellationToken);
+    }
 
-    public Task CleanupIntakeLabs(RegistryLessonRun lessons, CancellationToken cancellationToken) =>
-        Run(lessons, planner.PlanIntakeLabCleanup, cancellationToken);
+    public Task CleanupIntakeLabs(RegistryLessonRun lessons, CancellationToken cancellationToken)
+    {
+        return Run(
+            lessons,
+            planner.PlanIntakeLabCleanup,
+            cancellationToken);
+    }
 
     private async Task Run(
         RegistryLessonRun lessons,
@@ -118,7 +134,11 @@ public sealed class RegistryLessonWorkflow(
         {
             await using var lease = await lessons.LockWhenApplying(accountLock, cancellationToken);
             // The planner discovers a course's assignments before applying its groups in sequence.
-            await planGroups(plan => Process(lessons, plan, cancellationToken), cancellationToken);
+            await planGroups(plan => Process(
+                    lessons,
+                    plan,
+                    cancellationToken),
+                cancellationToken);
         }
         finally
         {
@@ -139,7 +159,10 @@ public sealed class RegistryLessonWorkflow(
             }
             else
             {
-                lessons.Plan(action, ActionState.Omitted, action.Omission);
+                lessons.Plan(
+                    action,
+                    ActionState.Omitted,
+                    action.Omission);
             }
         }
 
@@ -182,7 +205,10 @@ public sealed class RegistryLessonRun : RegistryRun<RegistrySyncAction, Registry
     internal int Finish(CliFailure failure)
     {
         Warnings.AddRange(Diagnostics.Select(Text));
-        var data = new RegistrySyncResult(Target, Outcomes, Diagnostics);
+        var data = new RegistrySyncResult(
+            Target,
+            Outcomes,
+            Diagnostics);
         return Context.Finish(Complete(failure, data) with
         {
             Summary = new
@@ -198,7 +224,10 @@ public sealed class RegistryLessonRun : RegistryRun<RegistrySyncAction, Registry
         });
     }
 
-    protected override RegistryActionOutcome Describe(RegistrySyncAction action, ActionState status, string? detail)
+    protected override RegistryActionOutcome Describe(
+        RegistrySyncAction action,
+        ActionState status,
+        string? detail)
     {
         return new(
             Kind: action.Kind,
@@ -221,8 +250,13 @@ public sealed class RegistryLessonRun : RegistryRun<RegistrySyncAction, Registry
         Context.Output.WriteHuman(line);
     }
 
-    private protected override CliFailure Classify(Exception error) =>
-        CliRegistryFailure.Classify(error, attempted: Attempted, grades: false);
+    private protected override CliFailure Classify(Exception error)
+    {
+        return CliRegistryFailure.Classify(
+            error,
+            attempted: Attempted,
+            grades: false);
+    }
 
     private protected override void OnSubmitted(RegistrySyncAction action, RegistryMutationOutcome outcome)
     {

@@ -63,19 +63,28 @@ public sealed class RegistryImportGradesCommand(ScopeForkFactory<RegistryGradeWo
         ApplyArguments apply,
         CancellationToken cancellationToken = default)
     {
-        using var context = run.CreateContext("registry import-grades", result, cancellationToken);
+        using var context = run.CreateContext(
+            "registry import-grades",
+            result,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
         }
 
-        var grades = new RegistryGradeRun(context, quiz.QuizId, apply.Apply);
+        var grades = new RegistryGradeRun(
+            context,
+            quiz.QuizId,
+            apply.Apply);
         grades.Warnings.Add(
             "Existing name/course/year mapping and last graded attempt policy are used. Moodle report page size is 2000; larger reports are unsupported.");
         var failure = CheckArguments(quiz, settings)
             ?? await grades.Execute(
                 workflows,
-                workflow => workflow.Run(grades, quiz.QuizId!, context.Cancellation.Token));
+                workflow => workflow.Run(
+                    grades,
+                    quiz.QuizId!,
+                    context.Cancellation.Token));
         return grades.Finish(failure);
     }
 
@@ -100,7 +109,10 @@ public sealed class RegistryGradeWorkflow(
     IRegistryConnection connection,
     IRegistryAccountLock accountLock)
 {
-    public async Task Run(RegistryGradeRun grades, string quizId, CancellationToken cancellationToken)
+    public async Task Run(
+        RegistryGradeRun grades,
+        string quizId,
+        CancellationToken cancellationToken)
     {
         grades.Target = connection.Target;
         await using var lease = await grades.LockWhenApplying(accountLock, cancellationToken);
@@ -137,7 +149,10 @@ public sealed class RegistryGradeRun : RegistryRun<RegistryGradeAction, Registry
     private readonly string? _quizId;
     private readonly List<RegistryGradeNotice> _notices = [];
 
-    internal RegistryGradeRun(CliCommandContext context, string? quizId, bool apply)
+    internal RegistryGradeRun(
+        CliCommandContext context,
+        string? quizId,
+        bool apply)
         : base(context, apply)
     {
         _quizId = quizId;
@@ -151,7 +166,11 @@ public sealed class RegistryGradeRun : RegistryRun<RegistryGradeAction, Registry
 
     internal int Finish(CliFailure failure)
     {
-        var data = new RegistryGradeResult(Target, _quizId, Outcomes, _notices);
+        var data = new RegistryGradeResult(
+            Target,
+            _quizId,
+            Outcomes,
+            _notices);
         return Context.Finish(Complete(failure, data) with
         {
             Summary = new
@@ -166,7 +185,10 @@ public sealed class RegistryGradeRun : RegistryRun<RegistryGradeAction, Registry
         });
     }
 
-    protected override RegistryGradeOutcome Describe(RegistryGradeAction action, ActionState status, string? detail)
+    protected override RegistryGradeOutcome Describe(
+        RegistryGradeAction action,
+        ActionState status,
+        string? detail)
     {
         return new(
             Destination: action.Destination,
@@ -193,6 +215,11 @@ public sealed class RegistryGradeRun : RegistryRun<RegistryGradeAction, Registry
         }
     }
 
-    private protected override CliFailure Classify(Exception error) =>
-        CliRegistryFailure.Classify(error, attempted: Attempted, grades: true);
+    private protected override CliFailure Classify(Exception error)
+    {
+        return CliRegistryFailure.Classify(
+            error,
+            attempted: Attempted,
+            grades: true);
+    }
 }

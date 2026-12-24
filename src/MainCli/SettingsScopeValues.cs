@@ -36,20 +36,37 @@ public sealed class SettingsLoader(TreeBuilder tree, SettingsLocations locations
 {
     public SettingsLocations Locations { get; } = locations;
 
-    public Task<ResolvedSettings> Load(SettingsSelection selection, CancellationToken cancellationToken) =>
-        Load(selection, cancellationToken, replacement: null);
+    public Task<ResolvedSettings> Load(SettingsSelection selection, CancellationToken cancellationToken)
+    {
+        return Load(
+            selection,
+            cancellationToken,
+            replacement: null);
+    }
 
     internal Task<ResolvedSettings> Load(
         SettingsSelection selection,
         CancellationToken cancellationToken,
-        SettingsReplacement? replacement) =>
-        CliSettings.Load(tree, Locations, selection, cancellationToken, replacement);
+        SettingsReplacement? replacement)
+    {
+        return CliSettings.Load(
+            tree,
+            Locations,
+            selection,
+            cancellationToken,
+            replacement);
+    }
 }
 
 public sealed class SettingsEditor(SettingsLoader loader)
 {
-    public Task<SettingsEdit> Edit(SettingsEditRequest request, CancellationToken cancellationToken) =>
-        CliSettings.Edit(loader, request, cancellationToken);
+    public Task<SettingsEdit> Edit(SettingsEditRequest request, CancellationToken cancellationToken)
+    {
+        return CliSettings.Edit(
+            loader,
+            request,
+            cancellationToken);
+    }
 }
 
 public sealed class ResolvedSettingsInitializer(SettingsSelection selection, SettingsLoader loader)

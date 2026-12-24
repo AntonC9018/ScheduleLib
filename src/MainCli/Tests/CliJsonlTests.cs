@@ -330,25 +330,49 @@ public sealed class CliJsonlTests
 
             var reentrantStdoutPayload = new ReentrantPayload(() =>
             {
-                output.EmitItem(id: "nested", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "nested",
+                    status: ActionState.Completed,
+                    item: "ok");
                 return "outer-ok";
             });
-            output.EmitItem(id: "outer", status: ActionState.Completed, item: reentrantStdoutPayload);
-            output.EmitItem(id: "after-reentrant", status: ActionState.Completed, item: "ok");
+            output.EmitItem(
+                id: "outer",
+                status: ActionState.Completed,
+                item: reentrantStdoutPayload);
+            output.EmitItem(
+                id: "after-reentrant",
+                status: ActionState.Completed,
+                item: "ok");
 
             var simpleFailPayload = new ReentrantPayload(() => throw new InvalidOperationException("boom"));
             Assert.Throws<InvalidOperationException>(() =>
-                output.EmitItem(id: "fail-simple", status: ActionState.Failed, item: simpleFailPayload));
-            output.EmitItem(id: "after-simple-fail", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "fail-simple",
+                    status: ActionState.Failed,
+                    item: simpleFailPayload));
+            output.EmitItem(
+                id: "after-simple-fail",
+                status: ActionState.Completed,
+                item: "ok");
 
             var failAfterNestedPayload = new ReentrantPayload(() =>
             {
-                output.EmitItem(id: "nested-before-fail", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "nested-before-fail",
+                    status: ActionState.Completed,
+                    item: "ok");
                 throw new InvalidOperationException("boom-after-nested");
             });
             Assert.Throws<InvalidOperationException>(() =>
-                output.EmitItem(id: "fail-after-nested", status: ActionState.Failed, item: failAfterNestedPayload));
-            output.EmitItem(id: "after-nested-fail", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "fail-after-nested",
+                    status: ActionState.Failed,
+                    item: failAfterNestedPayload));
+            output.EmitItem(
+                id: "after-nested-fail",
+                status: ActionState.Completed,
+                item: "ok");
 
             var reentrantStderrProps = new Dictionary<string, object?>
             {

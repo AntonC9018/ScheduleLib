@@ -15,7 +15,11 @@ public sealed class RegistryHistoryTopicsArguments : IArgumentModel
     public string? LocalDirectory { get; set; }
 }
 
-internal readonly record struct RegistryHistoryTopicsCounts(int Courses, int Candidates, int Unresolved, int Files);
+internal readonly record struct RegistryHistoryTopicsCounts(
+    int Courses,
+    int Candidates,
+    int Unresolved,
+    int Files);
 
 [Command(
     "history-topics",
@@ -41,15 +45,24 @@ public sealed class RegistryHistoryTopicsCommand(
         ResultArguments resultArgs,
         CancellationToken cancellationToken = default)
     {
-        using var context = run.CreateContext("registry history-topics", resultArgs, cancellationToken);
+        using var context = run.CreateContext(
+            "registry history-topics",
+            resultArgs,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
         }
 
-        var historyRun = new RegistryHistoryRun(context, logger, Messages);
+        var historyRun = new RegistryHistoryRun(
+            context,
+            logger,
+            Messages);
         var counts = new RegistryHistoryTopicsCounts();
-        var failure = await historyRun.Execute(settings, history.LocalDirectory, Download);
+        var failure = await historyRun.Execute(
+            settings,
+            history.LocalDirectory,
+            Download);
         return historyRun.Finish(
             failure,
             counts,
@@ -80,7 +93,10 @@ public sealed class RegistryHistoryTopicsCommand(
         {
             var year = analysis.OfferedYears[index];
             output.WriteHuman($"Offered year {year}.");
-            Emit("year", index, new { year });
+            Emit(
+                "year",
+                index,
+                new { year });
         }
 
         for (var index = 0; index < analysis.Selection.Candidates.Count; index++)
@@ -89,17 +105,31 @@ public sealed class RegistryHistoryTopicsCommand(
             var groups = historical.Groups.Count;
             var lessons = historical.Groups.Sum(x => x.Lessons.Count);
             output.WriteHuman($"Candidate {index}: {groups} groups, {lessons} lessons in {historical.Year}.");
-            Emit("candidate", index, new { historicalYear = historical.Year, groups, lessons });
+            Emit(
+                "candidate",
+                index,
+                new
+                {
+                    historicalYear = historical.Year,
+                    groups,
+                    lessons,
+                });
         }
 
         for (var index = 0; index < analysis.Selection.Unresolved.Count; index++)
         {
             var reason = analysis.Selection.Unresolved[index].Reason;
             output.WriteHuman($"Unresolved {index}: {reason}.");
-            Emit("unresolved", index, new { reason = reason.ToString() });
+            Emit(
+                "unresolved",
+                index,
+                new { reason = reason.ToString() });
         }
 
-        void Emit(string kind, int index, object item)
+        void Emit(
+            string kind,
+            int index,
+            object item)
         {
             output.EmitItem(
                 id: $"{kind}-{index.ToString(CultureInfo.InvariantCulture)}",

@@ -11,7 +11,10 @@ public sealed class ConfigReader(SettingsLoader loader, CliRun run)
 {
     public async Task<int> Run(ConfigReadRequest request, Func<ResolvedSettings, object> inspect)
     {
-        using var context = run.CreateContext($"config {request.Verb}", request.Output, request.CancellationToken);
+        using var context = run.CreateContext(
+            $"config {request.Verb}",
+            request.Output,
+            request.CancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;

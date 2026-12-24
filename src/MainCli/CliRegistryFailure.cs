@@ -142,7 +142,10 @@ internal static class CliRegistryFailure
     {
         if (error is CleanupAfterFailureException paired)
         {
-            var primary = Classify(paired.Failure, attempted: attempted, grades: grades);
+            var primary = Classify(
+                paired.Failure,
+                attempted: attempted,
+                grades: grades);
             return primary with
             {
                 Errors = [.. primary.Errors, .. CliTeardown.CleanupMessages(paired)],

@@ -15,7 +15,10 @@ public sealed class ConfigWriter(SettingsEditor editor, CliRun run)
 {
     public async Task<int> Run(ConfigEditRequest request)
     {
-        using var context = run.CreateContext($"config {request.Verb}", request.Output, request.CancellationToken);
+        using var context = run.CreateContext(
+            $"config {request.Verb}",
+            request.Output,
+            request.CancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;

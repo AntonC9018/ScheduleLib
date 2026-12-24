@@ -6,8 +6,13 @@ using ScheduleLib.Cli;
 /// <summary>Runs the config commands.</summary>
 internal sealed class ConfigFixture : CliFixture
 {
-    public Task<int> Run(string verb, params IArgumentModel[] arguments) =>
-        RunCommand(["config", verb], CancellationToken.None, arguments);
+    public Task<int> Run(string verb, params IArgumentModel[] arguments)
+    {
+        return RunCommand(
+            ["config", verb],
+            CancellationToken.None,
+            arguments);
+    }
 }
 
 /// <summary>Resolves and edits the settings found from given locations, as a command there would.</summary>

@@ -45,7 +45,10 @@ public sealed class DrivePublishCommand(ScopeForkFactory<DrivePublishWorkflow> w
         ApplyArguments apply,
         CancellationToken cancellationToken = default)
     {
-        using var context = run.CreateContext("drive publish", resultArgs, cancellationToken);
+        using var context = run.CreateContext(
+            "drive publish",
+            resultArgs,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
@@ -58,12 +61,16 @@ public sealed class DrivePublishCommand(ScopeForkFactory<DrivePublishWorkflow> w
         var (exit, errors) = await Publish();
         var data = publication.Sync.Result;
         var paths = await context.CompleteArtifacts(exit);
-        return context.Finish(new CliCompletion<DriveSyncResult?>(exit, errors, data)
+        return context.Finish(new CliCompletion<DriveSyncResult?>(
+            exit,
+            errors,
+            data)
         {
             Summary = Summary(context.Artifacts, data),
             Paths = paths,
             Actions = data?.Actions.Select(x => $"{x.Action} {x.Name}; id {x.FileId}")
-                .ToArray() ?? [],
+                    .ToArray()
+                ?? [],
             Warnings = [.. context.Warnings, .. data?.Warnings ?? []],
             Status = CliCommandContext.Status(exit, publication.Sync.SuccessStatus),
             RenderHuman = status =>
@@ -207,7 +214,10 @@ public sealed class DriveBundlePublisher(
         using var provider = await connector.Connect(config, cancellationToken);
         var sync = publication.Sync;
         await publication.Artifacts.Open(settings, cancellationToken);
-        var artifacts = await bundle.Generate(publication.Artifacts, sync.Warnings, cancellationToken);
+        var artifacts = await bundle.Generate(
+            publication.Artifacts,
+            sync.Warnings,
+            cancellationToken);
         await publication.Artifacts.Complete(cancellationToken, RunStatus.Generated);
         try
         {
@@ -252,7 +262,9 @@ public sealed class DriveConfigurationMissingException()
         "Google Drive configuration is missing for this profile.");
 
 public sealed class InvalidDirectoryArgumentException(string message, string path, Exception inner)
-    : CommandFailureException(CliExit.InvalidArguments, message, inner)
+    : CommandFailureException(CliExit.InvalidArguments,
+        message,
+        inner)
 {
     public string Path { get; } = path;
 }

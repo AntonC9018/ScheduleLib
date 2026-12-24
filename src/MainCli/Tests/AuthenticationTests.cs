@@ -500,7 +500,9 @@ public sealed class AuthenticationTests
             inputs => inputs.Add(settings),
             CancellationToken.None);
         var status = await signingIn.Handler.Run(
-            (authorization, profile, token) => authorization.Login(profile, token),
+            (
+                authorization, profile,
+                token) => authorization.Login(profile, token),
             CancellationToken.None);
         Assert.Single(status.Accounts);
         Assert.Equal(

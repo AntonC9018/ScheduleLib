@@ -63,16 +63,32 @@ internal sealed class RegistryFixture(FakeRegistrySession session, IRegistryAcco
         SettingsArguments settings,
         ResultArguments result,
         ApplyArguments apply,
-        CancellationToken cancellationToken = default) =>
-        RunCommand(["registry", "sync"], cancellationToken, source, settings, result, apply);
+        CancellationToken cancellationToken = default)
+    {
+        return RunCommand(
+            ["registry", "sync"],
+            cancellationToken,
+            source,
+            settings,
+            result,
+            apply);
+    }
 
     public Task<int> CleanupIntakeLabs(
         SourceArguments source,
         SettingsArguments settings,
         ResultArguments result,
         ApplyArguments apply,
-        CancellationToken cancellationToken = default) =>
-        RunCommand(["registry", "cleanup-intake-labs"], cancellationToken, source, settings, result, apply);
+        CancellationToken cancellationToken = default)
+    {
+        return RunCommand(
+            ["registry", "cleanup-intake-labs"],
+            cancellationToken,
+            source,
+            settings,
+            result,
+            apply);
+    }
 
     public Task<int> ImportGrades(
         QuizArguments quiz,
@@ -80,8 +96,17 @@ internal sealed class RegistryFixture(FakeRegistrySession session, IRegistryAcco
         SettingsArguments settings,
         ResultArguments result,
         ApplyArguments apply,
-        CancellationToken cancellationToken = default) =>
-        RunCommand(["registry", "import-grades"], cancellationToken, quiz, source, settings, result, apply);
+        CancellationToken cancellationToken = default)
+    {
+        return RunCommand(
+            ["registry", "import-grades"],
+            cancellationToken,
+            quiz,
+            source,
+            settings,
+            result,
+            apply);
+    }
 
     private sealed class FakeRegistryConnector(FakeRegistrySession session, ScopeResources resources)
         : IInitializer<IRegistryConnection>
@@ -145,13 +170,27 @@ internal sealed class RegistryHistoryFixture(
         SettingsArguments settings,
         RegistryHistoryArguments arguments,
         ResultArguments result,
-        CancellationToken cancellationToken = default) =>
-        RunCommand(["registry", "history"], cancellationToken, settings, arguments, result);
+        CancellationToken cancellationToken = default)
+    {
+        return RunCommand(
+            ["registry", "history"],
+            cancellationToken,
+            settings,
+            arguments,
+            result);
+    }
 
     public Task<int> HistoryTopics(
         SettingsArguments settings,
         RegistryHistoryTopicsArguments arguments,
         ResultArguments result,
-        CancellationToken cancellationToken = default) =>
-        RunCommand(["registry", "history-topics"], cancellationToken, settings, arguments, result);
+        CancellationToken cancellationToken = default)
+    {
+        return RunCommand(
+            ["registry", "history-topics"],
+            cancellationToken,
+            settings,
+            arguments,
+            result);
+    }
 }

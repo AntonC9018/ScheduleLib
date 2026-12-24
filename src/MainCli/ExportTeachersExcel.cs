@@ -22,7 +22,10 @@ public sealed class ExportTeachersExcelCommand(ScopeForkFactory<ExportTeachersEx
     {
         return run.Export<ExportTeachersExcelWorkflow, ScheduleExportResult>(
             workflows,
-            new("export teachers-excel", destination, resultArgs),
+            new(
+                "export teachers-excel",
+                destination,
+                resultArgs),
             cancellationToken);
     }
 }

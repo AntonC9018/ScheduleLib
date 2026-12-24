@@ -32,7 +32,8 @@ public sealed class AuthCommands
 
 [Command(
     "login",
-    Description = "Explicitly authorize the selected teacher for the chosen provider using configured client settings.")]
+    Description =
+        "Explicitly authorize the selected teacher for the chosen provider using configured client settings.")]
 public sealed class AuthLoginCommand(AuthRunner runner)
 {
     [DefaultCommand]
@@ -43,8 +44,14 @@ public sealed class AuthLoginCommand(AuthRunner runner)
         CancellationToken cancellationToken = default)
     {
         return runner.Run(
-            new(Verb: "login", provider.Provider, output, cancellationToken),
-            (authorization, profile, token) => authorization.Login(profile, token));
+            new(
+                Verb: "login",
+                provider.Provider,
+                output,
+                cancellationToken),
+            (
+                authorization, profile,
+                token) => authorization.Login(profile, token));
     }
 }
 
@@ -61,8 +68,14 @@ public sealed class AuthStatusCommand(AuthRunner runner)
         CancellationToken cancellationToken = default)
     {
         return runner.Run(
-            new(Verb: "status", provider.Provider, output, cancellationToken),
-            (_, _, _) => Task.CompletedTask);
+            new(
+                Verb: "status",
+                provider.Provider,
+                output,
+                cancellationToken),
+            (
+                _, _,
+                _) => Task.CompletedTask);
     }
 }
 
@@ -79,7 +92,13 @@ public sealed class AuthLogoutCommand(AuthRunner runner)
         CancellationToken cancellationToken = default)
     {
         return runner.Run(
-            new(Verb: "logout", provider.Provider, output, cancellationToken),
-            (authorization, profile, token) => authorization.Logout(profile, token));
+            new(
+                Verb: "logout",
+                provider.Provider,
+                output,
+                cancellationToken),
+            (
+                authorization, profile,
+                token) => authorization.Logout(profile, token));
     }
 }

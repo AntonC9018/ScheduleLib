@@ -15,8 +15,17 @@ public sealed class CliRun : IDisposable
     {
     }
 
-    public CliCommandContext CreateContext(string command, ResultArguments arguments, CancellationToken token) =>
-        new(command, arguments, token, this);
+    public CliCommandContext CreateContext(
+        string command,
+        ResultArguments arguments,
+        CancellationToken token)
+    {
+        return new(
+            command,
+            arguments,
+            token,
+            this);
+    }
 
     /// <returns>Whether the run had no output for its result yet.</returns>
     internal bool TryAdopt(CliOutput output)

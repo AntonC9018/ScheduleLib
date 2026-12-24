@@ -34,7 +34,8 @@ internal static class CliTestHost
         {
             if (cancellationToken.CanBeCanceled)
             {
-                appRunner.Configure(builder => builder.UseMiddleware(UseCancellation, MiddlewareSteps.InvokeCommand - 1));
+                appRunner.Configure(builder =>
+                    builder.UseMiddleware(UseCancellation, MiddlewareSteps.InvokeCommand - 1));
             }
 
             runner?.Invoke(appRunner);

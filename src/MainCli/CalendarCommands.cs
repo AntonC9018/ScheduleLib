@@ -45,7 +45,10 @@ public sealed class CalendarSyncCommand(ScopeForkFactory<CalendarSyncWorkflow> w
         ApplyArguments apply,
         CancellationToken cancellationToken = default)
     {
-        using var context = run.CreateContext("calendar sync", resultArgs, cancellationToken);
+        using var context = run.CreateContext(
+            "calendar sync",
+            resultArgs,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
@@ -55,9 +58,16 @@ public sealed class CalendarSyncCommand(ScopeForkFactory<CalendarSyncWorkflow> w
         var (exit, errors) = await sync.Execute(
             workflows,
             workflow => workflow.Run(sync, context.Cancellation.Token),
-            error => CliRemoteFailure.ClassifyGoogle(error, context, settings.Profile, Messages));
+            error => CliRemoteFailure.ClassifyGoogle(
+                error,
+                context,
+                settings.Profile,
+                Messages));
         var data = sync.Result;
-        return context.Finish(new CliCompletion<CalendarSyncResult?>(exit, errors, data)
+        return context.Finish(new CliCompletion<CalendarSyncResult?>(
+            exit,
+            errors,
+            data)
         {
             Summary = Summary(data),
             ActionMessages = PlannedActions(data),

@@ -64,9 +64,15 @@ internal sealed class RegistryHistoryRun(CliCommandContext context, ILogger logg
         }
     }
 
-    public int Finish<TCounts>(CliFailure failure, TCounts counts, string saved) where TCounts : notnull
+    public int Finish<TCounts>(
+        CliFailure failure,
+        TCounts counts,
+        string saved) where TCounts : notnull
     {
-        return context.Finish(new CliCompletion<TCounts>(failure.ExitCode, failure.Errors, counts)
+        return context.Finish(new CliCompletion<TCounts>(
+            failure.ExitCode,
+            failure.Errors,
+            counts)
         {
             Summary = counts,
             Status = CliCommandContext.Status(failure.ExitCode, success: RunStatus.Downloaded),
@@ -96,7 +102,10 @@ internal sealed class RegistryHistoryRun(CliCommandContext context, ILogger logg
             var primary = Classify(paired.Failure);
             foreach (var cleanup in paired.CleanupExceptions)
             {
-                TranslatedFailureLog.Unreported(logger, $"{messages.Operation} cleanup", cleanup);
+                TranslatedFailureLog.Unreported(
+                    logger,
+                    $"{messages.Operation} cleanup",
+                    cleanup);
             }
 
             return primary with
@@ -115,7 +124,10 @@ internal sealed class RegistryHistoryRun(CliCommandContext context, ILogger logg
             return new(CliExit.Busy, ["Another local registry history operation is active."]);
         }
 
-        TranslatedFailureLog.Unreported(logger, messages.Operation, error);
+        TranslatedFailureLog.Unreported(
+            logger,
+            messages.Operation,
+            error);
         if (error is RegistryHistoryException history)
         {
             var status = history.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown";

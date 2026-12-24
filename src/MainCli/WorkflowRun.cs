@@ -46,7 +46,10 @@ internal static class WorkflowRun
     {
         Task<T> Run(THandler handler) => Task.FromResult(work(handler));
 
-        return workflows.RunAsync(inputs, Run, cancellationToken);
+        return workflows.RunAsync(
+            inputs,
+            Run,
+            cancellationToken);
     }
 
     /// <inheritdoc cref="RunAsync{THandler, T}(ScopeForkFactory{THandler}, Action{ScopeInputs}, Func{THandler, Task{T}}, CancellationToken)"/>
@@ -63,7 +66,10 @@ internal static class WorkflowRun
             return true;
         }
 
-        return workflows.RunAsync(inputs, Run, cancellationToken);
+        return workflows.RunAsync(
+            inputs,
+            Run,
+            cancellationToken);
     }
 
     /// <inheritdoc cref="RunAsync{THandler, T}(ScopeForkFactory{THandler}, Action{ScopeInputs}, Func{THandler, Task{T}}, CancellationToken)"/>
@@ -80,7 +86,10 @@ internal static class WorkflowRun
             return true;
         }
 
-        return workflows.RunAsync(inputs, Run, cancellationToken);
+        return workflows.RunAsync(
+            inputs,
+            Run,
+            cancellationToken);
     }
 
     private static async ValueTask EndAfterFailure(IAsyncDisposable scope, Exception failure)

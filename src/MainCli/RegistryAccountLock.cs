@@ -25,6 +25,10 @@ internal static class RegistryLockFiles
     public static string Path(string fileName)
     {
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return System.IO.Path.Combine(dataDirectory, "ScheduleLib", "locks", fileName);
+        return System.IO.Path.Combine(
+            dataDirectory,
+            "ScheduleLib",
+            "locks",
+            fileName);
     }
 }

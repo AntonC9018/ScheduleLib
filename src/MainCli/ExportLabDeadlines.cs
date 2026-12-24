@@ -23,7 +23,10 @@ public sealed class ExportLabDeadlinesCommand(ScopeForkFactory<ExportLabDeadline
     {
         return run.Export<ExportLabDeadlinesWorkflow, TeacherExportResult>(
             workflows,
-            TeacherExportRequest.Create("export lab-deadlines", destination, resultArgs),
+            TeacherExportRequest.Create(
+                "export lab-deadlines",
+                destination,
+                resultArgs),
             cancellationToken);
     }
 }

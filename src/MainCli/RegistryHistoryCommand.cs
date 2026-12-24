@@ -48,15 +48,24 @@ public sealed class RegistryHistoryCommand(
         ResultArguments resultArgs,
         CancellationToken cancellationToken = default)
     {
-        using var context = run.CreateContext("registry history", resultArgs, cancellationToken);
+        using var context = run.CreateContext(
+            "registry history",
+            resultArgs,
+            cancellationToken);
         if (!context.Start())
         {
             return CliExit.InvalidArguments;
         }
 
-        var historyRun = new RegistryHistoryRun(context, logger, Messages);
+        var historyRun = new RegistryHistoryRun(
+            context,
+            logger,
+            Messages);
         var counts = new RegistryHistoryCounts();
-        var failure = await historyRun.Execute(settings, history.LocalDirectory, Download);
+        var failure = await historyRun.Execute(
+            settings,
+            history.LocalDirectory,
+            Download);
         return historyRun.Finish(
             failure,
             counts,
@@ -68,7 +77,11 @@ public sealed class RegistryHistoryCommand(
                 _ => { },
                 provider => provider.Discover(history.Year, token),
                 token);
-            await Save(summary, directory, $"summary-{context.RunId}.json", token);
+            await Save(
+                summary,
+                directory,
+                $"summary-{context.RunId}.json",
+                token);
             StreamCounts(summary, context.Output);
             counts = new(
                 Years: summary.Count,
@@ -86,7 +99,10 @@ public sealed class RegistryHistoryCommand(
         directory.EnsureCreated();
         // Unique files preserve existing authoritative topics and previous downloads.
         await using var stream = directory.NewFile(fileName);
-        await JsonSerializer.SerializeAsync(stream, summary, cancellationToken: token);
+        await JsonSerializer.SerializeAsync(
+            stream,
+            summary,
+            cancellationToken: token);
     }
 
     // Year values are coordinator-visible; raw course/group names stay in the private file and never
@@ -102,7 +118,12 @@ public sealed class RegistryHistoryCommand(
             output.EmitItem(
                 id: index.ToString(CultureInfo.InvariantCulture),
                 status: ActionState.Completed,
-                new { year = year.Year, courses, groups });
+                new
+                {
+                    year = year.Year,
+                    courses,
+                    groups,
+                });
         }
     }
 

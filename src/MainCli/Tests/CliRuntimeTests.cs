@@ -19,11 +19,11 @@ public sealed class CliRuntimeTests
         {
             Environment.CurrentDirectory = entryDirectory;
             var source = ScheduleSourceSelection.From(new()
-                {
-                    DataDirectory = "data",
-                    CacheDirectory = "cache",
-                    NoCache = true,
-                })
+            {
+                DataDirectory = "data",
+                CacheDirectory = "cache",
+                NoCache = true,
+            })
                 .Resolve();
             Environment.CurrentDirectory = laterDirectory;
 

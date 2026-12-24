@@ -377,7 +377,10 @@ public sealed class SettingsTests
 
         var defaults = await loader.Load(new(ProjectPath: project), CancellationToken.None);
         var teacher = await loader.Load(
-            new(ProjectPath: project, Profile: "Iatasina Tamara", CalendarName: "cli"),
+            new(
+                ProjectPath: project,
+                Profile: "Iatasina Tamara",
+                CalendarName: "cli"),
             CancellationToken.None);
 
         Assert.Same(expected: tree, actual: defaults.Tree);
@@ -772,19 +775,19 @@ public sealed class SettingsTests
         using var files = new SettingsFixture();
         await files.Project(
             $$"""
-            {
-              "schemaVersion": 1,
-              "profiles": {
-                "Curmanschii Anton": {
-                  "LessonChangesConfig": {
-                    "changes": [
-                      {{invalidRuleJson}}
-                    ]
+              {
+                "schemaVersion": 1,
+                "profiles": {
+                  "Curmanschii Anton": {
+                    "LessonChangesConfig": {
+                      "changes": [
+                        {{invalidRuleJson}}
+                      ]
+                    }
                   }
                 }
               }
-            }
-            """);
+              """);
 
         var error = await Assert.ThrowsAsync<ResolvedSettings.SettingsBlockResolutionException>(() =>
             files.Load(new()
@@ -866,8 +869,13 @@ public sealed class SettingsTests
         public Task<ResolvedSettings> Load(
             SettingsArguments arguments,
             ConfigOverrideArguments? overrides = null,
-            CancellationToken cancellationToken = default) =>
-            _host.Load(arguments, overrides, cancellationToken);
+            CancellationToken cancellationToken = default)
+        {
+            return _host.Load(
+                arguments,
+                overrides,
+                cancellationToken);
+        }
 
         public ValueTask<PlannedScope<THandler>> OpenScope<THandler>(string teacher)
             where THandler : class

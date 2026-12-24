@@ -133,7 +133,8 @@ public static class CliHost
                 {
                     result = await runner.RunAsync(invocationArguments);
                 }
-                catch (Exception e) when (exitBeforeTeardown is { } exit && e is ScopeCleanupException or ForkLeftOpenException)
+                catch (Exception e) when (exitBeforeTeardown is { } exit
+                                          && e is ScopeCleanupException or ForkLeftOpenException)
                 {
                     result = exit;
                     teardownFailure = e;

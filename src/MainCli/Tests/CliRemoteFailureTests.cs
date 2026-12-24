@@ -37,7 +37,9 @@ public sealed class CliRemoteFailureTests
             TestProfiles.Owner,
             Messages);
         Assert.Equal(expected: exit, actual: failure.ExitCode);
-        Assert.DoesNotContain(expectedSubstring: "synthetic-private-detail", actualString: string.Join('\n', failure.Errors));
+        Assert.DoesNotContain(
+            expectedSubstring: "synthetic-private-detail",
+            actualString: string.Join('\n', failure.Errors));
         if (exit == CliExit.IoFailure)
         {
             Assert.Equal(expected: "network", actual: Assert.Single(failure.Errors));

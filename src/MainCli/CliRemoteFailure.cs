@@ -43,7 +43,12 @@ internal static class CliRemoteFailure
         }
         if (error is CleanupAfterFailureException paired)
         {
-            var primary = ClassifyGoogle(paired.Failure, context, profile, messages, partialBundle);
+            var primary = ClassifyGoogle(
+                paired.Failure,
+                context,
+                profile,
+                messages,
+                partialBundle);
             return primary with
             {
                 Errors = [.. primary.Errors, .. CliTeardown.CleanupMessages(paired)],

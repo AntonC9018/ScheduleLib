@@ -82,8 +82,13 @@ public sealed class MicrosoftAuthorization(MicrosoftAuthentication authenticatio
 
     public static string DisplayName => "Microsoft";
 
-    public Task Login(string profile, CancellationToken token) =>
-        authentication.Login(client.Load(), profile, token);
+    public Task Login(string profile, CancellationToken token)
+    {
+        return authentication.Login(
+            client.Load(),
+            profile,
+            token);
+    }
 
     public Task Logout(string profile, CancellationToken token) => authentication.Logout(profile, token);
 
