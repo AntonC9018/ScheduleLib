@@ -276,7 +276,7 @@ public sealed class QueryTests
                     beforeFailure = null;
                 }
 
-                var initializer = new ScheduleLoadFailure(failure2, beforeFailure);
+                var initializer = new ScheduleLoadFailure(failure: failure2, beforeFailure: beforeFailure);
                 Console.SetOut(stdout);
                 var exit = await RunWithFailingSchedule(
                     command,

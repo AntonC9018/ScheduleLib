@@ -125,7 +125,7 @@
         <AntonCodingRulesDiagnosticIds>$(AntonCodingRulesDiagnosticIds);CR1200</AntonCodingRulesDiagnosticIds>
         <!-- CR1300: Review repeated timestamp formatting for shared domain meaning. -->
         <AntonCodingRulesDiagnosticIds>$(AntonCodingRulesDiagnosticIds);CR1300</AntonCodingRulesDiagnosticIds>
-        <!-- CR1400: Review unsealed concrete classes (CLI command seams tracked in #247). -->
+        <!-- CR1400: Review unsealed concrete classes. -->
         <AntonCodingRulesDiagnosticIds>$(AntonCodingRulesDiagnosticIds);CR1400</AntonCodingRulesDiagnosticIds>
         <!-- CR1500: Implement non-generic collection members explicitly behind generic APIs. -->
         <AntonCodingRulesDiagnosticIds>$(AntonCodingRulesDiagnosticIds);CR1500</AntonCodingRulesDiagnosticIds>

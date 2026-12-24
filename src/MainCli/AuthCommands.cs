@@ -40,10 +40,12 @@ public sealed class AuthLoginCommand(AuthRunner runner)
         AuthProviderArguments provider,
         SettingsArguments settings,
         ResultArguments output,
-        CancellationToken cancellationToken = default) =>
-        runner.Run(
+        CancellationToken cancellationToken = default)
+    {
+        return runner.Run(
             new(Verb: "login", provider.Provider, output, cancellationToken),
             (authorization, profile, token) => authorization.Login(profile, token));
+    }
 }
 
 [Command(
@@ -56,10 +58,12 @@ public sealed class AuthStatusCommand(AuthRunner runner)
         AuthProviderArguments provider,
         SettingsArguments settings,
         ResultArguments output,
-        CancellationToken cancellationToken = default) =>
-        runner.Run(
+        CancellationToken cancellationToken = default)
+    {
+        return runner.Run(
             new(Verb: "status", provider.Provider, output, cancellationToken),
             (_, _, _) => Task.CompletedTask);
+    }
 }
 
 [Command(
@@ -72,8 +76,10 @@ public sealed class AuthLogoutCommand(AuthRunner runner)
         AuthProviderArguments provider,
         SettingsArguments settings,
         ResultArguments output,
-        CancellationToken cancellationToken = default) =>
-        runner.Run(
+        CancellationToken cancellationToken = default)
+    {
+        return runner.Run(
             new(Verb: "logout", provider.Provider, output, cancellationToken),
             (authorization, profile, token) => authorization.Logout(profile, token));
+    }
 }

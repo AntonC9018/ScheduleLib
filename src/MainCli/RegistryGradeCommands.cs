@@ -86,7 +86,12 @@ public sealed class RegistryImportGradesCommand(ScopeForkFactory<RegistryGradeWo
             return new(CliExit.InvalidArguments, ["--quiz-id must be a positive numeric Moodle quiz ID."]);
         }
 
-        return RegistryArgumentChecks.MissingProfile(settings);
+        if (RegistryArgumentChecks.MissingProfile(settings) is { } missingProfile)
+        {
+            return missingProfile;
+        }
+
+        return null;
     }
 }
 
@@ -178,8 +183,9 @@ public sealed class RegistryGradeRun : RegistryRun<RegistryGradeAction, Registry
     protected override void Render(RegistryGradeOutcome outcome)
     {
         var output = Context.Output;
-        output.WriteHuman(
-            $"Testarea {outcome.TestNumber} {outcome.Course} ({outcome.Groups}) {outcome.Destination}: {outcome.Status.ToWire()} {outcome.Detail}");
+        var testResult =
+            $"Testarea {outcome.TestNumber} {outcome.Course} ({outcome.Groups}) {outcome.Destination}: {outcome.Status.ToWire()} {outcome.Detail}";
+        output.WriteHuman(testResult);
         foreach (var grade in outcome.Grades)
         {
             output.WriteHuman(

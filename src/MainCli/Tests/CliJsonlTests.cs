@@ -527,8 +527,12 @@ public sealed class CliJsonlTests
             actual: err.RootElement.GetProperty("event")
                 .GetString());
 
+        var gradeCommands = new RegistryFixture(new FakeProvider())
+        {
+            Grades = new FakeGradeProvider(),
+        };
         var (gradeExit, gradeStdout, _) = await CaptureJsonl(() =>
-            new RegistryFixture(new FakeProvider()) { Grades = new FakeGradeProvider() }.ImportGrades(
+            gradeCommands.ImportGrades(
                 new()
                 {
                     QuizId = "0",

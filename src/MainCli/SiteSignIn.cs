@@ -64,6 +64,11 @@ internal sealed class SiteSignIn(string site, ILogger logger)
             return false;
         }
 
-        return !string.IsNullOrWhiteSpace(credentials.Password);
+        if (string.IsNullOrWhiteSpace(credentials.Password))
+        {
+            return false;
+        }
+
+        return true;
     }
 }

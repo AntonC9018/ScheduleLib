@@ -30,11 +30,17 @@ internal sealed class RegistryHistoryRun(CliCommandContext context, ILogger logg
         string? localDirectory,
         Func<RegistryHistoryDirectory, CancellationToken, Task> download)
     {
-        if (string.IsNullOrWhiteSpace(settings.Profile) || string.IsNullOrWhiteSpace(localDirectory))
+        var missingArguments = new CliFailure(
+            CliExit.InvalidArguments,
+            ["Select --profile and an explicit --local-directory named .registry-history."]);
+        if (string.IsNullOrWhiteSpace(settings.Profile))
         {
-            return new(
-                CliExit.InvalidArguments,
-                ["Select --profile and an explicit --local-directory named .registry-history."]);
+            return missingArguments;
+        }
+
+        if (string.IsNullOrWhiteSpace(localDirectory))
+        {
+            return missingArguments;
         }
 
         RegistryHistoryDirectory directory;
@@ -120,6 +126,7 @@ internal sealed class RegistryHistoryRun(CliCommandContext context, ILogger logg
                 ]);
         }
 
-        return new(context.ClassifyInputFailure(error).ExitCode, [messages.Failed]);
+        var exit = context.ClassifyInputFailure(error).ExitCode;
+        return new(exit, [messages.Failed]);
     }
 }

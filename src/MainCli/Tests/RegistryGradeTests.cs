@@ -63,11 +63,19 @@ public sealed class RegistryGradeTests
     public async Task RoutingValidatesWithoutProviders(string[] args, int exit) =>
         Assert.Equal(expected: exit, actual: await CliHost.Run(args));
 
+    private static RegistryFixture CreateCommands(Fake fake)
+    {
+        return new(fake, fake)
+        {
+            Grades = fake,
+        };
+    }
+
     [Fact]
     public async Task PreviewAndApplyReadFreshPlansUnderActualAccountLock()
     {
         await using var fake = new Fake();
-        var commands = new RegistryFixture(fake, fake) { Grades = fake };
+        var commands = CreateCommands(fake);
         using (var capture = new Capture())
         {
             Assert.Equal(
@@ -189,7 +197,8 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: exit,
-            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
+            actual: await CreateCommands(fake)
+                .ImportGrades(
                 new()
                 {
                     QuizId = "1",
@@ -248,7 +257,8 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 130,
-            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
+            actual: await CreateCommands(fake)
+                .ImportGrades(
                 new()
                 {
                     QuizId = "1",
@@ -330,7 +340,8 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: exit,
-            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
+            actual: await CreateCommands(fake)
+                .ImportGrades(
                 new()
                 {
                     QuizId = "1",
@@ -371,7 +382,8 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 6,
-            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
+            actual: await CreateCommands(fake)
+                .ImportGrades(
                 new()
                 {
                     QuizId = "1",

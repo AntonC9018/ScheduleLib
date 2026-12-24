@@ -40,9 +40,8 @@ internal sealed class RegistryConnector(
         var credentials = signIn.FindCredentials(credentialsResolver);
         var context = await signIn.Connect(
             () => RegistryScrapingContext.Create(services, credentials, cancellationToken));
-        return new RegistryConnection(
-            resources.AddDisposable(context),
-            new(Account: credentials.Login, Destination: RegistryScraping.BaseUrl),
-            services);
+        resources.AddDisposable(context);
+        var target = new RegistryDestination(Account: credentials.Login, Destination: RegistryScraping.BaseUrl);
+        return new RegistryConnection(context, target, services);
     }
 }

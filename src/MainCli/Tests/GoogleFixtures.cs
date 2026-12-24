@@ -8,8 +8,8 @@ internal sealed class DriveFixture(IDriveSyncProvider? provider) : CliFixture
     protected override void ConfigureServices(IServiceCollection services)
     {
         CliTestHost.FixtureSchedule(services);
-        services.AddSingleton<IGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>>(
-            new FakeGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>(provider));
+        var connector = new FakeGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>(provider);
+        services.AddSingleton<IGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>>(connector);
     }
 
     public Task<int> Publish(
@@ -30,8 +30,8 @@ internal sealed class CalendarFixture(
     protected override void ConfigureServices(IServiceCollection services)
     {
         CliTestHost.FixtureSchedule(services);
-        services.AddSingleton<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>>(
-            new FakeGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>(provider));
+        var connector = new FakeGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>(provider);
+        services.AddSingleton<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>>(connector);
         configure?.Invoke(services);
     }
 

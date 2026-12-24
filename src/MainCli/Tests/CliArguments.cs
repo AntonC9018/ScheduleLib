@@ -36,11 +36,8 @@ internal static class CliArguments
                 continue;
             }
 
-            if (property.GetCustomAttribute<OptionAttribute>() is not { } option)
-            {
-                throw new NotSupportedException($"{property.Name} is neither an operand nor an option.");
-            }
-
+            var option = property.GetCustomAttribute<OptionAttribute>();
+            Assert.NotNull(option);
             var name = $"--{option.LongName}";
             switch (value)
             {

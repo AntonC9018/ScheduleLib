@@ -51,9 +51,9 @@ public sealed class DrivePublishCommand(ScopeForkFactory<DrivePublishWorkflow> w
             return CliExit.InvalidArguments;
         }
 
-        var publication = new DrivePublication(
-            new RemoteRun<DriveSyncResult>(context, apply.Apply),
-            new CommandArtifacts(context, destination));
+        var sync = new RemoteRun<DriveSyncResult>(context, apply.Apply);
+        var artifacts = new CommandArtifacts(context, destination);
+        var publication = new DrivePublication(sync, artifacts);
         var token = context.Cancellation.Token;
         var (exit, errors) = await Publish();
         var data = publication.Sync.Result;
@@ -62,7 +62,8 @@ public sealed class DrivePublishCommand(ScopeForkFactory<DrivePublishWorkflow> w
         {
             Summary = Summary(context.Artifacts, data),
             Paths = paths,
-            Actions = data?.Actions.Select(x => $"{x.Action} {x.Name}; id {x.FileId}").ToArray() ?? [],
+            Actions = data?.Actions.Select(x => $"{x.Action} {x.Name}; id {x.FileId}")
+                .ToArray() ?? [],
             Warnings = [.. context.Warnings, .. data?.Warnings ?? []],
             Status = CliCommandContext.Status(exit, publication.Sync.SuccessStatus),
             RenderHuman = status =>
@@ -114,20 +115,23 @@ public sealed class DrivePublishCommand(ScopeForkFactory<DrivePublishWorkflow> w
             catch (ArgumentException error)
             {
                 throw new InvalidDirectoryArgumentException(
-                    "Invalid directory argument. Supply a nonempty valid path.",
-                    path,
+                    message: "Invalid directory argument. Supply a nonempty valid path.",
+                    path: path,
                     error);
             }
             catch (NotSupportedException error)
             {
                 throw new InvalidDirectoryArgumentException(
-                    "Invalid directory argument. Supply a supported path.",
-                    path,
+                    message: "Invalid directory argument. Supply a supported path.",
+                    path: path,
                     error);
             }
             catch (PathTooLongException error)
             {
-                throw new InvalidDirectoryArgumentException("Directory argument is too long.", path, error);
+                throw new InvalidDirectoryArgumentException(
+                    message: "Directory argument is too long.",
+                    path: path,
+                    error);
             }
         }
     }
@@ -230,7 +234,10 @@ public sealed class DriveBundlePublisher(
         }
 
         var login = new AuthenticationRequiredException(provider: "google", teacher: settings.Profile!);
-        return result with { Errors = [login.Message] };
+        return result with
+        {
+            Errors = [login.Message],
+        };
     }
 }
 

@@ -67,8 +67,8 @@ public sealed class CliHostTeardownTests
                 Jsonl = true,
             };
             using (var otherRun = new CliRun())
-            using (var other = otherRun.CreateContext("other", arguments, CancellationToken.None))
             {
+                using var other = otherRun.CreateContext("other", arguments, CancellationToken.None);
                 _ = other.Start();
             }
             return next(context);

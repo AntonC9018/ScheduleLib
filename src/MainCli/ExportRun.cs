@@ -25,7 +25,10 @@ public interface IExportWorkflow<TResult> where TResult : ExportResult
 
 public sealed record ExportRequest(string Command, OutputArguments Destination, ResultArguments Result)
 {
-    public InputFailureOptions Failures { get; init; } = new() { PublishesArtifacts = true };
+    public InputFailureOptions Failures { get; init; } = new()
+    {
+        PublishesArtifacts = true,
+    };
 
     /// <summary>The JSON result of a cancelled export says so instead of calling it failed or partial.</summary>
     public bool JsonReportsCancellation { get; init; }
@@ -96,7 +99,8 @@ internal static class ExportRunner
             var paths = await context.CompleteArtifacts(exit);
             var partial = paths.Length > 0;
             result.OutputDirectory = context.Artifacts?.DirectoryPath;
-            var summary = JsonSerializer.SerializeToNode(result, JsonSerializerOptions.Web)!.AsObject();
+            var summary = JsonSerializer.SerializeToNode(result, JsonSerializerOptions.Web)!
+                .AsObject();
             summary.Add("artifactCount", JsonValue.Create(paths.Length));
             return context.Finish(new CliCompletion<TResult>(exit, errors, result)
             {

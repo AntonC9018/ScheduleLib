@@ -91,7 +91,7 @@ public sealed class ResolvedSettings : IMarkerDataHelper
 
     public static void AddScopeValues(IServiceCollection services)
     {
-        services.AddSingleton(_ => SettingsLocations.Current);
+        services.AddSingleton(_ => SettingsLocations.FromEnvironment());
         services.AddSingleton<SettingsLoader>();
         services.AddSeed<SettingsSelection>();
         services.AddInitialized<ResolvedSettings, ResolvedSettingsInitializer>();

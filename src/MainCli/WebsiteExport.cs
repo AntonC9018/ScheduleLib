@@ -112,7 +112,17 @@ internal static class WebsiteArtifacts
             return false;
         }
 
-        return name == Path.GetFileName(name) && name.IndexOfAny(PathCharacters) < 0;
+        if (name != Path.GetFileName(name))
+        {
+            return false;
+        }
+
+        if (name.IndexOfAny(PathCharacters) >= 0)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     public static async Task<byte[]> Zip(

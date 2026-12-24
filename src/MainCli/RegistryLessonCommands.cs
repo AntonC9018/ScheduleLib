@@ -192,7 +192,8 @@ public sealed class RegistryLessonRun : RegistryRun<RegistrySyncAction, Registry
                 total = Outcomes.Count,
                 counts = CountByStatus(),
             },
-            Actions = Outcomes.Select(x => $"{x.Kind.ToLowercaseValue()}: {x.Status.ToWire()}").ToArray(),
+            Actions = Outcomes.Select(x => $"{x.Kind.ToLowercaseValue()}: {x.Status.ToWire()}")
+                .ToArray(),
             ShouldWriteWarning = warning => !_streamedWarnings.Contains(warning),
         });
     }
@@ -215,8 +216,9 @@ public sealed class RegistryLessonRun : RegistryRun<RegistrySyncAction, Registry
 
     protected override void Render(RegistryActionOutcome outcome)
     {
-        Context.Output.WriteHuman(
-            $"{outcome.Kind.ToLowercaseValue()} {outcome.Date:yyyy-MM-dd HH:mm} {outcome.Course} ({outcome.Groups}): {outcome.Status.ToWire()} {outcome.Detail}");
+        var line =
+            $"{outcome.Kind.ToLowercaseValue()} {outcome.Date:yyyy-MM-dd HH:mm} {outcome.Course} ({outcome.Groups}): {outcome.Status.ToWire()} {outcome.Detail}";
+        Context.Output.WriteHuman(line);
     }
 
     private protected override CliFailure Classify(Exception error) =>

@@ -789,7 +789,10 @@ public sealed class RegistryTests
     {
         await using var fake = new FakeProvider();
 
-        fake.Diagnostics.ReportMissingRegistryGroup("Synthetic course", "IA2502", GroupPartitionKey.All);
+        fake.Diagnostics.ReportMissingRegistryGroup(
+            course: "Synthetic course",
+            group: "IA2502",
+            GroupPartitionKey.All);
         using var capture = new Capture();
         Assert.Equal(
             expected: 0,

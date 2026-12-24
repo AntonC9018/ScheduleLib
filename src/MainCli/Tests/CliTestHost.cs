@@ -53,9 +53,11 @@ internal static class CliTestHost
     }
 
     /// <summary>A logger that writes where the current run routes its logs.</summary>
-    public static ILogger CreateLogger(string category) =>
-        Logging.GetRequiredService<ILoggerFactory>()
+    public static ILogger CreateLogger(string category)
+    {
+        return Logging.GetRequiredService<ILoggerFactory>()
             .CreateLogger(category);
+    }
 
     /// <summary>The CLI's root container, for tests that resolve services instead of running a command.</summary>
     public static ServiceProvider CreateServices(Action<IServiceCollection>? configure = null)
@@ -102,11 +104,17 @@ internal static class CliTestHost
         });
     }
 
-    public static SourceArguments FixtureSource => new()
+    public static SourceArguments FixtureSource
     {
-        NoCache = true,
-        DataDirectory = FixturesDirectory,
-    };
+        get
+        {
+            return new()
+            {
+                NoCache = true,
+                DataDirectory = FixturesDirectory,
+            };
+        }
+    }
 
     public static string[] UncachedSource(string? dataDirectory = null) =>
         ["--no-cache", "--data-dir", dataDirectory ?? FixturesDirectory];

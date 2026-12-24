@@ -61,7 +61,7 @@ public sealed class ExportWebsiteSchedulesWorkflow(
 
         await export.Artifacts.Open(settings, cancellationToken);
         await artifacts.Publish(
-            "orar.zip",
+            zipName: "orar.zip",
             noFilesWarning: "No website schedule files were generated.",
             cancellationToken);
         await export.Artifacts.Complete(cancellationToken);

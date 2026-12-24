@@ -47,10 +47,12 @@ internal sealed class RegistryHistoryConnector(
         resources.AddAsyncDisposable(
             await LocalFileLock.Acquire(RegistryLockFiles.Path("registry-history-global.lock"), cancellationToken));
         var signIn = new SiteSignIn("Registry", NullLogger.Instance);
+        var credentials = signIn.FindCredentials(credentialsResolver);
         var context = await RegistryScraping.CreateHistoryContext(
-            signIn.FindCredentials(credentialsResolver),
+            credentials,
             cancellationToken,
             registryConfig.Get()?.HttpCallDelay ?? BuiltRegistryConfig.DefaultHttpCallDelay);
-        return new(resources.AddDisposable(context).HttpClient);
+        resources.AddDisposable(context);
+        return new(context.HttpClient);
     }
 }

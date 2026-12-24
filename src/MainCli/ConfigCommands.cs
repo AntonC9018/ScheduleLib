@@ -74,8 +74,9 @@ public sealed class ConfigShowCommand(ConfigReader reader)
         ResultArguments output,
         CancellationToken cancellationToken = default)
     {
+        var selection = SettingsSelection.From(settings, overrides);
         return reader.Run(
-            new(Verb: "show", SettingsSelection.From(settings, overrides), output, cancellationToken),
+            new(Verb: "show", selection, output, cancellationToken),
             resolved => new
             {
                 resolved.ProjectDirectory,
@@ -96,8 +97,9 @@ public sealed class ConfigGetCommand(ConfigReader reader)
         ResultArguments output,
         CancellationToken cancellationToken = default)
     {
+        var selection = SettingsSelection.From(settings, overrides);
         return reader.Run(
-            new(Verb: "get", SettingsSelection.From(settings, overrides), output, cancellationToken),
+            new(Verb: "get", selection, output, cancellationToken),
             resolved => resolved.Inspect(key.Key));
     }
 }
@@ -113,8 +115,9 @@ public sealed class ConfigValidateCommand(ConfigReader reader)
         ResultArguments output,
         CancellationToken cancellationToken = default)
     {
+        var selection = SettingsSelection.From(settings);
         return reader.Run(
-            new(Verb: "validate", SettingsSelection.From(settings), output, cancellationToken),
+            new(Verb: "validate", selection, output, cancellationToken),
             resolved => new
             {
                 Valid = true,
@@ -136,8 +139,9 @@ public sealed class ConfigProfilesCommand(ConfigReader reader)
         ResultArguments output,
         CancellationToken cancellationToken = default)
     {
+        var selection = SettingsSelection.From(settings);
         return reader.Run(
-            new(Verb: "profiles", SettingsSelection.From(settings), output, cancellationToken),
+            new(Verb: "profiles", selection, output, cancellationToken),
             resolved => resolved.Profiles);
     }
 }

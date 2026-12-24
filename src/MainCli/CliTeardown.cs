@@ -45,8 +45,9 @@ internal static class CliTeardown
     /// <summary>For a result that is not written yet, so the teardown failure becomes one of its errors.</summary>
     public static CliFailure AddToResult(CliFailure result, Exception failure)
     {
+        var exit = ExitAfterFailure(result.ExitCode);
         return new(
-            ExitAfterFailure(result.ExitCode),
+            exit,
             [.. result.Errors, $"Ending the command's services failed: {failure.Message}"]);
     }
 

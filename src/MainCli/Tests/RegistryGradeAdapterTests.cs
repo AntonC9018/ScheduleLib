@@ -1002,22 +1002,27 @@ public sealed class RegistryGradeAdapterTests
 
     private sealed class TestCredentials : ICredentialsResolver
     {
-        public Credentials Resolve(string serviceKey, CredentialsSource source) => new()
+        public Credentials Resolve(string serviceKey, CredentialsSource source)
         {
-            Login = "test",
-            Password = "test",
-        };
+            return new()
+            {
+                Login = "test",
+                Password = "test",
+            };
+        }
     }
 
     private sealed class TransportMoodleConnector(IServiceProvider services, HttpClientContext transport)
         : IMoodleConnector
     {
-        public Task<MoodleScrapingContext> Connect(Credentials credentials, CancellationToken token) =>
-            MoodleScrapingContext.Create(
+        public Task<MoodleScrapingContext> Connect(Credentials credentials, CancellationToken token)
+        {
+            return MoodleScrapingContext.Create(
                 services,
                 credentials,
                 token,
                 transport);
+        }
     }
 
     private sealed class FailingMoodleConnector(Exception failure) : IMoodleConnector

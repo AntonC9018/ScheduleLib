@@ -59,7 +59,8 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
 
     public void Plan(TAction action)
     {
-        Plan(action, Apply ? ActionState.NotAttempted : ActionState.Planned, detail: null);
+        var status = Apply ? ActionState.NotAttempted : ActionState.Planned;
+        Plan(action, status, detail: null);
     }
 
     public void Plan(TAction action, ActionState status, string? detail)
@@ -91,7 +92,8 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
             return true;
         }
 
-        _stopped = new(Attempted ? CliExit.Partial : CliExit.IoFailure, submitted.Errors);
+        var exit = Attempted ? CliExit.Partial : CliExit.IoFailure;
+        _stopped = new(exit, submitted.Errors);
         return false;
     }
 
@@ -103,7 +105,10 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
         CliFailure? completed = null;
         var token = Context.Cancellation.Token;
         var failure = await Run();
-        return failure with { ExitCode = CliExit.AfterEffects(failure.ExitCode, effects: Attempted) };
+        return failure with
+        {
+            ExitCode = CliExit.AfterEffects(failure.ExitCode, effects: Attempted),
+        };
 
         async Task<CliFailure> Run()
         {
@@ -159,9 +164,11 @@ public abstract class RegistryRun<TAction, TOutcome> where TAction : notnull
 
     private void Stream(int index, TOutcome outcome)
     {
+        var id = index.ToString(CultureInfo.InvariantCulture);
+        var status = StatusOf(outcome);
         Context.StreamItem(
-            id: index.ToString(CultureInfo.InvariantCulture),
-            status: StatusOf(outcome),
+            id: id,
+            status: status,
             outcome,
             renderHuman: () => Render(outcome));
     }

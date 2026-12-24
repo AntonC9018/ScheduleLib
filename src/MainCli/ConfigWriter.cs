@@ -41,13 +41,16 @@ public sealed class ConfigWriter(SettingsEditor editor, CliRun run)
 
     private static SettingsEditRequest CreateEdit(ConfigEditRequest request)
     {
+        var scope = ParseScope(request.Scope.Scope);
+        var selection = SettingsSelection.From(request.Settings);
+        var operation = request.Verb is "remove" or "clear" ? request.Verb : null;
         return new(
-            Selection: SettingsSelection.From(request.Settings),
-            Scope: ParseScope(request.Scope.Scope),
+            Selection: selection,
+            Scope: scope,
             Key: request.Key,
             Value: request.Value,
             Unset: request.Verb == "unset",
-            Operation: request.Verb is "remove" or "clear" ? request.Verb : null,
+            Operation: operation,
             Item: request.Item);
     }
 

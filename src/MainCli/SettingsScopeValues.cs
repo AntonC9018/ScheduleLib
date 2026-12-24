@@ -20,9 +20,12 @@ public sealed record SettingsSelection(string? ProjectPath = null, string? Profi
 /// <summary>Where settings files are looked up; both paths are absolute.</summary>
 public sealed record SettingsLocations(string InvocationDirectory, string UserFile)
 {
-    public static SettingsLocations Current => new(
-        InvocationDirectory: Environment.CurrentDirectory,
-        UserFile: CliSettings.UserFile);
+    public static SettingsLocations FromEnvironment()
+    {
+        return new(
+            InvocationDirectory: Environment.CurrentDirectory,
+            UserFile: CliSettings.UserFile);
+    }
 }
 
 /// <summary>Content that stands in for a settings file, to resolve an edit before it is saved.</summary>

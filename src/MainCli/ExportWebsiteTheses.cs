@@ -67,7 +67,7 @@ public sealed class ExportWebsiteThesesWorkflow : IExportWorkflow<WebsiteThesesR
 
         await export.Artifacts.Open(_settings, cancellationToken);
         await artifacts.Publish(
-            "theses.zip",
+            zipName: "theses.zip",
             noFilesWarning: "No website thesis files were generated.",
             cancellationToken);
         await export.Artifacts.Complete(cancellationToken);
