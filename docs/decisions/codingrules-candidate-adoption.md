@@ -9,22 +9,19 @@ Pack once in the CodingRules checkout, then reuse that exact archive:
 
 ```sh
 dotnet pack Package/CodingRules.Package.csproj -c Release --output <candidate-directory>
-python3 build/use-codingrules-candidate.py <candidate-directory>/Anton.CodingRules.0.1.0.nupkg
+python3 build/use-codingrules-candidate.py <candidate-directory>/Anton.CodingRules.<version>.nupkg
 ```
 
-- Packing uses the SDK selected by the CodingRules `global.json` (currently .NET 10), and its
-  `NuGet.Config` source `artifacts/local-feed` must exist (an empty directory suffices).
-- The published NuGet.org 0.1.0 does not satisfy current sources: annotations such as
-  `ExternalSignature` require an adopted candidate. Record each adopted candidate's commit and
-  hash in the message of the commit that adopts it.
+- Ordinary builds use the published version that `Directory.Build.props` pins. Record each
+  adopted candidate's commit and hash in the message of the commit that adopts it.
 - The script never packs, publishes, switches branches, edits another checkout or modifies the
   machine's global NuGet cache.
 - It creates an ignored root `NuGet.Config` and a feed/cache under ignored
   `tmp/codingrules-<sha256>`. Exact-ID source mapping restricts `Anton.CodingRules` to that feed;
   other feeds stay available. It refuses to overwrite a hand-written root `NuGet.Config`.
-- Consumer version stays 0.1.0; the archive's repository commit and hash distinguish a candidate
-  from the published 0.1.0.
-- After restore it compares each project's restored nupkg and all 26 analyzer/fix/configuration/
+- The archive's repository commit and hash distinguish a candidate from a published package with
+  the same version.
+- After restore it compares each project's restored nupkg and all analyzer, fix, configuration and
   guidance assets with the archive across the project-reference graph, explicitly runs
   `ExportCodingRulesAgentGuidance` and compares the exported bytes. The exported
   `.codingrules/agent-coding-rules.md` is committed and `AGENTS.md` directs agents to read it;

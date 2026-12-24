@@ -3,8 +3,9 @@
 Durable ScheduleLib-specific decisions, one per file. Each states the decision, rationale and
 boundaries.
 
-General analyzer rules, their boundaries and accepted cases belong to CodingRules: see its
-[specification][spec] and the exported [agent guidance](../../.codingrules/agent-coding-rules.md).
+General rules belong to CodingRules: see its [coding standards][standards], [decisions][adr] and
+[list of rules][rules], and the [agent guidance](../../.codingrules/agent-coding-rules.md) copied
+from it.
 
 - [Analyzer diagnostics stay visible](analyzer-diagnostics-stay-visible.md)
 - [Typed exception hierarchies (CR1600)](analyzer-exception-context-cr1600.md)
@@ -21,4 +22,6 @@ General analyzer rules, their boundaries and accepted cases belong to CodingRule
 - [Google token context, credential request and timestamp helper (CR1000,
   CR1300)](google-token-context.md)
 
-[spec]: https://github.com/AntonC9018/CodingRules/blob/main/docs/spec.md
+[standards]: https://github.com/AntonC9018/CodingRules/blob/main/docs/coding-standards.md
+[adr]: https://github.com/AntonC9018/CodingRules/tree/main/docs/adr
+[rules]: https://github.com/AntonC9018/CodingRules/blob/main/Analyzers/AnalyzerReleases.Unshipped.md

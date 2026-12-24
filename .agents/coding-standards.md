@@ -1,23 +1,18 @@
-# Coding Standards
+# Coding standards
 
-Single source of truth for prose code-style rules. (Machine-enforced formatting lives in
-`.editorconfig` and `All.sln.DotSettings`; it complements — not duplicates — this doc.)
+Follow the [CodingRules coding standards][codingrules] too. This page holds only what ScheduleLib
+adds to them. `.editorconfig` and `All.sln.DotSettings` enforce the formatting.
 
-- **Data contracts:** use meaningful record structs for returned, stored, or forwarded data
-  aggregates. Keep separate domain concepts separate. Any remaining transient tuple must name every
-  element at declaration and use those names, never `Item1`/`Item2`/etc.
-- **Typed exceptions:** use meaningful application-specific exception types for application failures,
-  including infrastructure operations and unreachable internal invariants.
-  Expose failure context through typed read-only properties instead of only embedding it in messages.
-  Define exceptions in the owning layer; infrastructure exceptions do not require a Core dependency.
-- **Chained Try-patterns:** move a chained `TryX(...) || TryY(..., out sameVar)` disjunction into
-  a named helper instead of repeating it at call sites.
-- **Review examples:** link each source example to its exact line and show a
-  short relevant excerpt.
-- **LINQ syntax:** use method syntax; query expressions (`from`, `where`, `select`) are prohibited.
-- **Coordinate comparisons:** name alignment, tolerance, intersection and containment operations.
-  Keep their strict or inclusive boundaries and floating-point unordered behavior explicit.
-- **Generated conditions:** remove negated relational-expression scaffolding in favor of meaningful
-  positive predicates. Do not invert floating-point comparisons unless equivalence is proved,
-  including `NaN` behavior.
-- **Short chains:** keep fluent chains on one line when they fit within 90 columns.
+- **Exceptions:** throw an application-specific exception type for every application failure,
+  including infrastructure failures and broken internal invariants. Define it in the layer that
+  throws it.
+- **Tuples:** name every element of a local tuple, and use the names instead of `Item1` or `Item2`.
+- **Chained Try-patterns:** move `TryX(...) || TryY(..., out sameVar)` into a named helper instead of
+  repeating it at call sites.
+- **LINQ:** use method syntax, not query expressions.
+- **Coordinates:** name the operations for alignment, tolerance, intersection and containment, and
+  make strict or inclusive bounds explicit. Don't invert a floating-point comparison unless you prove
+  that the result is the same, including for `NaN`.
+- **Reviews:** link each source example to its exact line, with a short excerpt.
+
+[codingrules]: https://github.com/AntonC9018/CodingRules/blob/main/docs/coding-standards.md

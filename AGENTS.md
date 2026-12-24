@@ -1,7 +1,7 @@
 # Agent Instructions
 
 Read and follow `.codingrules/agent-coding-rules.md` before changing C# code,
-reviewing duplication, messages or exceptions, or configuring builders.
+reviewing duplication or messages, or configuring builders.
 
 - **Compatibility:** ScheduleLib is not published as a package and has no external consumers.
   Backward compatibility is not required. Update existing code directly when changing APIs;
@@ -9,7 +9,8 @@ reviewing duplication, messages or exceptions, or configuring builders.
 - The default location for local ScheduleLib data is `~/.local/share/ScheduleLib`. Check there for user data such as topic CSVs and manifests when a task refers to local data; keep its contents private and out of repository commits.
 - **Tasks:** use [GitHub Issues](https://github.com/AntonC9018/ScheduleLib/issues) for all shared project work. See [docs/task-management.md](docs/task-management.md) for the `gh` workflow, dependencies, and agent coordination.
 - **CodingRules analyzer:** `Anton.CodingRules` is pinned in `Directory.Build.props` and restored from `nuget.org`.
-- **Code style:** see [.agents/coding-standards.md](.agents/coding-standards.md).
+- **Code style:** follow [.agents/coding-standards.md](.agents/coding-standards.md) and the
+  CodingRules standards it links.
 - **Documentation:** record decisions as ADRs in [docs/decisions](docs/decisions/README.md). Don't
   add development notes, plans, evidence or verification reports: the Git history and the issues
   hold them. Comment code only for outside context that the code and the ADRs don't show.
