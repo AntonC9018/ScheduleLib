@@ -800,6 +800,26 @@ public sealed class SettingsTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task InvalidEditIsNotSavedToARelativeUserFile()
+    {
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        var locations = new SettingsLocations(InvocationDirectory: temp.Path, UserFile: "user.json");
+        using var host = new SettingsHost(locations);
+        var edit = new SettingsEditRequest(
+            new(Profile: TestProfiles.Owner),
+            SettingsScope.User,
+            Key: "LessonChangesConfig.changes",
+            Value: """[{"kind":"Skip","match":{}}]""",
+            Unset: false);
+
+        await Assert.ThrowsAsync<ResolvedSettings.SettingsBlockResolutionException>(() =>
+            host.Editor.Edit(edit, CancellationToken.None));
+
+        Assert.Equal(expected: Path.Combine(temp.Path, "user.json"), actual: locations.UserFile);
+        Assert.False(File.Exists(locations.UserFile));
+    }
+
     private sealed class SettingsFixtureExport : ExportFixture
     {
         protected override void ConfigureServices(IServiceCollection services)

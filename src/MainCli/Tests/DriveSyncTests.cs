@@ -1,3 +1,4 @@
+using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
 
@@ -421,6 +422,60 @@ public sealed class DriveSyncTests
                     .GetInt32());
             Assert.Empty(json.RootElement.GetProperty("outputs")
                 .EnumerateArray());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    [Fact]
+    public async Task RejectedLoginExplainsItInTheErrorsAndTheData()
+    {
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        using var fake = new Fake
+        {
+            Fail = "unauthorized",
+        };
+        var original = Console.Out;
+        using var text = new StringWriter();
+        try
+        {
+            Console.SetOut(text);
+            var exit = await new DriveFixture(fake).Publish(
+                new()
+                {
+                    NoCache = true,
+                    DataDirectory = CliTestHost.FixturesDirectory,
+                },
+                new()
+                {
+                    Profile = TestProfiles.Owner,
+                },
+                new()
+                {
+                    Directory = temp.Path,
+                },
+                new()
+                {
+                    Json = true,
+                },
+                new()
+                {
+                    Apply = true,
+                });
+
+            Assert.Equal(expected: CliExit.AuthenticationRequired, actual: exit);
+            using var json = System.Text.Json.JsonDocument.Parse(text.ToString());
+            var login = new AuthenticationRequiredException(provider: "google", teacher: TestProfiles.Owner);
+            var data = json.RootElement.GetProperty("data");
+            foreach (var reported in new[] { json.RootElement, data })
+            {
+                var error = Assert.Single(reported.GetProperty("errors").EnumerateArray());
+                Assert.Equal(expected: login.Message, actual: error.GetString());
+            }
+
+            Assert.Single(fake.Writes);
         }
         finally
         {

@@ -11,7 +11,7 @@ namespace ScheduleLib.Cli;
 /// </summary>
 public abstract class ExportResult
 {
-    [JsonPropertyOrder(-1)] public string? OutputDirectory { get; internal set; }
+    [JsonPropertyOrder(-2)] public string? OutputDirectory { get; internal set; }
 
     /// <summary>The counts shown in the closing line, such as <c>12 lessons</c>.</summary>
     internal abstract string Counts { get; }

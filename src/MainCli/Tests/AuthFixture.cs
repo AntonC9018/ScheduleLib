@@ -4,7 +4,8 @@ using ScheduleLib.Cli;
 /// <summary>Runs the auth commands; without a client, reading the Microsoft configuration fails the test.</summary>
 internal sealed class AuthFixture(
     MicrosoftAuthentication? microsoft = null,
-    MicrosoftAuthConfig? client = null) : CliFixture
+    MicrosoftAuthConfig? client = null,
+    Action<IServiceCollection>? configure = null) : CliFixture
 {
     protected override void ConfigureServices(IServiceCollection services)
     {
@@ -13,6 +14,8 @@ internal sealed class AuthFixture(
         {
             services.AddSingleton(microsoft);
         }
+
+        configure?.Invoke(services);
     }
 
     public Task<int> Login(

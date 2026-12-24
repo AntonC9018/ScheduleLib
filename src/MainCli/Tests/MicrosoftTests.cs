@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Identity.Client;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
@@ -21,6 +22,60 @@ public sealed class MicrosoftTests
                 ClientId = "client",
             };
         }
+    }
+
+    [Fact]
+    public async Task FailureToEndServicesKeepsTheStatus()
+    {
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        using var log = new DebugLogCapture();
+        var authentication = new MicrosoftAuthentication(
+            temp.Path,
+            new FakeTokens(),
+            log);
+        var fixture = new AuthFixture(
+            authentication,
+            configure: services => services.AddScoped<IMicrosoftClientSource, ClientSourceFailingToEnd>());
+        var original = Console.Out;
+        using var output = new StringWriter();
+        try
+        {
+            Console.SetOut(output);
+            var exit = await fixture.Status(
+                AuthProvider.microsoft,
+                new()
+                {
+                    Profile = Teacher,
+                },
+                new()
+                {
+                    Json = true,
+                });
+
+            Assert.Equal(expected: CliExit.Unexpected, actual: exit);
+            using var document = JsonDocument.Parse(output.ToString());
+            var result = document.RootElement;
+            Assert.StartsWith(
+                expectedStartString: "Ending the command's services failed: ",
+                actualString: Assert.Single(result.GetProperty("errors").EnumerateArray())
+                    .GetString());
+            Assert.Equal(
+                expected: Teacher,
+                actual: result.GetProperty("data")
+                    .GetProperty("profile")
+                    .GetString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    private sealed class ClientSourceFailingToEnd : IMicrosoftClientSource, IDisposable
+    {
+        public MicrosoftAuthConfig Load() => Config;
+
+        public void Dispose() => throw new InvalidOperationException("The client source did not end.");
     }
 
     [Fact]

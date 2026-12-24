@@ -43,7 +43,7 @@ nonblank returned ID; a missing identity stops application as uncertain.
 
 `ICalendarSyncProvider` is the fakeable read/write boundary; `CalendarSync.Run`
 is the replacement engine. `GoogleCalendarSyncProvider` uses provisioned
-credentials through `CliRuntime`'s `GoogleAuthentication.Register` hook and
+credentials through the `GoogleAuthentication` that `CliServices` registers and
 performs paginated reads without swallowing Google failures. Its SDK transport
 disables retries and redirects, and wraps credentials to preserve pre-send
 refresh without response-triggered refresh/replay. No live calendar

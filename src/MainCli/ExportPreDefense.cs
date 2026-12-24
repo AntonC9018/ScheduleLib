@@ -1,6 +1,7 @@
 using Anton.Utilities.DependencyInjection.ScopePlans;
 using CommandDotNet;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Core.Services;
@@ -44,7 +45,9 @@ public sealed class ExportPreDefenseWorkflow(
         export.Result.Teacher = settings.Profile;
         var handler = new ListsForPredzashitaTaskHandler(
             thesesList,
-            new WarningLogger<ListsForPredzashitaTaskHandler>(export.Warnings.Add),
+            new WarningLogger<ListsForPredzashitaTaskHandler>(
+                NullLogger<ListsForPredzashitaTaskHandler>.Instance,
+                export.Warnings.Add),
             nameRemapper,
             options);
         if (handler.GetConfigurationError() is { } configurationError)

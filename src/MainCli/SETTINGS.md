@@ -186,9 +186,10 @@ load no schedules, credentials, or provider clients. Their schema 1 result repor
 file, scope, profile, key, and whether the persisted document changed; it does
 not echo the submitted value.
 
-The internal `CliSettings.Edit` entry point accepts deterministic invocation/user
-paths for tests. `LoadCore` validates an in-memory replacement through the existing
-layer engine. Set/unset/remove/clear share this validation/publication boundary.
+Commands edit through `SettingsEditor`, which finds the files at `SettingsLocations`;
+tests register other locations. `SettingsLoader` validates an in-memory replacement
+through the existing layer engine before it is saved. Set/unset/remove/clear share
+this validation/publication boundary.
 
 ## Explicit suppression and collection clearing
 

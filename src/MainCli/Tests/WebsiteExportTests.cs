@@ -139,7 +139,7 @@ public sealed class WebsiteExportTests
         fixture.ThesesXlsx = BuildThesesXlsx(mappedMentor: teachers.Display1, unmappedMentor: teachers.Display2);
         using var temp = new TestTempDirectory("schedulelib-tests");
         var output = Path.Combine(temp.Path, "theses");
-        var (exit, stdout, _) = await Capture(async () =>
+        var (exit, stdout, stderr) = await Capture(async () =>
             await fixture.WebsiteTheses(
                 FixtureSource,
                 new()
@@ -172,6 +172,7 @@ public sealed class WebsiteExportTests
             .ToArray();
         Assert.Contains(teachers.ThesisKey2.ToString(), missing);
         Assert.NotEmpty(root.GetProperty("warnings").EnumerateArray());
+        Assert.Contains(expectedSubstring: "Not found mapping teacher", actualString: stderr);
         var teacherFile = Path.Combine(output, "mapped-teacher.json");
         bool condition = File.Exists(teacherFile);
         Assert.True(condition);

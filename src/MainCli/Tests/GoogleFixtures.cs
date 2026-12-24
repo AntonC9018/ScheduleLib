@@ -3,13 +3,16 @@ using ScheduleLib.Application.Config;
 using ScheduleLib.Cli;
 
 /// <summary>Runs drive publish with the portable schedule; without a provider, signing in is required.</summary>
-internal sealed class DriveFixture(IDriveSyncProvider? provider) : CliFixture
+internal sealed class DriveFixture(
+    IDriveSyncProvider? provider,
+    Action<IServiceCollection>? configure = null) : CliFixture
 {
     protected override void ConfigureServices(IServiceCollection services)
     {
         CliTestHost.FixtureSchedule(services);
         var connector = new FakeGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>(provider);
         services.AddSingleton<IGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>>(connector);
+        configure?.Invoke(services);
     }
 
     public Task<int> Publish(

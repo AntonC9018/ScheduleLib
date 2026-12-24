@@ -1,13 +1,14 @@
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ScheduleLib.Cli;
 
 public abstract class WebsiteExportResult : ExportResult
 {
-    public int FileCount { get; internal set; }
+    [JsonPropertyOrder(-1)] public int FileCount { get; internal set; }
 
-    public string? ZipPath { get; internal set; }
+    [JsonPropertyOrder(-1)] public string? ZipPath { get; internal set; }
 
     internal override string Counts => $"{FileCount} files";
 }

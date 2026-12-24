@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using System.Net;
 using System.Text;
 using Google.Apis.Auth.OAuth2;
@@ -1251,11 +1252,23 @@ public sealed class GoogleDriveProviderTests
         }
     }
 
+    private sealed class RejectingSettings : IInitializer<ResolvedSettings>
+    {
+        public ValueTask<ResolvedSettings> InitializeAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The settings were loaded.");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("\0")]
-    public async Task InvalidOutputPathFailsBeforeScheduleOrAuthentication(string path)
+    public async Task InvalidOutputPathFailsBeforeSettingsScheduleOrAuthentication(string path)
     {
+        void RejectSettings(IServiceCollection services)
+        {
+            services.RemoveScopeValue<ResolvedSettings>();
+            services.AddInitialized<ResolvedSettings, RejectingSettings>();
+        }
+
         var original = Console.Out;
         using var stdout = new StringWriter();
         try
@@ -1263,7 +1276,7 @@ public sealed class GoogleDriveProviderTests
             Console.SetOut(stdout);
             Assert.Equal(
                 expected: 2,
-                actual: await new DriveFixture(null).Publish(
+                actual: await new DriveFixture(null, RejectSettings).Publish(
                     new()
                     {
                         DataDirectory = "missing-source",

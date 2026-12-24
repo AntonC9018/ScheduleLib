@@ -118,4 +118,31 @@ public sealed class CommandContextTests
             }
         }
     }
+
+    [Fact]
+    public async Task FailureToPublishThePartialManifestIsAWarning()
+    {
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        using var run = new CliRun();
+        using var context = run.CreateContext(
+            "test",
+            new(),
+            CancellationToken.None);
+        context.Artifacts = await RunOutput.Create(
+            output: temp.Path,
+            command: context.Command,
+            runId: context.RunId,
+            CancellationToken.None);
+        await context.Artifacts.Publish(
+            "example.txt",
+            (stream, token) => stream.WriteAsync("content"u8.ToArray(), token).AsTask(),
+            CancellationToken.None);
+        Directory.CreateDirectory(context.Artifacts.ManifestPath);
+
+        var paths = await context.CompleteArtifacts(CliExit.Partial);
+
+        Assert.Equal(expected: [Path.Combine(temp.Path, "example.txt")], actual: paths);
+        var warning = Assert.Single(context.Warnings);
+        Assert.StartsWith(expectedStartString: "Could not publish partial output manifest: ", actualString: warning);
+    }
 }

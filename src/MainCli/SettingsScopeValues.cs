@@ -20,6 +20,13 @@ public sealed record SettingsSelection(string? ProjectPath = null, string? Profi
 /// <summary>Where settings files are looked up; both paths are absolute.</summary>
 public sealed record SettingsLocations(string InvocationDirectory, string UserFile)
 {
+    public string InvocationDirectory { get; } = Path.GetFullPath(InvocationDirectory);
+
+    // Without a home configuration folder the system reports an empty path, which makes this one relative.
+    public string UserFile { get; } = Path.GetFullPath(
+        path: UserFile,
+        basePath: Path.GetFullPath(InvocationDirectory));
+
     public static SettingsLocations FromEnvironment()
     {
         return new(

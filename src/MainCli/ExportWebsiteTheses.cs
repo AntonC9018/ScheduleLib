@@ -3,6 +3,7 @@ using CommandDotNet;
 using FmiWebsiteInterop.Teachers;
 using FmiWebsiteInterop.Theses;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Core.Helper;
 using ScheduleLib.Core.Services;
 using ScheduleLib.Theses.Parsing;
@@ -44,6 +45,7 @@ public sealed class ExportWebsiteThesesWorkflow : IExportWorkflow<WebsiteThesesR
     private readonly ThesesListProvider _thesesList;
     private readonly ItUsmWebsiteTeacherDataProvider _teacherData;
     private readonly INameRemapper _nameRemapper;
+    private readonly ILogger<ThesesConversionTaskHandler> _logger;
 
     // schedule is not read: requiring it loads the schedule first, so that an invalid source still
     // stops the export and the name remapper has seen every teacher of the schedule.
@@ -53,12 +55,14 @@ public sealed class ExportWebsiteThesesWorkflow : IExportWorkflow<WebsiteThesesR
         ThesesListProvider thesesList,
         ItUsmWebsiteTeacherDataProvider teacherData,
         [FromKeyedServices(NameMappingKeys.Teacher)]
-        INameRemapper nameRemapper)
+        INameRemapper nameRemapper,
+        ILogger<ThesesConversionTaskHandler> logger)
     {
         _settings = settings;
         _thesesList = thesesList;
         _teacherData = teacherData;
         _nameRemapper = nameRemapper;
+        _logger = logger;
     }
 
     public async Task Run(ExportRun<WebsiteThesesResult> export, CancellationToken cancellationToken)
@@ -94,7 +98,7 @@ public sealed class ExportWebsiteThesesWorkflow : IExportWorkflow<WebsiteThesesR
             _thesesList,
             _teacherData,
             _nameRemapper,
-            new WarningLogger<ThesesConversionTaskHandler>(ReportMissingSlug));
+            new WarningLogger<ThesesConversionTaskHandler>(_logger, ReportMissingSlug));
         var stagingRoot = Path.Combine(
             Path.GetTempPath(),
             $"schedulelib-theses-{export.RunId}");
