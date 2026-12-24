@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
@@ -164,7 +165,7 @@ public sealed class CliOutputSink(CliOutput output) : ILogEventSink
     {
         return value switch
         {
-            ScalarValue scalar => scalar.Value,
+            ScalarValue scalar => ToJsonScalar(scalar.Value),
             SequenceValue sequence => sequence.Elements
                 .Select(ToObject)
                 .ToArray(),
@@ -176,6 +177,27 @@ public sealed class CliOutputSink(CliOutput output) : ILogEventSink
                 keySelector: pair => pair.Key.Value?.ToString() ?? string.Empty,
                 elementSelector: pair => ToObject(pair.Value),
                 StringComparer.Ordinal),
+            _ => value.ToString(),
+        };
+    }
+
+    // Serilog keeps some scalars that System.Text.Json refuses to write. A refused value would make
+    // Serilog drop the whole record without a trace, so anything without a JSON form becomes text.
+    private static object? ToJsonScalar(object? value)
+    {
+        return value switch
+        {
+            double number when !double.IsFinite(number) => number.ToString(CultureInfo.InvariantCulture),
+            float number when !float.IsFinite(number) => number.ToString(CultureInfo.InvariantCulture),
+            // IConvertible covers strings, enums, DateTime and the numeric types.
+            null
+                or IConvertible
+                or DateTimeOffset
+                or DateOnly
+                or TimeOnly
+                or TimeSpan
+                or Guid
+                or Uri => value,
             _ => value.ToString(),
         };
     }
