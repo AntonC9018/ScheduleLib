@@ -39,8 +39,8 @@ public sealed class ExportTeachersExcelWorkflow(
         var schedule = latestPeriod.Select(export);
         WarnAboutLayout(schedule, export.Warnings);
 
-        await export.Open(settings, cancellationToken);
-        await export.Publish(
+        await export.Artifacts.Open(settings, cancellationToken);
+        await export.Artifacts.Publish(
             "all-teachers.xlsx",
             async (stream, token) =>
             {
@@ -54,7 +54,7 @@ public sealed class ExportTeachersExcelWorkflow(
                 Verify(stream);
             },
             cancellationToken);
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
     }
 
     private void WarnAboutLayout(FilteredSchedule schedule, List<string> warnings)

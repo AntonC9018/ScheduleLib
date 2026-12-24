@@ -31,67 +31,28 @@ public sealed record ExportRequest(string Command, OutputArguments Destination, 
     public bool JsonReportsCancellation { get; init; }
 }
 
-/// <summary>One export: the result it reports and the output directory it publishes to.</summary>
+/// <summary>One export: the result it reports and the artifacts it publishes.</summary>
 public sealed class ExportRun<TResult> where TResult : ExportResult
 {
     private readonly CliCommandContext _context;
-    private readonly string? _destination;
 
-    internal ExportRun(CliCommandContext context, string? destination, TResult result)
+    internal ExportRun(CliCommandContext context, CommandArtifacts artifacts, TResult result)
     {
         _context = context;
-        _destination = destination;
+        Artifacts = artifacts;
         Result = result;
     }
 
     public TResult Result { get; }
 
+    public CommandArtifacts Artifacts { get; }
+
     public string RunId => _context.RunId;
 
     public List<string> Warnings => _context.Warnings;
 
-    public bool HasArtifacts => _context.Artifacts?.PublishedPaths.Count > 0;
-
     public void ReportInputError(ICliMessage message) => _context.ReportInputError(message);
-
-    /// <summary>
-    /// Creates or takes over the output directory. Workflows load and check their inputs first, so an
-    /// export that cannot run leaves the directory untouched.
-    /// </summary>
-    public async Task Open(ResolvedSettings settings, CancellationToken cancellationToken)
-    {
-        var output = await RunOutput.Create(
-            output: _destination,
-            command: _context.Command,
-            runId: _context.RunId,
-            cancellationToken,
-            projectDirectory: settings.ProjectDirectory);
-        _context.Artifacts = output;
-        Result.OutputDirectory = output.DirectoryPath;
-    }
-
-    public async Task<string> Publish(
-        string name,
-        Func<Stream, CancellationToken, Task> write,
-        CancellationToken cancellationToken)
-    {
-        var output = OpenedOutput();
-        await output.Publish(name, write, cancellationToken);
-        _context.StreamArtifacts();
-        return Path.Combine(output.DirectoryPath, name);
-    }
-
-    public async Task Complete(CancellationToken cancellationToken)
-    {
-        await OpenedOutput().Complete(RunStatus.Succeeded, cancellationToken);
-        _context.StreamArtifacts();
-    }
-
-    private RunOutput OpenedOutput() => _context.Artifacts ?? throw new ExportOutputNotOpenException();
 }
-
-public sealed class ExportOutputNotOpenException()
-    : InvalidOperationException("Open the export's output directory before publishing to it.");
 
 internal static class ExportRunner
 {
@@ -119,7 +80,8 @@ internal static class ExportRunner
                 CliRuntime.ResolvePath(destination);
             }
 
-            var export = new ExportRun<TResult>(context, request.Destination.Directory, result);
+            var artifacts = new CommandArtifacts(context, request.Destination);
+            var export = new ExportRun<TResult>(context, artifacts, result);
             await workflows.RunAsync(_ => { }, workflow => workflow.Run(export, token), token);
             return await Finish(CliExit.Success, []);
         }
@@ -133,6 +95,7 @@ internal static class ExportRunner
         {
             var paths = await context.CompleteArtifacts(exit);
             var partial = paths.Length > 0;
+            result.OutputDirectory = context.Artifacts?.DirectoryPath;
             var summary = JsonSerializer.SerializeToNode(result, JsonSerializerOptions.Web)!.AsObject();
             summary.Add("artifactCount", JsonValue.Create(paths.Length));
             return context.Finish(new CliCompletion<TResult>(exit, errors, result)

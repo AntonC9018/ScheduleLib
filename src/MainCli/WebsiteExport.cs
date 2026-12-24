@@ -67,7 +67,7 @@ internal sealed class WebsiteArtifacts<TResult>(ExportRun<TResult> export) where
 
     private Task<string> PublishBytes(string name, byte[] content, CancellationToken cancellationToken)
     {
-        return export.Publish(
+        return export.Artifacts.Publish(
             name,
             async (stream, token) => await stream.WriteAsync(content, token),
             cancellationToken);

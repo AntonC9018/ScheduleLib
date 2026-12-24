@@ -3,6 +3,7 @@ using Anton.Utilities.DependencyInjection.ScopePlans;
 using CommandDotNet;
 using CommandDotNet.Execution;
 using Microsoft.Extensions.DependencyInjection;
+using ScheduleLib.Application.Config;
 
 namespace ScheduleLib.Cli;
 
@@ -26,6 +27,16 @@ public static class CliServices
         services.AddCommand<QueryLessonsCommand>();
         services.AddCommand<QueryFreeHoursCommand>();
         AddExports(services);
+        AddGoogle(services);
+    }
+
+    private static void AddGoogle(IServiceCollection services)
+    {
+        services.AddScoped<IGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>, GoogleDriveConnector>();
+        services.AddScoped<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>, GoogleCalendarConnector>();
+        services.AddScoped<DriveBundle>();
+        services.AddCommand<DrivePublishCommand>();
+        services.AddCommand<CalendarSyncCommand>();
     }
 
     private static void AddExports(IServiceCollection services)

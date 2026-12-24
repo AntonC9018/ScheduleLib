@@ -1,8 +1,5 @@
-using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
-using ScheduleLib.Dates;
 
 public sealed class DriveSyncTests
 {
@@ -275,7 +272,7 @@ public sealed class DriveSyncTests
             Console.SetOut(text);
             Assert.Equal(
                 expected: 0,
-                actual: await new FixtureDrive(fake).Publish(
+                actual: await new DriveFixture(fake).Publish(
                     new()
                     {
                         NoCache = true,
@@ -401,7 +398,7 @@ public sealed class DriveSyncTests
             Console.SetOut(text);
             Assert.Equal(
                 expected: 4,
-                actual: await new FixtureDrive(null).Publish(
+                actual: await new DriveFixture(null).Publish(
                     new()
                     {
                         NoCache = true,
@@ -428,34 +425,6 @@ public sealed class DriveSyncTests
         finally
         {
             Console.SetOut(original);
-        }
-    }
-
-    internal sealed class FixtureDrive(IDriveSyncProvider? fake) : DriveCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
-
-        protected override Task<IDriveSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleDriveConfig config,
-            CancellationToken token)
-        {
-            return fake is null
-                ? throw new AuthenticationRequiredException(provider: "google", teacher: TestProfiles.Owner)
-                : Task.FromResult(fake);
         }
     }
 

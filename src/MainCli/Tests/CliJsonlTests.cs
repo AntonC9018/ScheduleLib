@@ -5,7 +5,6 @@ using AngleSharp.Html.Parser;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ScheduleLib;
-using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
 using ScheduleLib.Dates;
@@ -1753,7 +1752,7 @@ public sealed class CliJsonlTests
     public async Task CalendarCommandPreviewStreamsSelectionWithScalarFinal()
     {
         using var fake = new CalendarFake();
-        var (exit, stdout, _) = await CaptureJsonl(() => new FixtureCalendar(fake).Sync(
+        var (exit, stdout, _) = await CaptureJsonl(() => new CalendarFixture(fake).Sync(
             new()
             {
                 NoCache = true,
@@ -1815,7 +1814,7 @@ public sealed class CliJsonlTests
     {
         using var output = new TestTempDirectory("schedulelib-tests");
         using var fake = new DriveFake();
-        var (exit, stdout, _) = await CaptureJsonl(() => new FixtureDrive(fake).Publish(
+        var (exit, stdout, _) = await CaptureJsonl(() => new DriveFixture(fake).Publish(
             new()
             {
                 NoCache = true,
@@ -2237,7 +2236,7 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "calendar sync",
-                () => new CalendarCommands().Sync(
+                () => new CalendarFixture(null).Sync(
                     new(),
                     new(),
                     both,
@@ -2245,7 +2244,7 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "drive publish",
-                () => new DriveCommands().Publish(
+                () => new DriveFixture(null).Publish(
                     new(),
                     new(),
                     new(),
@@ -2318,54 +2317,6 @@ public sealed class CliJsonlTests
 
     private static TestTempDirectory NewHistoryDirectory() => new("registry-history-tests");
 
-
-    private sealed class FixtureCalendar(CalendarFake provider) : CalendarCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
-
-        protected override Task<ICalendarSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleCalendarConfig config,
-            CancellationToken token)
-            => Task.FromResult<ICalendarSyncProvider>(provider);
-    }
-
-    private sealed class FixtureDrive(DriveFake provider) : DriveCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
-
-        protected override Task<IDriveSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleDriveConfig config,
-            CancellationToken token)
-            => Task.FromResult<IDriveSyncProvider>(provider);
-    }
 
     private sealed class HistoryCommands(HistoryProvider provider) : RegistryCommands
     {

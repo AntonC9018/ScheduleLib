@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Builders;
@@ -39,6 +40,18 @@ internal static class CliRemoteFailure
             && error is OperationCanceledException or GooglePreSendTransportException)
         {
             return new(CliExit.Cancelled, ["Cancelled."]);
+        }
+        if (error is CleanupAfterFailureException paired)
+        {
+            var primary = ClassifyGoogle(paired.Failure, context, profile, messages, partialBundle);
+            return primary with
+            {
+                Errors = [.. primary.Errors, .. CliTeardown.CleanupMessages(paired)],
+            };
+        }
+        if (error is CommandFailureException commandFailure)
+        {
+            return new(commandFailure.ExitCode, [commandFailure.Message]);
         }
         if (error is AuthenticationRequiredException authentication)
         {

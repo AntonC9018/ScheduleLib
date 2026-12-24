@@ -32,14 +32,19 @@ internal static class CliTeardown
         return paired.CleanupExceptions.Select(x => $"Cleaning up after the failure failed: {x.Message}");
     }
 
+    /// <summary>For a result that is not written yet, so the teardown failure becomes one of its errors.</summary>
+    public static CliFailure AddToResult(CliFailure result, Exception failure)
+    {
+        return new(
+            ExitAfterFailure(result.ExitCode),
+            [.. result.Errors, $"Ending the command's services failed: {failure.Message}"]);
+    }
+
     public static int ReportAfterResult(Exception failure, string description, int exit, CliOutput output)
     {
         output.WriteError($"Ending {description} failed: {failure.Message}");
-        if (exit == CliExit.Success)
-        {
-            return CliExit.Unexpected;
-        }
-
-        return exit;
+        return ExitAfterFailure(exit);
     }
+
+    private static int ExitAfterFailure(int exit) => exit == CliExit.Success ? CliExit.Unexpected : exit;
 }

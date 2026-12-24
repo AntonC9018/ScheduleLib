@@ -55,14 +55,14 @@ public sealed class ExportPdfWorkflow(
     public async Task Run(ExportRun<ScheduleExportResult> export, CancellationToken cancellationToken)
     {
         latestPeriod.Select(export);
-        await export.Open(settings, cancellationToken);
+        await export.Artifacts.Open(settings, cancellationToken);
         await handler.Run(new()
         {
             CancellationToken = cancellationToken,
-            PublishArtifact = export.Publish,
+            PublishArtifact = export.Artifacts.Publish,
         });
         ScheduleFiles.WarnWhenNone(export);
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
     }
 }
 
@@ -75,15 +75,15 @@ public sealed class ExportIcsWorkflow(
     public async Task Run(ExportRun<ScheduleExportResult> export, CancellationToken cancellationToken)
     {
         latestPeriod.Select(export);
-        await export.Open(settings, cancellationToken);
+        await export.Artifacts.Open(settings, cancellationToken);
         await handler.RunAsync(new()
         {
             CancellationToken = cancellationToken,
-            PublishArtifact = export.Publish,
+            PublishArtifact = export.Artifacts.Publish,
             ReportOmission = export.Warnings.Add,
         });
         ScheduleFiles.WarnWhenNone(export);
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
     }
 }
 
@@ -91,7 +91,7 @@ internal static class ScheduleFiles
 {
     public static void WarnWhenNone(ExportRun<ScheduleExportResult> export)
     {
-        if (!export.HasArtifacts)
+        if (export.Artifacts.PublishedPaths.Count == 0)
         {
             export.Warnings.Add("No artifacts were generated for the latest period.");
         }

@@ -59,12 +59,12 @@ public sealed class ExportWebsiteSchedulesWorkflow(
         var artifacts = new WebsiteArtifacts<WebsiteSchedulesResult>(export);
         await AddTeachers(artifacts, slugByTeacher, export, cancellationToken);
 
-        await export.Open(settings, cancellationToken);
+        await export.Artifacts.Open(settings, cancellationToken);
         await artifacts.Publish(
             "orar.zip",
             noFilesWarning: "No website schedule files were generated.",
             cancellationToken);
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
     }
 
     private async Task AddTeachers(

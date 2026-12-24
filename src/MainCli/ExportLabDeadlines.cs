@@ -87,8 +87,8 @@ public sealed class LabDeadlinesWorkbook(
             throw new MixedLabPartitionsUnsupportedException();
         }
 
-        await export.Open(settings, cancellationToken);
-        await export.Publish(
+        await export.Artifacts.Open(settings, cancellationToken);
+        await export.Artifacts.Publish(
             "deadlines.xlsx",
             async (stream, token) =>
             {
@@ -101,7 +101,7 @@ public sealed class LabDeadlinesWorkbook(
             },
             cancellationToken);
         export.Result.WorkbookCount++;
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
     }
 

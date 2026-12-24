@@ -1,7 +1,8 @@
 namespace ScheduleLib.Cli;
 
 /// <summary>Stops a command at a prerequisite it checks itself, with the exit code that reports it.</summary>
-public abstract class CommandFailureException(int exitCode, string message) : Exception(message)
+public abstract class CommandFailureException(int exitCode, string message, Exception? inner = null)
+    : Exception(message, inner)
 {
     public int ExitCode { get; } = exitCode;
 }

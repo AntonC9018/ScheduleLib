@@ -322,27 +322,19 @@ public sealed class CliCommandContext : IDisposable
 
     public async Task<string[]> CompleteArtifacts(int exit)
     {
-        if (exit != CliExit.Success)
+        if (exit != CliExit.Success && Artifacts is { IsPartial: true } artifacts)
         {
-            if (Artifacts is { } artifacts)
+            try
             {
-                if (artifacts.PublishedPaths.Count > 0)
-                {
-                    if (!artifacts.PublishedPaths.Contains(artifacts.ManifestPath))
-                    {
-                        try
-                        {
-                            await artifacts.Complete(RunStatus.Partial, CancellationToken.None);
-                        }
-                        catch (Exception error)
-                        {
-                            Warnings.Add($"Could not publish partial output manifest: {error.Message}");
-                        }
-                        StreamArtifacts();
-                    }
-                }
+                await artifacts.Complete(RunStatus.Partial, CancellationToken.None);
+            }
+            catch (Exception error)
+            {
+                Warnings.Add($"Could not publish partial output manifest: {error.Message}");
             }
         }
+
+        StreamArtifacts();
         return Artifacts?.PublishedPaths.ToArray() ?? [];
     }
 

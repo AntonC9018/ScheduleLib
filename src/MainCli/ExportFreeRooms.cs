@@ -53,8 +53,8 @@ public sealed class ExportFreeRoomsWorkflow(
             export.Warnings.Add("The schedule contains no weekly lessons; the workbook has no day rows.");
         }
 
-        await export.Open(settings, cancellationToken);
-        await export.Publish(
+        await export.Artifacts.Open(settings, cancellationToken);
+        await export.Artifacts.Publish(
             "free-rooms.xlsx",
             async (stream, token) =>
             {
@@ -67,7 +67,7 @@ public sealed class ExportFreeRoomsWorkflow(
                 result.Worksheets.AddRange(WorksheetNames(stream));
             },
             cancellationToken);
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
     }
 

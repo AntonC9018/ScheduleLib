@@ -740,7 +740,7 @@ public sealed class GoogleDriveProviderTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            var actual = await new DriveSyncTests.FixtureDrive(provider).Publish(
+            var actual = await new DriveFixture(provider).Publish(
                 new()
                 {
                     NoCache = true,
@@ -1093,7 +1093,7 @@ public sealed class GoogleDriveProviderTests
             Console.SetError(stderr);
             Assert.Equal(
                 expected: exit,
-                actual: await new DriveSyncTests.FixtureDrive(provider).Publish(
+                actual: await new DriveFixture(provider).Publish(
                     new()
                     {
                         NoCache = true,
@@ -1263,7 +1263,7 @@ public sealed class GoogleDriveProviderTests
             Console.SetOut(stdout);
             Assert.Equal(
                 expected: 2,
-                actual: await new UninitializedDrive().Publish(
+                actual: await new DriveFixture(null).Publish(
                     new()
                     {
                         DataDirectory = "missing-source",
@@ -1290,12 +1290,6 @@ public sealed class GoogleDriveProviderTests
         {
             Console.SetOut(original);
         }
-    }
-
-    private sealed class UninitializedDrive : DriveCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-            => throw new Xunit.Sdk.XunitException("Output arguments must fail before initialization.");
     }
 
     private static DriveService Service(Transport handler)

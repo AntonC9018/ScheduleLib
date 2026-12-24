@@ -127,7 +127,7 @@ public sealed record DriveSyncResult(
     IReadOnlyList<DriveOutcome> Outcomes,
     int ExitCode,
     string[] Errors,
-    string[] Warnings);
+    string[] Warnings) : IRemoteSyncResult;
 
 /// <summary>Mutations must execute once and surface rejected or lost responses.</summary>
 public interface IDriveSyncProvider : IDisposable

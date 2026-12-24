@@ -28,7 +28,7 @@ public sealed record CalendarSyncResult(
     IReadOnlyList<CalendarActionOutcome> Outcomes,
     int ExitCode,
     string[] Errors,
-    string[] Warnings);
+    string[] Warnings) : IRemoteSyncResult;
 
 /// <summary>Mutations execute once: a failed response may conceal a successful remote create.</summary>
 public interface ICalendarSyncProvider : IDisposable

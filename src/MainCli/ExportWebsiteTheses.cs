@@ -65,12 +65,12 @@ public sealed class ExportWebsiteThesesWorkflow : IExportWorkflow<WebsiteThesesR
         var artifacts = new WebsiteArtifacts<WebsiteThesesResult>(export);
         await AddTheses(artifacts, export, cancellationToken);
 
-        await export.Open(_settings, cancellationToken);
+        await export.Artifacts.Open(_settings, cancellationToken);
         await artifacts.Publish(
             "theses.zip",
             noFilesWarning: "No website thesis files were generated.",
             cancellationToken);
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
     }
 
     private async Task AddTheses(

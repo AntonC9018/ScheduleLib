@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
-using ScheduleLib.Dates;
 using Event = Google.Apis.Calendar.v3.Data.Event;
 
 public sealed class CalendarSyncTests
@@ -520,7 +519,7 @@ public sealed class CalendarSyncTests
             Console.SetOut(output);
             Assert.Equal(
                 expected: 3,
-                actual: await new CalendarCommands().Sync(
+                actual: await new CalendarFixture(null).Sync(
                     new(),
                     new(),
                     new()
@@ -553,7 +552,7 @@ public sealed class CalendarSyncTests
         try
         {
             Console.SetOut(output);
-            var command = new FixtureCalendar(fake);
+            var command = new CalendarFixture(fake);
             Assert.Equal(
                 expected: 0,
                 actual: await command.Sync(
@@ -600,28 +599,63 @@ public sealed class CalendarSyncTests
         }
     }
 
-    private sealed class FixtureCalendar(Fake provider) : CalendarCommands
+    [Fact]
+    public async Task FailureToEndServicesKeepsTheAppliedResult()
     {
-        protected override void ConfigureServices(IServiceCollection services)
+        var original = Console.Out;
+        using var output = new StringWriter();
+        using var fake = new Fake();
+        try
         {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
+            Console.SetOut(output);
+            var command = new CalendarFixture(
+                fake,
+                services => services.AddScoped<IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>>(
+                    _ => new ConnectorFailingToEnd(fake)));
+            var exit = await command.Sync(
+                new()
+                {
+                    NoCache = true,
+                    DataDirectory = CliTestHost.FixturesDirectory,
+                },
+                new()
+                {
+                    Profile = TestProfiles.OtherTeacher,
+                },
+                new()
+                {
+                    Json = true,
+                },
+                new()
+                {
+                    Apply = true,
+                });
 
-        protected override Task<ICalendarSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleCalendarConfig config,
-            CancellationToken token)
-            => Task.FromResult<ICalendarSyncProvider>(provider);
+            Assert.Equal(expected: CliExit.Unexpected, actual: exit);
+            using var document = JsonDocument.Parse(output.ToString());
+            var result = document.RootElement;
+            Assert.StartsWith(
+                expectedStartString: "Ending the command's services failed: ",
+                actualString: result.GetProperty("errors")[0]
+                    .GetString());
+            Assert.NotEmpty(result.GetProperty("data")
+                .GetProperty("outcomes")
+                .EnumerateArray());
+            Assert.NotEmpty(fake.Writes);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    private sealed class ConnectorFailingToEnd(ICalendarSyncProvider provider)
+        : IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>, IDisposable
+    {
+        public Task<ICalendarSyncProvider> Connect(BuiltGoogleCalendarConfig config, CancellationToken token) =>
+            Task.FromResult(provider);
+
+        public void Dispose() => throw new InvalidOperationException("The connector did not end.");
     }
 
     private sealed class Fake : ICalendarSyncProvider

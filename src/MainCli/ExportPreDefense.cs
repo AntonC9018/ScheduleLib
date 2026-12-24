@@ -49,14 +49,14 @@ public sealed class ExportPreDefenseWorkflow(
             throw new InvalidCommissionsException(configurationError);
         }
 
-        await export.Open(settings, cancellationToken);
+        await export.Artifacts.Open(settings, cancellationToken);
         var workbooks = await handler.BuildWorkbooks(
             ThesisType.An,
             reportError: error => export.ReportInputError(new ThesisListErrorMessage(error)),
             cancellationToken);
         foreach (var (number, students) in workbooks.OrderBy(x => x.Key))
         {
-            await export.Publish(
+            await export.Artifacts.Publish(
                 $"comisia_{number}.xlsx",
                 async (stream, token) =>
                 {
@@ -67,7 +67,7 @@ public sealed class ExportPreDefenseWorkflow(
             export.Result.WorkbookCount++;
         }
 
-        await export.Complete(cancellationToken);
+        await export.Artifacts.Complete(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
     }
 }

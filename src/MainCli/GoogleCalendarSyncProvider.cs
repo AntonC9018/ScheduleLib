@@ -6,6 +6,25 @@ using Event = Google.Apis.Calendar.v3.Data.Event;
 
 namespace ScheduleLib.Cli;
 
+public sealed class GoogleCalendarConnector(GoogleApiHelper helper)
+    : IGoogleConnector<BuiltGoogleCalendarConfig, ICalendarSyncProvider>
+{
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        category: "Reliability",
+        checkId: "CA2000",
+        Justification = "Ownership transfers to the returned disposable provider.")]
+    public async Task<ICalendarSyncProvider> Connect(BuiltGoogleCalendarConfig config, CancellationToken token)
+    {
+        var credential = await helper.CredentialResolver.Resolve(
+            config.Credentials.Build(),
+            [CalendarService.Scope.Calendar],
+            token);
+        var initializer = helper.CreateServiceInitializer(credential);
+        initializer.DefaultExponentialBackOffPolicy = ExponentialBackOffPolicy.None;
+        return new GoogleCalendarSyncProvider(new CalendarService(initializer));
+    }
+}
+
 public sealed class GoogleCalendarSyncProvider : ICalendarSyncProvider
 {
     private readonly CalendarService _service;
@@ -21,28 +40,6 @@ public sealed class GoogleCalendarSyncProvider : ICalendarSyncProvider
 
         service.HttpClient.MessageHandler.NumTries = 1;
         service.HttpClient.MessageHandler.FollowRedirect = false;
-    }
-
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        category: "Reliability",
-        checkId: "CA2000",
-        Justification = "Ownership transfers to the returned disposable provider.")]
-    public static async Task<ICalendarSyncProvider> Connect(
-        IServiceProvider services,
-        BuiltGoogleCalendarConfig config,
-        CancellationToken token)
-    {
-        var helper = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
-            .GetRequiredService<GoogleApiHelper>(services);
-        var credential = await helper.CredentialResolver.Resolve(
-            config.Credentials.Build(),
-            [CalendarService.Scope.Calendar],
-            token);
-        var initializer = helper.CreateServiceInitializer(credential);
-        initializer.DefaultExponentialBackOffPolicy = ExponentialBackOffPolicy.None;
-        var service = new CalendarService(initializer);
-        var googleCalendarSyncProvider = new GoogleCalendarSyncProvider(service);
-        return googleCalendarSyncProvider;
     }
 
     public async Task<string> GetAccount(CancellationToken token)

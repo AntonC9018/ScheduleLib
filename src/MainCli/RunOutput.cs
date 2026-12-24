@@ -30,6 +30,9 @@ public sealed class RunOutput : IAsyncDisposable, IDisposable
 
     public List<string> PublishedPaths { get; } = [];
 
+    /// <summary>Artifacts were published, but not yet the manifest that completes them.</summary>
+    public bool IsPartial => PublishedPaths.Count > 0 && !PublishedPaths.Contains(ManifestPath);
+
     private RunOutput(
         string directory,
         LocalFileLock lease,
