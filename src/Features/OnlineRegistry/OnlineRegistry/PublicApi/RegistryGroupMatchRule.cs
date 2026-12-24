@@ -8,7 +8,8 @@ public sealed class RegistryGroupMatchRule
     [Key] public required string Faculty { get; set; }
 
     /// <summary>Canonical schedule subgroup name, after registry aliases are remapped.</summary>
-    [Key] public required string SubGroup { get; set; }
+    [Key]
+    public required string SubGroup { get; set; }
 
     public required Language Language { get; set; }
     public bool? MatchByLanguage { get; set; }

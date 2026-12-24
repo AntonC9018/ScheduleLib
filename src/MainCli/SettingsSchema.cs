@@ -30,7 +30,8 @@ internal sealed record SettingsSchema(NodeDataKeyRegistry Configs, JsonSerialize
             return null;
         }
 
-        return Configs.TryGet(new(name));
+        var key = new NodeDataKey(name);
+        return Configs.TryGet(key);
     }
 }
 

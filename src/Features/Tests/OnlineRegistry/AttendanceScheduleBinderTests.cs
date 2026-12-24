@@ -2250,7 +2250,10 @@ public sealed class AttendanceScheduleBinderTests
             IReadOnlyList<RegistryLabMergeRule>? labMerges = null,
             RegistrySyncDiagnostics? diagnostics = null)
         {
-            var builtConfig = TestRegistryConfig.Build(x => x.LabMerges = [.. labMerges ?? []]);
+            var builtConfig = TestRegistryConfig.Build(x =>
+            {
+                x.LabMerges = [.. labMerges ?? []];
+            });
             var timeline = EffectiveLessonTimeline.Build(
                 Schedule,
                 _dateTimeProvider,

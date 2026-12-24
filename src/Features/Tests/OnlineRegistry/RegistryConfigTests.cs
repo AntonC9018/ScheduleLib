@@ -98,7 +98,7 @@ public sealed class RegistryConfigTests
     [Fact]
     public void BuildPreservesCustomDelay()
     {
-        var built = TestRegistryConfig.Build(x => x.HttpCallDelay = TimeSpan.FromSeconds(2));
+        var built = BuildWithDelay(TimeSpan.FromSeconds(2));
         var expected2 = TimeSpan.FromSeconds(2);
         var actual2 = built.HttpCallDelay;
         Assert.Equal(expected: expected2, actual: actual2);
@@ -107,15 +107,23 @@ public sealed class RegistryConfigTests
     [Fact]
     public void BuildAllowsZeroDelayForExperiments()
     {
-        var built = TestRegistryConfig.Build(x => x.HttpCallDelay = TimeSpan.Zero);
+        var built = BuildWithDelay(TimeSpan.Zero);
         Assert.Equal(expected: TimeSpan.Zero, actual: built.HttpCallDelay);
     }
 
     [Fact]
     public void BuildRejectsNegativeDelay()
     {
-        Assert.Throws<InvalidRegistryHttpCallDelayException>(
-            () => TestRegistryConfig.Build(x => x.HttpCallDelay = TimeSpan.FromSeconds(-1)));
+        var delay = TimeSpan.FromSeconds(-1);
+        Assert.Throws<InvalidRegistryHttpCallDelayException>(() => BuildWithDelay(delay));
+    }
+
+    private static BuiltRegistryConfig BuildWithDelay(TimeSpan delay)
+    {
+        return TestRegistryConfig.Build(x =>
+        {
+            x.HttpCallDelay = delay;
+        });
     }
 
     [Fact]

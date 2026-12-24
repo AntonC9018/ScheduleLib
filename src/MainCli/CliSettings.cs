@@ -83,7 +83,9 @@ public sealed class ResolvedSettings : IMarkerDataHelper
     }
 
     public T? Get<T>(NodeDataKey<T> key) where T : class, INodeData<T> => Path.ConstructValue(key, _provider);
-    public T? GetGlobal<T>(NodeDataKey<T> key) where T : class, INodeData<T> => _globalPath.ConstructValue(key, _provider);
+
+    public T? GetGlobal<T>(NodeDataKey<T> key) where T : class, INodeData<T> =>
+        _globalPath.ConstructValue(key, _provider);
 
     public static void AddScopeValues(IServiceCollection services)
     {
