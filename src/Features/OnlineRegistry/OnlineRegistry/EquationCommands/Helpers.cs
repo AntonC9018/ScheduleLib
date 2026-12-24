@@ -81,6 +81,7 @@ internal struct MatchedLessonData
             return true;
         }
 
+        // The registry returns CRLF for topics submitted with LF.
         if (Local.Topic.ReplaceLineEndings("\n") == Remote.Topic?.ReplaceLineEndings("\n"))
         {
             return true;

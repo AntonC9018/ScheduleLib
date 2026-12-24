@@ -480,7 +480,7 @@ public static class Config
         subgroup.ForAlias("RVA")
             .To(Specialization.DJ);
         // "Node" is a grade-2 subgroup label aliasing the UI specialization
-        // (see docs/subgroup-model-update-spec.md and docs/domain-model.md).
+        // (see docs/domain-model.md).
         // It is unrelated to the grade-3 "Node.js" course ("Dezv. apl.
         // server-side cu Node.js"), whose server-side track maps to
         // Specialization.DezvoltareaAplicatiilor via the ImplicitSplitConfig
@@ -501,8 +501,8 @@ public static class Config
     // Source: https://usm.md/?page_id=731
     public static CurrentYearSemesterIntervalProvider SemesterIntervalProvider()
     {
-        // Confirmed DU teaching dates use the frecvență zi calendar. Register
-        // both identities explicitly; DualFr remains unconfigured.
+        // No FMI document gives the exact DU dates. The maintainer confirmed on 2026-10-12
+        // that dual groups use the frecvență zi calendar. DualFr remains unconfigured.
         var s = new CurrentYearSemesterIntervalBuilder();
         foreach (var mode in new[]
                  {
