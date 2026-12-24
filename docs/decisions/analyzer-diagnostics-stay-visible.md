@@ -6,7 +6,7 @@
 
 ## Decision
 
-- `Anton.CodingRules` 0.1.0 is referenced centrally with `PrivateAssets="all"`.
+- `Directory.Build.props` pins `Anton.CodingRules` centrally with `PrivateAssets="all"`.
 - CR warnings stay visible through `WarningsNotAsErrors`. They are neither a diagnostic baseline
   nor a suppression list.
 - The formatter does not apply CR fixes. Only the explicit `--style` allowlist runs
