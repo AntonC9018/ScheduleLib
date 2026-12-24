@@ -5,8 +5,9 @@ rollouts are in [candidates](codingrules-candidates.md) and the
 [rollout record](analyzer-rollout.md). Test baselines are summarized in
 [baseline failures](analyzer-baseline-test-failures.md).
 
-Status: **consumer adoption complete**. Manual/unresolved policy in the ledger,
-known test baselines and package publication remain separate.
+Status: **consumer adoption complete**. Manual/unresolved policy in the
+[ledger of that candidate][candidate-ledger], known test baselines and package publication remain
+separate.
 
 ## Fresh candidate and resolved gate issue
 
@@ -318,4 +319,6 @@ and are not part of the final gate.
 Feature implementation (tickets 15–17), upstream package implementation coverage
 (tickets 01–14), consumer adoption (18) and publication have separate evidence.
 This work publishes nothing. RequiredStep analysis and the unresolved policy
-boundaries in the ledger remain deferred/manual.
+boundaries in the [ledger][candidate-ledger] remain deferred/manual.
+
+[candidate-ledger]: https://github.com/AntonC9018/ScheduleLib/blob/bdd619a835f90657e5a433ffa41ff14c247aac6b/docs/evidence/codingrules-coverage-ledger.md

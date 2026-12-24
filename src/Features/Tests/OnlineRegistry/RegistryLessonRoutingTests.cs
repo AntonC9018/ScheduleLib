@@ -1407,32 +1407,73 @@ public sealed class RegistryLessonRoutingTests
         builder.RefreshLookup();
         var schedule = builder.Build();
 
-        var sharedGroups = new FoundGroups { Value = [ia2403, ia2404], IsWildcard = true };
+        RegistryLessonDestination DestinationFor(GroupLink link, FoundGroups groups)
+        {
+            var candidates = CandidatesFor(
+                builder,
+                schedule,
+                course,
+                groups,
+                GroupPartitionKey.All);
+            return new(link, candidates);
+        }
+
+        RegistryLessonDestination ParentDestination(GroupLink link, GroupId parent)
+        {
+            var groups = new FoundGroups
+            {
+                Value = [parent],
+                IsWildcard = false,
+            };
+            return DestinationFor(link, groups);
+        }
+
+        var sharedGroups = new FoundGroups
+        {
+            Value = [ia2403, ia2404],
+            IsWildcard = true,
+        };
         var sharedLink = MakeLink(
             sharedGroups.Value,
             GroupPartitionKey.All,
             isWildcard: true,
             isCombined: false,
             "https://registry.test/ia24-ru");
-        var i2402Link = ExplicitParent(i2402, GroupPartitionKey.All, "https://registry.test/i2402-ru");
-        var ia2403Link = ExplicitParent(ia2403, GroupPartitionKey.All, "https://registry.test/ia2403-ru");
-        var ia2404Link = ExplicitParent(ia2404, GroupPartitionKey.All, "https://registry.test/ia2404-ru");
+        var i2402Link = ExplicitParent(
+            i2402,
+            GroupPartitionKey.All,
+            "https://registry.test/i2402-ru");
+        var ia2403Link = ExplicitParent(
+            ia2403,
+            GroupPartitionKey.All,
+            "https://registry.test/ia2403-ru");
+        var ia2404Link = ExplicitParent(
+            ia2404,
+            GroupPartitionKey.All,
+            "https://registry.test/ia2404-ru");
 
         var destinations = new List<RegistryLessonDestination>
         {
-            new(sharedLink, CandidatesFor(builder, schedule, course, sharedGroups, GroupPartitionKey.All)),
-            new(i2402Link, CandidatesFor(builder, schedule, course, new FoundGroups { Value = [i2402], IsWildcard = false }, GroupPartitionKey.All)),
-            new(ia2403Link, CandidatesFor(builder, schedule, course, new FoundGroups { Value = [ia2403], IsWildcard = false }, GroupPartitionKey.All)),
-            new(ia2404Link, CandidatesFor(builder, schedule, course, new FoundGroups { Value = [ia2404], IsWildcard = false }, GroupPartitionKey.All)),
+            DestinationFor(sharedLink, sharedGroups),
+            ParentDestination(i2402Link, i2402),
+            ParentDestination(ia2403Link, ia2403),
+            ParentDestination(ia2404Link, ia2404),
         };
 
-        var routed = RegistryLessonRouting.Prioritize(schedule, destinations, diagnostics: null);
+        var routed = RegistryLessonRouting.Prioritize(
+            schedule,
+            destinations,
+            diagnostics: null);
         var lecture = new WeeklyLessonId(0).AsAny();
 
         Assert.True(routed[sharedLink.Uri].ContainsKey(lecture));
-        Assert.Equal(expected: [ia2403, ia2404], actual: routed[sharedLink.Uri][lecture].Ordered().ToArray());
+        Assert.Equal(
+            expected: [ia2403, ia2404],
+            actual: routed[sharedLink.Uri][lecture].Ordered().ToArray());
         Assert.True(routed[i2402Link.Uri].ContainsKey(lecture));
-        Assert.Equal(expected: [i2402], actual: routed[i2402Link.Uri][lecture].Ordered().ToArray());
+        Assert.Equal(
+            expected: [i2402],
+            actual: routed[i2402Link.Uri][lecture].Ordered().ToArray());
         Assert.Empty(routed[ia2403Link.Uri]);
         Assert.Empty(routed[ia2404Link.Uri]);
     }
@@ -1466,11 +1507,28 @@ public sealed class RegistryLessonRoutingTests
             "https://registry.test/explicit-parent");
         var destinations = new List<RegistryLessonDestination>
         {
-            new(wildcardLink, CandidatesFor(builder, schedule, course, wildcardLink.Groups, GroupPartitionKey.All)),
-            new(explicitLink, CandidatesFor(builder, schedule, course, explicitLink.Groups, GroupPartitionKey.All)),
+            new(
+                wildcardLink,
+                CandidatesFor(
+                    builder,
+                    schedule,
+                    course,
+                    wildcardLink.Groups,
+                    GroupPartitionKey.All)),
+            new(
+                explicitLink,
+                CandidatesFor(
+                    builder,
+                    schedule,
+                    course,
+                    explicitLink.Groups,
+                    GroupPartitionKey.All)),
         };
 
-        var routed = RegistryLessonRouting.Prioritize(schedule, destinations, diagnostics: null);
+        var routed = RegistryLessonRouting.Prioritize(
+            schedule,
+            destinations,
+            diagnostics: null);
         var lecture = new WeeklyLessonId(0).AsAny();
         Assert.True(routed[explicitLink.Uri].ContainsKey(lecture));
         Assert.Empty(routed[wildcardLink.Uri]);
@@ -1508,27 +1566,53 @@ public sealed class RegistryLessonRoutingTests
             isWildcard: true,
             isCombined: false,
             "https://registry.test/shared");
-        var firstLink = ExplicitParent(first, GroupPartitionKey.All, "https://registry.test/first");
+        var firstLink = ExplicitParent(
+            first,
+            GroupPartitionKey.All,
+            "https://registry.test/first");
         var destinations = new List<RegistryLessonDestination>
         {
-            new(sharedLink, CandidatesFor(builder, schedule, course, sharedLink.Groups, GroupPartitionKey.All)),
-            new(firstLink, CandidatesFor(builder, schedule, course, firstLink.Groups, GroupPartitionKey.All)),
+            new(
+                sharedLink,
+                CandidatesFor(
+                    builder,
+                    schedule,
+                    course,
+                    sharedLink.Groups,
+                    GroupPartitionKey.All)),
+            new(
+                firstLink,
+                CandidatesFor(
+                    builder,
+                    schedule,
+                    course,
+                    firstLink.Groups,
+                    GroupPartitionKey.All)),
         };
 
-        var routed = RegistryLessonRouting.Prioritize(schedule, destinations, diagnostics: null);
+        var routed = RegistryLessonRouting.Prioritize(
+            schedule,
+            destinations,
+            diagnostics: null);
         var seminar = new WeeklyLessonId(0).AsAny();
         var prelegere = new WeeklyLessonId(1).AsAny();
 
         // Seminar: individual list wins for first, shared list gets fallback for second.
         Assert.True(routed[firstLink.Uri].ContainsKey(seminar));
-        Assert.Equal(expected: [first], actual: routed[firstLink.Uri][seminar].Ordered().ToArray());
+        Assert.Equal(
+            expected: [first],
+            actual: routed[firstLink.Uri][seminar].Ordered().ToArray());
         Assert.True(routed[sharedLink.Uri].ContainsKey(seminar));
-        Assert.Equal(expected: [second], actual: routed[sharedLink.Uri][seminar].Ordered().ToArray());
+        Assert.Equal(
+            expected: [second],
+            actual: routed[sharedLink.Uri][seminar].Ordered().ToArray());
 
         // Prelegere: shared list wins for both parents; individual list suppressed.
         Assert.False(routed[firstLink.Uri].ContainsKey(prelegere));
         Assert.True(routed[sharedLink.Uri].ContainsKey(prelegere));
-        Assert.Equal(expected: [first, second], actual: routed[sharedLink.Uri][prelegere].Ordered().ToArray());
+        Assert.Equal(
+            expected: [first, second],
+            actual: routed[sharedLink.Uri][prelegere].Ordered().ToArray());
     }
 
     [Fact]
@@ -1555,16 +1639,32 @@ public sealed class RegistryLessonRoutingTests
             isWildcard: true,
             isCombined: false,
             "https://registry.test/shared-ru");
-        var firstLink = ExplicitParent(first, GroupPartitionKey.All, "https://registry.test/first-ru");
-        var sharedCandidates = CandidatesFor(builder, schedule, course, sharedLink.Groups, GroupPartitionKey.All);
-        var firstCandidates = CandidatesFor(builder, schedule, course, firstLink.Groups, GroupPartitionKey.All);
+        var firstLink = ExplicitParent(
+            first,
+            GroupPartitionKey.All,
+            "https://registry.test/first-ru");
+        var sharedCandidates = CandidatesFor(
+            builder,
+            schedule,
+            course,
+            sharedLink.Groups,
+            GroupPartitionKey.All);
+        var firstCandidates = CandidatesFor(
+            builder,
+            schedule,
+            course,
+            firstLink.Groups,
+            GroupPartitionKey.All);
         var destinations = new List<RegistryLessonDestination>
         {
             new(sharedLink, sharedCandidates),
             new(firstLink, firstCandidates),
         };
 
-        var routed = RegistryLessonRouting.Prioritize(schedule, destinations, diagnostics: null);
+        var routed = RegistryLessonRouting.Prioritize(
+            schedule,
+            destinations,
+            diagnostics: null);
         var soloLecture = new WeeklyLessonId(0).AsAny();
         bool routedToExplicit = routed[firstLink.Uri].ContainsKey(soloLecture);
         Assert.True(routedToExplicit);
