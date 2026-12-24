@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
@@ -164,7 +165,7 @@ public sealed class CliOutputSink(CliOutput output) : ILogEventSink
     {
         return value switch
         {
-            ScalarValue scalar => scalar.Value,
+            ScalarValue scalar => ToJsonScalar(scalar.Value),
             SequenceValue sequence => sequence.Elements
                 .Select(ToObject)
                 .ToArray(),
@@ -173,9 +174,44 @@ public sealed class CliOutputSink(CliOutput output) : ILogEventSink
                 elementSelector: property => ToObject(property.Value),
                 StringComparer.Ordinal),
             DictionaryValue dictionary => dictionary.Elements.ToDictionary(
-                keySelector: pair => pair.Key.Value?.ToString() ?? string.Empty,
+                keySelector: pair => ToJsonKey(pair.Key.Value),
                 elementSelector: pair => ToObject(pair.Value),
                 StringComparer.Ordinal),
+            _ => value.ToString(),
+        };
+    }
+
+    // The default text of a time leaves out its fractions or seconds, so different keys would collide.
+    private static string ToJsonKey(object? key)
+    {
+        return key switch
+        {
+            DateTime time => time.ToString("O", CultureInfo.InvariantCulture),
+            DateTimeOffset time => time.ToString("O", CultureInfo.InvariantCulture),
+            DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
+            TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
+            IFormattable formattable => formattable.ToString(format: null, CultureInfo.InvariantCulture),
+            _ => key?.ToString() ?? string.Empty,
+        };
+    }
+
+    // Serilog keeps some scalars that System.Text.Json refuses to write. A refused value would make
+    // Serilog drop the whole record without a trace, so anything without a JSON form becomes text.
+    private static object? ToJsonScalar(object? value)
+    {
+        return value switch
+        {
+            double number when !double.IsFinite(number) => number.ToString(CultureInfo.InvariantCulture),
+            float number when !float.IsFinite(number) => number.ToString(CultureInfo.InvariantCulture),
+            // IConvertible covers strings, enums, DateTime and the numeric types.
+            null
+                or IConvertible
+                or DateTimeOffset
+                or DateOnly
+                or TimeOnly
+                or TimeSpan
+                or Guid
+                or Uri => value,
             _ => value.ToString(),
         };
     }
