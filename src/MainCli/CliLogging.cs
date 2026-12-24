@@ -174,10 +174,24 @@ public sealed class CliOutputSink(CliOutput output) : ILogEventSink
                 elementSelector: property => ToObject(property.Value),
                 StringComparer.Ordinal),
             DictionaryValue dictionary => dictionary.Elements.ToDictionary(
-                keySelector: pair => pair.Key.Value?.ToString() ?? string.Empty,
+                keySelector: pair => ToJsonKey(pair.Key.Value),
                 elementSelector: pair => ToObject(pair.Value),
                 StringComparer.Ordinal),
             _ => value.ToString(),
+        };
+    }
+
+    // The default text of a time leaves out its fractions or seconds, so different keys would collide.
+    private static string ToJsonKey(object? key)
+    {
+        return key switch
+        {
+            DateTime time => time.ToString("O", CultureInfo.InvariantCulture),
+            DateTimeOffset time => time.ToString("O", CultureInfo.InvariantCulture),
+            DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
+            TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
+            IFormattable formattable => formattable.ToString(format: null, CultureInfo.InvariantCulture),
+            _ => key?.ToString() ?? string.Empty,
         };
     }
 

@@ -75,6 +75,83 @@ public sealed class StructuredLogValueTests
                 .GetString());
     }
 
+    [Fact]
+    public void NestedValuesWithoutJsonFormAreWrittenAsText()
+    {
+        double[] values = [1.5, double.NaN];
+
+        var record = LogOne(logger => logger.LogInformation("Values {Values}", values));
+
+        var written = record.GetProperty("properties")
+            .GetProperty("Values");
+        Assert.Equal(
+            expected: 1.5,
+            actual: written[0]
+                .GetDouble());
+        Assert.Equal(
+            expected: "NaN",
+            actual: written[1]
+                .GetString());
+    }
+
+    public static TheoryData<object, string, string> TimeKeysWithinOneSecondOrMinute
+    {
+        get
+        {
+            var time = TimeOnly.MinValue;
+            var dateTime = DateTime.UnixEpoch;
+            var offsetTime = DateTimeOffset.UnixEpoch;
+            return new()
+            {
+                {
+                    new Dictionary<TimeOnly, int>
+                    {
+                        [time] = 1,
+                        [time.Add(TimeSpan.FromSeconds(30))] = 2,
+                    },
+                    "00:00:00.0000000", "00:00:30.0000000"
+                },
+                {
+                    new Dictionary<DateTime, int>
+                    {
+                        [dateTime] = 1,
+                        [dateTime.AddMilliseconds(5)] = 2,
+                    },
+                    "1970-01-01T00:00:00.0000000Z", "1970-01-01T00:00:00.0050000Z"
+                },
+                {
+                    new Dictionary<DateTimeOffset, int>
+                    {
+                        [offsetTime] = 1,
+                        [offsetTime.AddMilliseconds(5)] = 2,
+                    },
+                    "1970-01-01T00:00:00.0000000+00:00", "1970-01-01T00:00:00.0050000+00:00"
+                },
+            };
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(TimeKeysWithinOneSecondOrMinute))]
+    public void DictionaryKeysKeepTheirPrecision(
+        object dictionary,
+        string firstKey,
+        string secondKey)
+    {
+        var record = LogOne(logger => logger.LogInformation("Counts {Counts}", dictionary));
+
+        var counts = record.GetProperty("properties")
+            .GetProperty("Counts");
+        Assert.Equal(
+            expected: 1,
+            actual: counts.GetProperty(firstKey)
+                .GetInt32());
+        Assert.Equal(
+            expected: 2,
+            actual: counts.GetProperty(secondKey)
+                .GetInt32());
+    }
+
     private static JsonElement LogOne(Action<ILogger> log)
     {
         var output = new CliOutput(
