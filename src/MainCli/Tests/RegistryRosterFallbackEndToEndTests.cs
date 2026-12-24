@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using System.Globalization;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
@@ -169,7 +170,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
     private sealed class Harness : IAsyncDisposable
     {
         public ServiceProvider Provider { get; }
-        public HostScope<LoadedSchedule> Scope { get; }
+        public PlannedScope<LoadedSchedule> Scope { get; }
         public CourseId Course { get; }
         public GroupId Dj2502 { get; }
         public GroupId Dj2503 { get; }
@@ -177,7 +178,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
 
         private Harness(
             ServiceProvider provider,
-            HostScope<LoadedSchedule> scope,
+            PlannedScope<LoadedSchedule> scope,
             CourseId course,
             GroupId dj2502,
             GroupId dj2503,
@@ -343,8 +344,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
             {
                 TeacherName = NameHelper.Parse(TestProfiles.Owner),
             };
-            var scope = await HostScope<LoadedSchedule>.Open(
-                provider,
+            var scope = await provider.OpenScopeAsync<LoadedSchedule>(
                 inputs => inputs.Add(unusedSource)
                     .Add(owner),
                 CancellationToken.None);
@@ -375,8 +375,8 @@ public sealed class RegistryRosterFallbackEndToEndTests
             bool hasAttendanceSources = true,
             ILessonTopics? lessonTopics = null)
         {
-            var handler = Scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
-            var filter = Scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+            var handler = Scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
+            var filter = Scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
                 .Get();
             return handler.Plan(
                 new()
@@ -1041,8 +1041,8 @@ public sealed class RegistryRosterFallbackEndToEndTests
                 marks: ["a"]),
         ];
 
-        var handler = h.Scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
-        var filter = h.Scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+        var handler = h.Scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
+        var filter = h.Scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
             .Get();
         var diagnostics = new RegistrySyncDiagnostics();
         var planned = new List<RegistrySyncAction>();

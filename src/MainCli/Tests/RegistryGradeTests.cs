@@ -67,7 +67,7 @@ public sealed class RegistryGradeTests
     public async Task PreviewAndApplyReadFreshPlansUnderActualAccountLock()
     {
         await using var fake = new Fake();
-        var commands = new TestCommands(fake);
+        var commands = new RegistryFixture(fake, fake) { Grades = fake };
         using (var capture = new Capture())
         {
             Assert.Equal(
@@ -189,7 +189,7 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: exit,
-            actual: await new TestCommands(fake).ImportGrades(
+            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
                 new()
                 {
                     QuizId = "1",
@@ -248,7 +248,7 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 130,
-            actual: await new TestCommands(fake).ImportGrades(
+            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
                 new()
                 {
                     QuizId = "1",
@@ -330,7 +330,7 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: exit,
-            actual: await new TestCommands(fake).ImportGrades(
+            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
                 new()
                 {
                     QuizId = "1",
@@ -371,7 +371,7 @@ public sealed class RegistryGradeTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 6,
-            actual: await new TestCommands(fake).ImportGrades(
+            actual: await new RegistryFixture(fake, fake) { Grades = fake }.ImportGrades(
                 new()
                 {
                     QuizId = "1",
@@ -400,30 +400,14 @@ public sealed class RegistryGradeTests
     [Fact]
     public async Task RealPlannerMapsAndRoundsWithoutChangingOrSubmittingForm()
     {
-        var settings = await CliSettings.Load(new()
-        {
-            Profile = TestProfiles.Owner,
-        });
-        var scheduleSource = CliRuntime.ResolveSource(new()
-        {
-            NoCache = true,
-            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-        });
-        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleSourceLoaderOptions>(x =>
-        {
-            var loaderOptions = x;
-            loaderOptions.EnrichWithFullNames = false;
-        });
-        services.Configure<StudyYearOptions>(x =>
-        {
-            x.StudyYear = new(2025);
-            x.Semester = Semester.Sem2;
-        });
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
-        var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<CopyGradesFromMoodleForTestTaskHandler>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
+            });
+        var schedule = scope.Services.GetRequiredService<Schedule>();
         var lesson = schedule.EnumerateWeeklyLessons()
             .First(x =>
                 schedule.Get(x.Lesson.Groups[0]).QualificationType == QualificationType.Licenta);
@@ -494,7 +478,7 @@ public sealed class RegistryGradeTests
                 },
             ],
         };
-        var handler = scope.ServiceProvider.GetRequiredService<CopyGradesFromMoodleForTestTaskHandler>();
+        var handler = scope.Handler;
         var plan = await handler.Plan(new()
         {
             Quiz = quiz,
@@ -664,14 +648,7 @@ public sealed class RegistryGradeTests
         Assert.Equal(expected: 1, actual: navigator.Submissions);
     }
 
-    private sealed class TestCommands(Fake fake) : RegistryCommands
-    {
-        protected override IRegistryProvider CreateProvider() => fake;
-        protected override IRegistryGradePlanner CreateGradePlanner() => fake;
-        protected override IRegistryAccountLock CreateAccountLock() => fake;
-    }
-
-    private sealed class Fake : IRegistryProvider, IRegistrySession, IRegistryGradePlanner, IRegistryAccountLock
+    private sealed class Fake : FakeRegistrySession, IRegistryGradePlanner, IRegistryAccountLock
     {
         public int Plans;
         public int Submissions;
@@ -686,27 +663,13 @@ public sealed class RegistryGradeTests
         public bool Busy;
         public RegistryDestination? LockTarget;
 
-        public RegistryDestination Target { get; } =
+        public override RegistryDestination Target { get; } =
             new(Account: "actual-account", Destination: "https://registry.test/");
 
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token)
-        {
-            Disposed = false;
-            return Task.FromResult<IRegistrySession>(this);
-        }
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) =>
-            throw new InvalidOperationException("Wrong handler");
-
         public Task<RegistryGradePlan> Plan(
-            IRegistrySession session,
             string quizId,
             CancellationToken token)
         {
-            Assert.Same(expected: this, actual: session);
             Plans++;
             PlannedUnderLock = Held;
             if (PlanFailure is not null)
@@ -779,7 +742,7 @@ public sealed class RegistryGradeTests
             }
         }
 
-        public ValueTask DisposeAsync()
+        public override ValueTask DisposeAsync()
         {
             Disposed = true;
             if (DisposeFailure)

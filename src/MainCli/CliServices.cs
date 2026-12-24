@@ -28,6 +28,28 @@ public static class CliServices
         services.AddCommand<QueryFreeHoursCommand>();
         AddExports(services);
         AddGoogle(services);
+        AddRegistry(services);
+    }
+
+    private static void AddRegistry(IServiceCollection services)
+    {
+        services.AddInitialized<IRegistryConnection, RegistryConnector>();
+        // A navigator finds the schedule and its lookups through the service provider.
+        services.AddHiddenNeeds<RegistryConnector, LoadedSchedule>();
+        services.AddSingleton<IRegistryAccountLock, RegistryAccountLock>();
+        services.AddScoped<IRegistryLessonPlanner, RegistryLessonPlanner>();
+        services.AddCommand<RegistrySyncCommand>();
+        services.AddCommand<RegistryCleanupIntakeLabsCommand>();
+
+        services.AddScoped<IMoodleConnector, MoodleConnector>();
+        services.AddScoped<IRegistryGradePlanner, RegistryGradePlanner>();
+        services.AddCommand<RegistryImportGradesCommand>();
+
+        services.AddInitialized<RegistryHistoryClient, RegistryHistoryConnector>();
+        services.AddScoped<IRegistryHistoryProvider, RegistryHistoryProvider>();
+        services.AddScoped<IRegistryHistoryTopicsProvider, RegistryHistoryProvider>();
+        services.AddCommand<RegistryHistoryCommand>();
+        services.AddCommand<RegistryHistoryTopicsCommand>();
     }
 
     private static void AddGoogle(IServiceCollection services)

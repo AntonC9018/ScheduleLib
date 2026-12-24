@@ -239,17 +239,14 @@ public sealed class FreeHoursTests
     [Fact]
     public async Task ExistingTaskTextRenderingIsUnchanged()
     {
-        var scheduleSource = CliRuntime.ResolveSource(Source());
-        var services = CliRuntime.CreateServices(HandlerServices);
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<PrintFreeHoursOfGroupTaskHandler>(Source());
         var builder = new StringBuilder();
-        scope.ServiceProvider.GetRequiredService<PrintFreeHoursOfGroupTaskHandler>()
-            .Run(new()
-            {
-                Groups = ["IA2301", "M2301"],
-                StringBuilder = builder,
-            });
+        scope.Handler.Run(new()
+        {
+            Groups = ["IA2301", "M2301"],
+            StringBuilder = builder,
+        });
         string[] everyWeek =
         [
             "Luni:8:00-13:00", "Marţi:8:00-14:45,18:30-20:00", "Miercuri:8:00-9:30,13:15-20:00", "Joi:8:00-20:00",
@@ -459,13 +456,11 @@ public sealed class FreeHoursTests
     [Fact]
     public async Task CancellationDuringTheCalculationStopsTheHandler()
     {
-        var scheduleSource = CliRuntime.ResolveSource(Source());
-        var services = CliRuntime.CreateServices(HandlerServices);
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
-        var handler = scope.ServiceProvider.GetRequiredService<PrintFreeHoursOfGroupTaskHandler>();
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<PrintFreeHoursOfGroupTaskHandler>(Source());
+        var handler = scope.Handler;
 
-        var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
+        var schedule = scope.Services.GetRequiredService<Schedule>();
         var groupId = schedule.EnumerateGroups()
             .Single(x => x.Item.Name == "IA2301").Id;
         var lessons = schedule.EnumerateWeeklyLessons()
@@ -705,11 +700,5 @@ public sealed class FreeHoursTests
         string[] format = json ? ["--json"] : [];
         var groupOptions = groups.SelectMany(x => new[] { "--group", x });
         return ["query", "free-hours", .. format, .. CliTestHost.UncachedSource(dataDirectory), .. groupOptions];
-    }
-
-    private static void HandlerServices(IServiceCollection services)
-    {
-        AppConfiguration.ConfigureServices(services);
-        CliTestHost.FixtureSchedule(services);
     }
 }

@@ -7,7 +7,7 @@ public sealed class RegistryHistoryCommandTests
     public async Task MissingPrivateOutputConfigurationDoesNotOpenProvider()
     {
         var provider = new Provider();
-        var commands = new Commands(provider);
+        var commands = new RegistryHistoryFixture(provider);
         Assert.Equal(
             expected: 2,
             actual: await commands.History(
@@ -32,7 +32,7 @@ public sealed class RegistryHistoryCommandTests
             Console.SetOut(output);
             Assert.Equal(
                 expected: 0,
-                actual: await new Commands(new Provider()).History(
+                actual: await new RegistryHistoryFixture(new Provider()).History(
                     new()
                     {
                         Profile = "synthetic",
@@ -102,7 +102,7 @@ public sealed class RegistryHistoryCommandTests
             var provider = new Provider();
             Assert.Equal(
                 expected: 2,
-                actual: await new Commands(provider).History(
+                actual: await new RegistryHistoryFixture(provider).History(
                     new()
                     {
                         Profile = "synthetic",
@@ -140,7 +140,7 @@ public sealed class RegistryHistoryCommandTests
             var provider = new Provider();
             Assert.Equal(
                 expected: 2,
-                actual: await new Commands(provider).History(
+                actual: await new RegistryHistoryFixture(provider).History(
                     new()
                     {
                         Profile = "synthetic",
@@ -165,7 +165,7 @@ public sealed class RegistryHistoryCommandTests
         using var temp = new TestTempDirectory("registry-history-tests");
         var original = Console.Error;
         using var error = new StringWriter();
-        var commands = new Commands(new Provider
+        var commands = new RegistryHistoryFixture(new Provider
         {
             Fail = true,
         });
@@ -202,7 +202,7 @@ public sealed class RegistryHistoryCommandTests
         using var temp = new TestTempDirectory("registry-history-tests");
         var original = Console.Error;
         using var error = new StringWriter();
-        var commands = new Commands(new Provider
+        var commands = new RegistryHistoryFixture(new Provider
         {
             Bug = new InvalidOperationException(
                 "canary-bug",
@@ -249,7 +249,7 @@ public sealed class RegistryHistoryCommandTests
             Console.SetError(error);
             Assert.Equal(
                 expected: 5,
-                actual: await new Commands(new Provider
+                actual: await new RegistryHistoryFixture(new Provider
                 {
                     Failure = failure,
                 }).History(
@@ -285,7 +285,7 @@ public sealed class RegistryHistoryCommandTests
             Console.SetError(error);
             Assert.Equal(
                 expected: 5,
-                actual: await new Commands(
+                actual: await new RegistryHistoryFixture(
                     new Provider
                     {
                         Failure = RegistryHistoryFailure.AccessRejected,
@@ -328,7 +328,7 @@ public sealed class RegistryHistoryCommandTests
             Console.SetError(error);
             Assert.Equal(
                 expected: 5,
-                actual: await new Commands(
+                actual: await new RegistryHistoryFixture(
                     new Provider
                     {
                         Failure = RegistryHistoryFailure.MarkupContract,
@@ -363,15 +363,6 @@ public sealed class RegistryHistoryCommandTests
         }
     }
 
-    private sealed class Commands(Provider provider) : RegistryCommands
-    {
-        public DebugLogCapture Log { get; } = new();
-
-        protected override IRegistryHistoryProvider CreateHistoryProvider() => provider;
-
-        protected override Microsoft.Extensions.Logging.ILogger CreateFailureLogger(CliCommandContext context) => Log;
-    }
-
     private sealed class Provider : IRegistryHistoryProvider
     {
         public int Calls { get; private set; }
@@ -389,7 +380,6 @@ public sealed class RegistryHistoryCommandTests
         public int? StatusCode { get; init; }
 
         public Task<IReadOnlyList<RegistryHistoryYearSummary>> Discover(
-            SettingsArguments settings,
             string? year,
             CancellationToken token)
         {

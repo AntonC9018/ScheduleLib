@@ -27,7 +27,9 @@ public sealed class IntegrationTest
                      .GetAllMarkers()
                      .OrderBy(x => x.TeacherName.ToString()))
         {
-            await using var scope = await fixture.ServiceProvider.OpenMarkerScope(marker, CancellationToken.None);
+            await using var scope = await fixture.ServiceProvider.OpenScopeAsync<DataProvider>(
+                inputs => inputs.Add(marker),
+                CancellationToken.None);
             var config = scope.Handler.Get(LessonTopicsConfig.Key);
             list.Add(config);
         }
@@ -58,12 +60,10 @@ public sealed class IntegrationTest
             .Plan;
         Assert.Contains(expected: marker, collection: plan.Seeds);
 
-        static void SupplyNothing(ScopeInputs inputs)
+        async Task OpenWithoutMarker()
         {
+            await using var scope = await fixture.ServiceProvider.OpenScopeAsync<THandler>(CancellationToken.None);
         }
-
-        Task<HostScope<THandler>> OpenWithoutMarker() =>
-            HostScope<THandler>.Open(fixture.ServiceProvider, SupplyNothing, CancellationToken.None);
 
         var error = await Assert.ThrowsAsync<MissingSeedsException>(OpenWithoutMarker);
         Assert.Equal(expected: marker, actual: Assert.Single(error.Seeds));
@@ -80,12 +80,11 @@ public sealed class IntegrationTest
         {
             TeacherName = NameHelper.Parse("Curmanschii Anton"),
         };
-        await using var scope = await HostScope<LoadedSchedule>.Open(
-            fixture.ServiceProvider,
+        await using var scope = await fixture.ServiceProvider.OpenScopeAsync<LoadedSchedule>(
             inputs => inputs.Add(source)
                 .Add(teacher),
             cancellationToken);
-        var serviceProvider = scope.ServiceProvider;
+        var serviceProvider = scope.Services;
 
         var filteredSchedule = serviceProvider.GetRequiredService<LatestPeriodFilteredScheduleProvider>()
             .Get();

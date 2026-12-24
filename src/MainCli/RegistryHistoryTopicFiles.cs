@@ -27,7 +27,7 @@ internal static class RegistryHistoryTopicFiles
         string CourseMapping);
 
     public static async Task<RegistryHistoryTopicFilesResult> Save(
-        RegistryHistoryTopicDirectory directory,
+        RegistryHistoryDirectory directory,
         RegistryHistoryTopicsAnalysis analysis,
         CancellationToken token)
     {
@@ -148,7 +148,7 @@ internal static class RegistryHistoryTopicFiles
         snapshot.Groups.Any(group => group.Lessons.Any(IsExportableTopic));
 
     private static async Task WriteTopics(
-        RegistryHistoryTopicDirectory directory,
+        RegistryHistoryDirectory directory,
         string name,
         IReadOnlyList<RegistryHistoryTopic> lessons,
         CancellationToken token)
@@ -172,7 +172,7 @@ internal static class RegistryHistoryTopicFiles
     }
 
     private static async Task WriteInventory(
-        RegistryHistoryTopicDirectory directory,
+        RegistryHistoryDirectory directory,
         string name,
         RegistryHistoryTopicsAnalysis analysis,
         IReadOnlyList<RegistryHistoryTopicFileSource> sources,

@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
@@ -93,7 +94,7 @@ public sealed class RegistryLabDestinationTests
                 fixture,
                 navigator,
                 diagnostics);
-            var command = new Commands(provider);
+            var command = new RegistryFixture(provider);
             Assert.Equal(
                 expected: 0,
                 actual: await command.Sync(
@@ -179,34 +180,11 @@ public sealed class RegistryLabDestinationTests
             item => item.Kind == RegistrySyncDiagnosticKind.UnsafeRegistryLabCleanup);
     }
 
-    private sealed class Commands(Provider provider) : RegistryCommands
-    {
-        protected override IRegistryProvider CreateProvider() => provider;
-        protected override IRegistryAccountLock CreateAccountLock() => new NoopLock();
-    }
-
-    private sealed class NoopLock : IRegistryAccountLock, IAsyncDisposable
-    {
-        public Task<IAsyncDisposable> Acquire(RegistryDestination target, CancellationToken token)
-            => Task.FromResult<IAsyncDisposable>(this);
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private sealed class Provider(Fixture fixture, Navigator navigator, RegistrySyncDiagnostics diagnostics)
-        : IRegistryProvider, IRegistrySession
+        : FakeRegistrySession
     {
-        public RegistryDestination Target => new(Account: "synthetic-teacher", Destination: "https://registry.test/");
-        public IReadOnlyList<RegistrySyncDiagnostic> Diagnostics => diagnostics.Items;
-        public RegistrySyncDiagnostics LiveDiagnostics => diagnostics;
-
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token)
-            => Task.FromResult<IRegistrySession>(this);
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
+        public override RegistryDestination Target => new(Account: "synthetic-teacher", Destination: "https://registry.test/");
+        protected override Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
         {
             return fixture.Plan(
                 navigator,
@@ -214,7 +192,7 @@ public sealed class RegistryLabDestinationTests
                 explicitApply: true);
         }
 
-        public Task PlanIntakeLabCleanup(
+        public override Task PlanIntakeLabCleanup(
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
             CancellationToken token)
         {
@@ -224,8 +202,6 @@ public sealed class RegistryLabDestinationTests
                 onGroupPlanned,
                 token);
         }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     [Theory]
@@ -270,7 +246,7 @@ public sealed class RegistryLabDestinationTests
         Console.SetOut(output);
         try
         {
-            var exit = await new Commands(provider).CleanupIntakeLabs(
+            var exit = await new RegistryFixture(provider).CleanupIntakeLabs(
                 new(),
                 new()
                 {
@@ -421,7 +397,7 @@ public sealed class RegistryLabDestinationTests
         Console.SetOut(output);
         try
         {
-            var exit = await new Commands(provider).CleanupIntakeLabs(
+            var exit = await new RegistryFixture(provider).CleanupIntakeLabs(
                 new(),
                 new()
                 {
@@ -966,8 +942,7 @@ public sealed class RegistryLabDestinationTests
         {
             TeacherName = NameHelper.Parse(TestProfiles.Owner),
         };
-        await using var scope = await HostScope<LoadedSchedule>.Open(
-            provider,
+        await using var scope = await provider.OpenScopeAsync<LoadedSchedule>(
             inputs => inputs.Add(unusedSource)
                 .Add(owner),
             CancellationToken.None);
@@ -1006,8 +981,8 @@ public sealed class RegistryLabDestinationTests
         var attendance = attendanceBuilder.Build();
 
         var diagnostics = new RegistrySyncDiagnostics();
-        var handler = scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
-        var lessonFilterProvider = scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>();
+        var handler = scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
+        var lessonFilterProvider = scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>();
         var lessonFilter = lessonFilterProvider.Get();
         var plan = await handler.Plan(
             new()
@@ -1759,14 +1734,14 @@ public sealed class RegistryLabDestinationTests
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);
 
         private readonly ServiceProvider _provider;
-        private readonly HostScope<LoadedSchedule> _scope;
+        private readonly PlannedScope<LoadedSchedule> _scope;
         private readonly CourseId _course;
         private readonly LessonGroups _parents;
         private readonly GroupPartitionKey _partition = Partition;
 
         private Fixture(
             ServiceProvider provider,
-            HostScope<LoadedSchedule> scope,
+            PlannedScope<LoadedSchedule> scope,
             CourseId course,
             LessonGroups parents)
         {
@@ -1960,8 +1935,7 @@ public sealed class RegistryLabDestinationTests
             {
                 TeacherName = NameHelper.Parse(TestProfiles.Owner),
             };
-            var scope = await HostScope<LoadedSchedule>.Open(
-                provider,
+            var scope = await provider.OpenScopeAsync<LoadedSchedule>(
                 inputs => inputs.Add(unusedSource)
                     .Add(owner),
                 CancellationToken.None);
@@ -2054,7 +2028,7 @@ public sealed class RegistryLabDestinationTests
             StudentAttendanceList? attendance = null,
             ILessonTopics? topics = null)
         {
-            return _scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+            return _scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
                 .Plan(
                     new()
                     {
@@ -2065,7 +2039,7 @@ public sealed class RegistryLabDestinationTests
                         Semester = Semester.Sem1,
                         Diagnostics = diagnostics,
                         LessonFilter =
-                            _scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+                            _scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
                                 .Get(),
                     },
                     explicitApply: explicitApply);
@@ -2077,7 +2051,7 @@ public sealed class RegistryLabDestinationTests
             StudentAttendanceList attendance,
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> callback)
         {
-            return _scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+            return _scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
                 .PlanGroups(
                     new()
                     {
@@ -2088,7 +2062,7 @@ public sealed class RegistryLabDestinationTests
                         Semester = Semester.Sem1,
                         Diagnostics = diagnostics,
                         LessonFilter =
-                            _scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+                            _scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
                                 .Get(),
                     },
                     callback);
@@ -2101,7 +2075,7 @@ public sealed class RegistryLabDestinationTests
                 .ConfigureValue(config => config.ExtraLessonInstanceAction = ExtraLessonInstanceAction.Delete);
             Assert.Equal(
                 expected: ExtraLessonInstanceAction.Delete,
-                actual: _scope.ServiceProvider
+                actual: _scope.Services
                     .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .ExtraLessonInstanceAction);
@@ -2134,7 +2108,7 @@ public sealed class RegistryLabDestinationTests
                         },
                     ]);
             Assert.Single(
-                _scope.ServiceProvider
+                _scope.Services
                     .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .Assessments);
@@ -2227,11 +2201,11 @@ public sealed class RegistryLabDestinationTests
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
             CancellationToken token)
         {
-            return _scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+            return _scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
                 .PlanIntakeLabCleanup(
                     navigator,
                     Semester.Sem1,
-                    _scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+                    _scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
                         .Get(),
                     diagnostics,
                     onGroupPlanned,

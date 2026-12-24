@@ -2,11 +2,11 @@ using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Cli;
 
-public sealed class RegistryHistoryTopicDirectory
+public sealed class RegistryHistoryDirectory
 {
     private readonly string _path;
 
-    public RegistryHistoryTopicDirectory(string path)
+    public RegistryHistoryDirectory(string path)
     {
         _path = Path.GetFullPath(path);
         Validate();

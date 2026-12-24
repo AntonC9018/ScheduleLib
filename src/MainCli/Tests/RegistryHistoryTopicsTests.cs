@@ -276,14 +276,14 @@ public sealed class RegistryHistoryTopicsTests
                         1,
                         @group: "raw ambiguous group"),
                 ]);
-            var first = await new RegistryHistoryTopicDirectory(directory).Save(
+            var first = await new RegistryHistoryDirectory(directory).Save(
                 new RegistryHistoryTopicsAnalysis(
                     [],
                     [],
                     selection),
                 default);
             var original = await File.ReadAllTextAsync(Path.Combine(directory, first.InventoryFile));
-            var second = await new RegistryHistoryTopicDirectory(directory).Save(
+            var second = await new RegistryHistoryDirectory(directory).Save(
                 new RegistryHistoryTopicsAnalysis(
                     [],
                     [],
@@ -533,7 +533,7 @@ public sealed class RegistryHistoryTopicsTests
         var directory = Path.Combine(temp.Path, ".registry-history");
         try
         {
-            var result = await new RegistryHistoryTopicDirectory(directory).Save(
+            var result = await new RegistryHistoryDirectory(directory).Save(
                 analysis,
                 default);
             Assert.Equal(expected: 2, actual: result.CsvFiles.Count);
@@ -585,7 +585,7 @@ public sealed class RegistryHistoryTopicsTests
         var directory = Path.Combine(temp.Path, ".registry-history");
         try
         {
-            var result = await new RegistryHistoryTopicDirectory(directory).Save(
+            var result = await new RegistryHistoryDirectory(directory).Save(
                 analysis,
                 default);
             Assert.Equal(expected: 4, actual: result.CsvFiles.Count);
@@ -826,7 +826,7 @@ public sealed class RegistryHistoryTopicsTests
                 "2025/26",
                 [new(course, historical)],
                 []);
-            var result = await new RegistryHistoryTopicDirectory(directory).Save(
+            var result = await new RegistryHistoryDirectory(directory).Save(
                 new RegistryHistoryTopicsAnalysis(
                     [],
                     [],

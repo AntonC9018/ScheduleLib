@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -58,7 +59,7 @@ public sealed class IntegrationTestHelper : IAsyncDisposable
     private readonly ServiceProvider _rootServiceProvider;
     public CancellationToken CancellationToken;
     private readonly CancellationTokenSource _cts;
-    private HostScope<LoadedSchedule>? _scope;
+    private PlannedScope<LoadedSchedule>? _scope;
 
     public IServiceProvider ServiceProvider
     {
@@ -68,14 +69,14 @@ public sealed class IntegrationTestHelper : IAsyncDisposable
             {
                 throw new InvalidOperationException("Initialize the schedule first.");
             }
-            return _scope.ServiceProvider;
+            return _scope.Services;
         }
     }
 
     public async Task InitializeSchedule()
     {
         var source = new ScheduleSource(DataDirectory: "data", UseCache: false);
-        _scope = await _rootServiceProvider.OpenScheduleScope(source, CancellationToken);
+        _scope = await _rootServiceProvider.OpenScopeAsync<LoadedSchedule>(inputs => inputs.Add(source), CancellationToken);
     }
 
     public IntegrationTestHelper(

@@ -87,6 +87,12 @@ internal static class CliTestHost
         });
     }
 
+    public static SourceArguments FixtureSource => new()
+    {
+        NoCache = true,
+        DataDirectory = FixturesDirectory,
+    };
+
     public static string[] UncachedSource(string? dataDirectory = null) =>
         ["--no-cache", "--data-dir", dataDirectory ?? FixturesDirectory];
 }
