@@ -1,10 +1,10 @@
 # Formatting and analyzer review
 
 The [candidate history](evidence/codingrules-candidates.md),
-[coverage ledger](evidence/codingrules-coverage-ledger.md) and
-[validation record](evidence/codingrules-adoption-validation.md) distinguish automatic layout
-from manual architectural review. CleanupCode remains necessary for capabilities
-the package-only workflow does not replace.
+[analyzer checklist](evidence/codingrules-coverage-ledger.md) and
+[validation record](evidence/codingrules-adoption-validation.md) show what the rules check and what
+is left to review. CleanupCode remains necessary for capabilities the package-only workflow does
+not replace.
 
 Run the formatter from any directory using Bash (or Git Bash on Windows):
 
