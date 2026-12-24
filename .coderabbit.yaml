@@ -12,4 +12,3 @@ reviews:
     - "!**/*.snap"
     - "!**/dist/**"
     - "!**/generated/**"
-    - "!src/MainCli/Tests/**"
