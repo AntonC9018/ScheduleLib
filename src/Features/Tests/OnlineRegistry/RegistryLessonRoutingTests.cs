@@ -1469,13 +1469,11 @@ public sealed class RegistryLessonRoutingTests
         Assert.True(routed[sharedLink.Uri].ContainsKey(lecture));
         Assert.Equal(
             expected: [ia2403, ia2404],
-            actual: routed[sharedLink.Uri][lecture].Ordered()
-                .ToArray());
+            actual: routed[sharedLink.Uri][lecture].Ordered().ToArray());
         Assert.True(routed[i2402Link.Uri].ContainsKey(lecture));
         Assert.Equal(
             expected: [i2402],
-            actual: routed[i2402Link.Uri][lecture].Ordered()
-                .ToArray());
+            actual: routed[i2402Link.Uri][lecture].Ordered().ToArray());
         Assert.Empty(routed[ia2403Link.Uri]);
         Assert.Empty(routed[ia2404Link.Uri]);
     }
@@ -1603,21 +1601,18 @@ public sealed class RegistryLessonRoutingTests
         Assert.True(routed[firstLink.Uri].ContainsKey(seminar));
         Assert.Equal(
             expected: [first],
-            actual: routed[firstLink.Uri][seminar].Ordered()
-                .ToArray());
+            actual: routed[firstLink.Uri][seminar].Ordered().ToArray());
         Assert.True(routed[sharedLink.Uri].ContainsKey(seminar));
         Assert.Equal(
             expected: [second],
-            actual: routed[sharedLink.Uri][seminar].Ordered()
-                .ToArray());
+            actual: routed[sharedLink.Uri][seminar].Ordered().ToArray());
 
         // Prelegere: shared list wins for both parents; individual list suppressed.
         Assert.False(routed[firstLink.Uri].ContainsKey(prelegere));
         Assert.True(routed[sharedLink.Uri].ContainsKey(prelegere));
         Assert.Equal(
             expected: [first, second],
-            actual: routed[sharedLink.Uri][prelegere].Ordered()
-                .ToArray());
+            actual: routed[sharedLink.Uri][prelegere].Ordered().ToArray());
     }
 
     [Fact]
