@@ -1,7 +1,8 @@
-# Registry synchronization decisions
+# Registry synchronization
 
-Owner decisions agreed on 2026-10-14. GitHub issues are the authoritative task
-and implementation status records; this document preserves the agreed behavior.
+- **Status:** accepted 2026-10-14, with the later changes dated below; implemented.
+- **Scope:** which registry lists receive a lesson, how attendance and lesson changes map onto
+  them, and how topic manifests are scoped.
 
 ## Lecture destinations (#234, #235)
 
@@ -12,15 +13,10 @@ and implementation status records; this document preserves the agreed behavior.
   use the shared list plus individual destinations for the remaining audience.
 - RVA Romanian lectures for IA2401 and IA2402 belong in `IA24(RVA)`.
   Russian lectures for IA2403 and IA2404 belong in `IA2403(RVA)ru` and
-  `IA2404(RVA)ru`. Those Russian lists retain their lectures. The earlier
-  proposal to put both languages in the unsuffixed list is superseded.
+  `IA2404(RVA)ru`. Those Russian lists retain their lectures.
 - SAWM Romanian lectures belong in the joint `I_IA24(SAWM)` list. Russian
   lectures use `IA24(SAWM)ru` and the appropriate I-faculty Russian lists by
-  audience. No coordinator or roster confirmation remains necessary for this
-  routing decision; #234 already records the teacher confirmation.
-- Validate the routing with no cross-paired dates or duplicate audience
-  coverage. RVA topic backfill remains separate in #239 and uses the historical
-  mining result, not the incorrectly paired live registry text.
+  audience. The teacher confirmed this in #234.
 
 ## Cross-list lab fallback for split rosters
 
@@ -79,12 +75,6 @@ guidance for missing language-subgroup lists such as `DJ2502(en)`):
 - A confirmed matching extra lesson or reschedule resolves the unmatched-date
   warning. Suggestions with multiple plausible originals remain suggestions.
 
-The design is settled. Implementation follow-up [#245](https://github.com/AntonC9018/ScheduleLib/issues/245)
-covers automatic mixed-sheet binding, the associated teacher-change behavior
-and regression coverage;
-the existing workbook settings in [attendance-import.md](attendance-import.md)
-describe current behavior, not all of this target behavior.
-
 ## Topic manifest partitions (#233)
 
 Keep the existing schema. Use separate manifest entries referencing the same CSV
@@ -96,37 +86,4 @@ specializations. Specifying `specialization: DezvoltareaAplicatiilor` excludes
 unrestricted lessons; `wholeGroupOnly: true` excludes specialization lessons.
 Removing only the specialization field while retaining `wholeGroupOnly` does
 not broaden the entry to every partition. Other course/group/semester filters
-still apply. General manifest repetition remains a separate concern in #218.
-
-The local SAWM manifest was consolidated to one entry without partition filters
-after confirming that its schedule only used whole-group and DA partitions.
-The original verification reported successful configuration validation and
-1,818 identical before/after topic lookups. This was a private local data
-change, not a repository change; its data is not committed here.
-
-## Handoff and validation boundaries
-
-The working branch was clean and already pushed when this decision recovery
-started. There was no uncommitted source work from the discussion to recover.
-This commit records decisions; it does not implement the remaining features or
-apply registry/CSV changes.
-
-- #234/#235 still require implementation and preview validation of the agreed
-  routing. The design decision itself is no longer a blocker.
-  `CombinedMissingLanguageCanResolveRomanianParents` already provides partial
-  combined-label coverage. `RegistryLessonRouting.Prioritize` still sends
-  non-Lab lessons to every eligible destination, so shared-lecture suppression
-  remains an implementation gap.
-- #232's planning acceptance is satisfied; implementation is tracked separately.
-  #233's proposed schema extension is declined in favor of existing behavior.
-- #239's deferred data changes, #231's source authoring, #238's Unity coverage
-  and #236's owner-deferred triage remain separate unfinished work under #240.
-- The discussion's analyzer result (2,652 warnings, zero errors) was historical,
-  not a fresh build result. Subsequent adoption and validation are documented
-  in [codingrules-adoption-validation.md](evidence/codingrules-adoption-validation.md);
-  do not reopen completed adoption based on the older result. Remaining coverage, manual
-  fixes and policies are tracked in #229, #230 and #244. #228 tracks the
-  separately known registry error-logging failure.
-
-No live registry apply, topic CSV reconciliation, package publication, or new
-feature implementation is performed by this documentation handoff.
+still apply.

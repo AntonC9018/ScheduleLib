@@ -16,7 +16,7 @@ python3 build/use-codingrules-candidate.py <candidate-directory>/Anton.CodingRul
   `NuGet.Config` source `artifacts/local-feed` must exist (an empty directory suffices).
 - The published NuGet.org 0.1.0 does not satisfy current sources: annotations such as
   `ExternalSignature` require an adopted candidate. Record each adopted candidate's commit and
-  hash in the [candidate history](../evidence/codingrules-candidates.md).
+  hash in the message of the commit that adopts it.
 - The script never packs, publishes, switches branches, edits another checkout or modifies the
   machine's global NuGet cache.
 - It creates an ignored root `NuGet.Config` and a feed/cache under ignored
@@ -40,10 +40,5 @@ python3 build/use-codingrules-candidate.py <candidate-directory>/Anton.CodingRul
 - Validation keeps NU1902/NU1903 advisories visible with a command-scoped exception:
   `WarningsNotAsErrors='NU1902;NU1903'`. No permanent audit exception or dependency change is
   part of adoption.
-
-## Links
-
-- [Adoption validation](../evidence/codingrules-adoption-validation.md) and
-  [candidate history](../evidence/codingrules-candidates.md).
 
 [244]: https://github.com/AntonC9018/ScheduleLib/issues/244

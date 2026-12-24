@@ -28,7 +28,6 @@ fixer that satisfies a rule while hurting readability defeats the rule's purpose
 
 ## Links
 
-- [Rollout evidence](../evidence/analyzer-rollout.md).
 - [Candidate adoption](codingrules-candidate-adoption.md).
 
 [227]: https://github.com/AntonC9018/ScheduleLib/issues/227

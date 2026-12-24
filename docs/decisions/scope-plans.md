@@ -108,5 +108,5 @@ and why, is recorded [with the package][record]. This record covers what Schedul
 [282]: https://github.com/AntonC9018/ScheduleLib/issues/282
 [247]: https://github.com/AntonC9018/ScheduleLib/issues/247
 [283]: https://github.com/AntonC9018/ScheduleLib/issues/283
-[research]: ../context-dependent-dependencies.md
+[research]: https://github.com/AntonC9018/ScheduleLib/blob/0aae59ee84867339d83e1a8403f79f40946dd7b5/docs/context-dependent-dependencies.md
 [record]: https://github.com/AntonC9018/Utilities/blob/main/docs/decisions/scope-plans.md

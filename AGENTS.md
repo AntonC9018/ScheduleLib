@@ -10,7 +10,11 @@ reviewing duplication, messages or exceptions, or configuring builders.
 - **Tasks:** use [GitHub Issues](https://github.com/AntonC9018/ScheduleLib/issues) for all shared project work. See [docs/task-management.md](docs/task-management.md) for the `gh` workflow, dependencies, and agent coordination.
 - **CodingRules analyzer:** `Anton.CodingRules` is pinned in `Directory.Build.props` and restored from `nuget.org`.
 - **Code style:** see [.agents/coding-standards.md](.agents/coding-standards.md).
-- **Project knowledge:** see [docs/development-notes.md](docs/development-notes.md) for durable technical findings.
+- **Documentation:** record decisions as ADRs in [docs/decisions](docs/decisions/README.md). Don't
+  add development notes, plans, evidence or verification reports: the Git history and the issues
+  hold them. Comment code only for outside context that the code and the ADRs don't show.
+- **Tests:** set `DiffEngine_Disabled=true`, so that snapshot mismatches fail without opening a diff
+  viewer.
 
 ## Non-Interactive Shell Commands
 
