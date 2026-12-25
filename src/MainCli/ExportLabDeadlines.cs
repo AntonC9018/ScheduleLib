@@ -111,7 +111,7 @@ public sealed class LabDeadlinesWorkbook(
     private FilteredSchedule SelectLabs()
     {
         var profile = settings.Profile;
-        if (TeacherProfileScheduleLookup.Find(lookup, teacherConfig.TeacherName) is not { } teacherId)
+        if (TeacherProfileScheduleLookup.Find(lookup, teacherConfig.RequireTeacherName()) is not { } teacherId)
         {
             throw new ProfileAbsentFromScheduleException(profile);
         }

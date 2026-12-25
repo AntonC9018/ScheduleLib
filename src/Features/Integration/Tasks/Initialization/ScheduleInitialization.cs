@@ -19,7 +19,7 @@ public sealed partial class CurrentTeacherIdProvider
     {
         var teacherConfig = _configProvider.Get();
         Debug.Assert(teacherConfig != null);
-        var teacherName = teacherConfig.TeacherName;
+        var teacherName = teacherConfig.RequireTeacherName();
         return TeacherProfileScheduleLookup.Find(_lookup, teacherName)
             ?? throw new SelectedTeacherAbsentFromScheduleException(teacherName);
     }

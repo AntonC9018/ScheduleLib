@@ -938,7 +938,7 @@ public sealed class RegistryLabDestinationTests
         var unusedSource = new ScheduleSource(DataDirectory: AppContext.BaseDirectory);
         var owner = new TeacherLayerConfig
         {
-            Name = NameHelper.Parse(TestProfiles.Owner),
+            TeacherName = NameHelper.Parse(TestProfiles.Owner),
         };
         await using var scope = await provider.OpenScopeAsync<LoadedSchedule>(
             inputs => inputs.Add(unusedSource)
@@ -1969,7 +1969,7 @@ public sealed class RegistryLabDestinationTests
             var unusedSource = new ScheduleSource(DataDirectory: AppContext.BaseDirectory);
             var owner = new TeacherLayerConfig
             {
-                Name = NameHelper.Parse(TestProfiles.Owner),
+                TeacherName = NameHelper.Parse(TestProfiles.Owner),
             };
             var scope = await provider.OpenScopeAsync<LoadedSchedule>(
                 inputs => inputs.Add(unusedSource)

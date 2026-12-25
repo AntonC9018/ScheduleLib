@@ -342,7 +342,7 @@ public sealed class RegistryRosterFallbackEndToEndTests
             var unusedSource = new ScheduleSource(DataDirectory: AppContext.BaseDirectory);
             var owner = new TeacherLayerConfig
             {
-                Name = NameHelper.Parse(TestProfiles.Owner),
+                TeacherName = NameHelper.Parse(TestProfiles.Owner),
             };
             var scope = await provider.OpenScopeAsync<LoadedSchedule>(
                 inputs => inputs.Add(unusedSource)

@@ -14,6 +14,6 @@ public sealed partial class CurrentUserNameProvider
         var teacher = _configProvider.Get<TeacherLayerConfig>();
         Debug.Assert(teacher != null);
         // Could cache this
-        return teacher.TeacherName.ToString();
+        return teacher.RequireTeacherName().ToString();
     }
 }

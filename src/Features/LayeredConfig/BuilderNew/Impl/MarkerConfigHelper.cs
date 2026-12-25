@@ -23,7 +23,6 @@ public static class MarkerConfigExtension
         {
             options.Converters.Add(new NameJsonConverter());
             options.Converters.Add(new ConfigColorConverter());
-            options.TypeInfoResolverChain.Add(GoogleJsonContext.Default);
         });
     }
 
@@ -141,7 +140,7 @@ public sealed class MarkerDataHelper : MarkerDataHelperBase<TeacherLayerConfig>
                 return false;
             }
 
-            if (existing.TeacherName.Equals(scoped.TeacherName))
+            if (existing.RequireTeacherName().Equals(scoped.RequireTeacherName()))
             {
                 return true;
             }

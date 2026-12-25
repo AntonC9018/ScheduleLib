@@ -196,7 +196,7 @@ public sealed class ManifestLessonTopicSourceDefinition : LessonTopicSourceDefin
     public ILessonTopicSource Create(IServiceProvider sp)
     {
         var configProvider = sp.GetRequiredService<DataProvider>();
-        var teacherName = configProvider.Get<TeacherLayerConfig>()!.TeacherName;
+        var teacherName = configProvider.Get<TeacherLayerConfig>()!.RequireTeacherName();
         if (Path == null)
         {
             var manifestDirectoriesConfig = sp.GetRequiredService<IOptions<ManifestDirectoriesOptions>>().Value;

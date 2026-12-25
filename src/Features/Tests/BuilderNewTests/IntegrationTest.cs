@@ -25,7 +25,7 @@ public sealed class IntegrationTest
         var list = new List<LessonTopicsConfig?>();
         foreach (var marker in fixture.ConfigBuilder
                      .GetAllMarkers()
-                     .OrderBy(x => x.TeacherName.ToString()))
+                     .OrderBy(x => x.RequireTeacherName().ToString()))
         {
             await using var scope = await fixture.ServiceProvider.OpenScopeAsync<DataProvider>(
                 inputs => inputs.Add(marker),
@@ -78,7 +78,7 @@ public sealed class IntegrationTest
         var source = new ScheduleSource(DataDirectory: "data");
         var teacher = new TeacherLayerConfig
         {
-            Name = NameHelper.Parse("Curmanschii Anton"),
+            TeacherName = NameHelper.Parse("Curmanschii Anton"),
         };
         await using var scope = await fixture.ServiceProvider.OpenScopeAsync<LoadedSchedule>(
             inputs => inputs.Add(source)

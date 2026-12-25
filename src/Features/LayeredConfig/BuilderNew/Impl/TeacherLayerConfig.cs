@@ -10,9 +10,18 @@ namespace ScheduleLib.Application.Config;
 [LayeredData]
 public sealed partial record class TeacherLayerConfig
 {
-    public Name? Name { get; init; }
+    /// <summary>Null in a scope that has no selected teacher.</summary>
+    public Name? TeacherName { get; init; }
 
-    public Name TeacherName => Name ?? throw new TeacherLayerConfigMissingException();
+    public Name RequireTeacherName()
+    {
+        if (TeacherName is { } ret)
+        {
+            return ret;
+        }
+
+        throw new TeacherLayerConfigMissingException();
+    }
 }
 
 public partial class Extensions
@@ -27,7 +36,7 @@ public partial class Extensions
             var layerBuilder = builder.AddLayer(LayerKeys.TeacherLayerKey);
             var marker = new TeacherLayerConfig
             {
-                Name = name,
+                TeacherName = name,
             };
             layerBuilder.Builder<TeacherLayerConfig>()
                 .Enable()
