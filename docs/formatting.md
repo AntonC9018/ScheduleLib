@@ -16,8 +16,8 @@ build/format.sh --project src/MainCli/MainCli.csproj
 build/format.sh --check --project src/MainCli/MainCli.csproj
 
 # Also apply/check the package's A1/A2/A3/A12 formatting-style fixes.
-build/format.sh --style --project src/MainCli/MainCli.csproj --path src/MainCli/Commands.Auth.cs
-build/format.sh --style --check --project src/MainCli/MainCli.csproj --path src/MainCli/Commands.Auth.cs
+build/format.sh --style --project src/MainCli/MainCli.csproj --path src/MainCli/AuthCommands.cs
+build/format.sh --style --check --project src/MainCli/MainCli.csproj --path src/MainCli/AuthCommands.cs
 
 # Include tests in the CLI slice, or narrow a solution run to selected paths.
 build/format.sh --project src/MainCli/Tests/MainCli.Tests.csproj

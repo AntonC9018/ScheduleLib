@@ -48,7 +48,7 @@ public sealed class CliHostTeardownTests
     }
 
     /// <summary>
-    /// Only the command's own context reports to the run: another context started in the same run,
+    /// Only the command's own context reports to the run: a context of another run, started
     /// here just before the command, does not receive the teardown failure.
     /// </summary>
     [Fact]
@@ -66,8 +66,9 @@ public sealed class CliHostTeardownTests
             {
                 Jsonl = true,
             };
-            using (var other = new CliCommandContext("other", arguments, CancellationToken.None))
+            using (var otherRun = new CliRun())
             {
+                using var other = otherRun.CreateContext("other", arguments, CancellationToken.None);
                 _ = other.Start();
             }
             return next(context);

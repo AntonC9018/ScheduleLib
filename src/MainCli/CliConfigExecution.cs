@@ -4,20 +4,9 @@ using ScheduleLib.Application.Core;
 
 namespace ScheduleLib.Cli;
 
-internal sealed record ConfigEditRequest(
-    string Verb,
-    string Key,
-    string? Value,
-    ConfigScopeArguments Scope,
-    SettingsArguments Settings,
-    ResultArguments Output,
-    CancellationToken CancellationToken,
-    string? Item = null);
-
 internal readonly record struct ConfigFinishRequest<T>(
     CliCommandContext Context,
-    int Exit,
-    string[] Errors,
+    CliFailure Outcome,
     T Data,
     string Verb);
 
@@ -47,6 +36,7 @@ internal static class CliConfigExecution
         return error switch
         {
             OperationCanceledException => new(CliExit.Cancelled, ["Cancelled."]),
+            CommandFailureException e => new(e.ExitCode, [e.Message]),
             JsonException e => new(CliExit.InvalidConfiguration, [e.Message]),
             DirectoryNotFoundException e => new(CliExit.InvalidConfiguration, [e.Message]),
             LocalOperationBusyException e => new(CliExit.Busy, [e.Message]),
@@ -61,7 +51,7 @@ internal static class CliConfigExecution
         [NotNullWhen(true)] out IReadOnlyList<string>? profiles)
     {
         profiles = null;
-        if (request.Exit != CliExit.Success)
+        if (request.Outcome.ExitCode != CliExit.Success)
         {
             return false;
         }
@@ -83,8 +73,7 @@ internal static class CliConfigExecution
     internal static int Finish<T>(ConfigFinishRequest<T> request)
     {
         var context = request.Context;
-        var exit = request.Exit;
-        var errors = request.Errors;
+        var (exit, errors) = request.Outcome;
         var data = request.Data;
         var cli = context.Output;
         var status = CliCommandContext.Status(exit);

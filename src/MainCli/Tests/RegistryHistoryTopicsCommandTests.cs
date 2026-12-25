@@ -9,7 +9,7 @@ public sealed class RegistryHistoryTopicsCommandTests
         var provider = new Provider();
         Assert.Equal(
             expected: 2,
-            actual: await new Commands(provider).HistoryTopics(
+            actual: await new RegistryHistoryFixture(topics: provider).HistoryTopics(
                 new()
                 {
                     Profile = "synthetic",
@@ -31,7 +31,7 @@ public sealed class RegistryHistoryTopicsCommandTests
             Console.SetOut(output);
             Assert.Equal(
                 expected: 0,
-                actual: await new Commands(new Provider()).HistoryTopics(
+                actual: await new RegistryHistoryFixture(topics: new Provider()).HistoryTopics(
                     new()
                     {
                         Profile = "synthetic",
@@ -107,7 +107,7 @@ public sealed class RegistryHistoryTopicsCommandTests
             var provider = new Provider();
             Assert.Equal(
                 expected: 2,
-                actual: await new Commands(provider).HistoryTopics(
+                actual: await new RegistryHistoryFixture(topics: provider).HistoryTopics(
                     new()
                     {
                         Profile = "synthetic",
@@ -132,7 +132,7 @@ public sealed class RegistryHistoryTopicsCommandTests
         using var temp = new TestTempDirectory("registry-history-tests");
         var original = Console.Error;
         using var error = new StringWriter();
-        var commands = new Commands(new Provider
+        var commands = new RegistryHistoryFixture(topics: new Provider
         {
             Fail = true,
         });
@@ -177,7 +177,7 @@ public sealed class RegistryHistoryTopicsCommandTests
             Console.SetError(error);
             Assert.Equal(
                 expected: 5,
-                actual: await new Commands(new Provider
+                actual: await new RegistryHistoryFixture(topics: new Provider
                 {
                     Diagnostic = RegistryHistoryDiagnostic.TopicTable,
                 })
@@ -211,15 +211,6 @@ public sealed class RegistryHistoryTopicsCommandTests
         }
     }
 
-    private sealed class Commands(Provider provider) : RegistryCommands
-    {
-        public DebugLogCapture Log { get; } = new();
-
-        protected override IRegistryHistoryTopicsProvider CreateHistoryTopicsProvider() => provider;
-
-        protected override Microsoft.Extensions.Logging.ILogger CreateFailureLogger(CliCommandContext context) => Log;
-    }
-
     private sealed class Provider : IRegistryHistoryTopicsProvider
     {
         public int Calls { get; private set; }
@@ -228,7 +219,7 @@ public sealed class RegistryHistoryTopicsCommandTests
 
         public RegistryHistoryDiagnostic Diagnostic { get; init; } = RegistryHistoryDiagnostic.None;
 
-        public Task<RegistryHistoryTopicsAnalysis> DiscoverTopics(SettingsArguments settings, CancellationToken token)
+        public Task<RegistryHistoryTopicsAnalysis> DiscoverTopics(CancellationToken token)
         {
             Calls++;
             if (Diagnostic != RegistryHistoryDiagnostic.None)

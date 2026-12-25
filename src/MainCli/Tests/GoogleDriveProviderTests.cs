@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using System.Net;
 using System.Text;
 using Google.Apis.Auth.OAuth2;
@@ -740,7 +741,7 @@ public sealed class GoogleDriveProviderTests
         {
             Console.SetOut(stdout);
             Console.SetError(stderr);
-            var actual = await new DriveSyncTests.FixtureDrive(provider).Publish(
+            var actual = await new DriveFixture(provider).Publish(
                 new()
                 {
                     NoCache = true,
@@ -1093,7 +1094,7 @@ public sealed class GoogleDriveProviderTests
             Console.SetError(stderr);
             Assert.Equal(
                 expected: exit,
-                actual: await new DriveSyncTests.FixtureDrive(provider).Publish(
+                actual: await new DriveFixture(provider).Publish(
                     new()
                     {
                         NoCache = true,
@@ -1251,11 +1252,23 @@ public sealed class GoogleDriveProviderTests
         }
     }
 
+    private sealed class RejectingSettings : IInitializer<ResolvedSettings>
+    {
+        public ValueTask<ResolvedSettings> InitializeAsync(CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The settings were loaded.");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("\0")]
-    public async Task InvalidOutputPathFailsBeforeScheduleOrAuthentication(string path)
+    public async Task InvalidOutputPathFailsBeforeSettingsScheduleOrAuthentication(string path)
     {
+        void RejectSettings(IServiceCollection services)
+        {
+            services.RemoveScopeValue<ResolvedSettings>();
+            services.AddInitialized<ResolvedSettings, RejectingSettings>();
+        }
+
         var original = Console.Out;
         using var stdout = new StringWriter();
         try
@@ -1263,7 +1276,7 @@ public sealed class GoogleDriveProviderTests
             Console.SetOut(stdout);
             Assert.Equal(
                 expected: 2,
-                actual: await new UninitializedDrive().Publish(
+                actual: await new DriveFixture(null, RejectSettings).Publish(
                     new()
                     {
                         DataDirectory = "missing-source",
@@ -1290,12 +1303,6 @@ public sealed class GoogleDriveProviderTests
         {
             Console.SetOut(original);
         }
-    }
-
-    private sealed class UninitializedDrive : DriveCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-            => throw new Xunit.Sdk.XunitException("Output arguments must fail before initialization.");
     }
 
     private static DriveService Service(Transport handler)

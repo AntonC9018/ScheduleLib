@@ -156,8 +156,8 @@ public sealed class GoogleAuthentication : IGoogleCredentialAuthorization, IDisp
 
     public static void Register(IServiceCollection services)
     {
-        services.AddSingleton<IGoogleCredentialAuthorization>(sp =>
-            new GoogleAuthentication(logger: sp.GetService<ILogger<GoogleAuthentication>>()));
+        services.AddSingleton(sp => new GoogleAuthentication(logger: sp.GetService<ILogger<GoogleAuthentication>>()));
+        services.AddSingleton<IGoogleCredentialAuthorization>(sp => sp.GetRequiredService<GoogleAuthentication>());
     }
 
     public void Dispose()

@@ -9,9 +9,7 @@ using Google.Apis.Http;
 using Google.Apis.Services;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Config;
-using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
-using ScheduleLib.Dates;
 
 public sealed class GoogleCalendarProviderTests
 {
@@ -1016,7 +1014,7 @@ public sealed class GoogleCalendarProviderTests
             {
                 Console.SetOut(stdout);
                 Console.SetError(stderr);
-                exit = await new FixtureCalendar(provider).Sync(
+                exit = await new CalendarFixture(provider).Sync(
                     new()
                     {
                         NoCache = true,
@@ -1238,29 +1236,6 @@ public sealed class GoogleCalendarProviderTests
                 Encoding.UTF8,
                 "application/json"),
         };
-    }
-
-    private sealed class FixtureCalendar(ICalendarSyncProvider provider) : CalendarCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
-
-        protected override Task<ICalendarSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleCalendarConfig config,
-            CancellationToken token) => Task.FromResult(provider);
     }
 
     private sealed class Factory(Transport transport) : HttpClientFactory

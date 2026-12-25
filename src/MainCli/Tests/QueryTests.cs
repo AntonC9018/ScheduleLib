@@ -276,72 +276,13 @@ public sealed class QueryTests
                     beforeFailure = null;
                 }
 
-                var initializer = new ScheduleLoadFailure(failure2, beforeFailure);
-                var export = new FailingExport(initializer);
-                var source = new SourceArguments
-                {
-                    NoCache = true,
-                    DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-                };
-                var destination = new OutputArguments
-                {
-                    Directory = Path.Combine(directory, $"{command}{failure}"),
-                };
-                var result = new ResultArguments
-                {
-                    Json = true,
-                };
+                var initializer = new ScheduleLoadFailure(failure: failure2, beforeFailure: beforeFailure);
                 Console.SetOut(stdout);
-                var exit = command switch
-                {
-                    "lessons" => await CliTestHost.Run(
-                        ["query", "lessons", "--json", .. CliTestHost.UncachedSource()],
-                        services =>
-                        {
-                            CliTestHost.FixtureSchedule(services);
-                            initializer.Register(services);
-                        },
-                        caller.Token),
-                    "free-hours" => await CliTestHost.Run(
-                        ["query", "free-hours", "--json", "--group", "IA2301", .. CliTestHost.UncachedSource()],
-                        services =>
-                        {
-                            CliTestHost.FixtureSchedule(services);
-                            initializer.Register(services);
-                        },
-                        caller.Token),
-                    "free-rooms" => await export.FreeRooms(
-                        source,
-                        destination,
-                        result,
-                        caller.Token),
-                    "teachers-excel" => await export.TeachersExcel(
-                        source,
-                        destination,
-                        result,
-                        caller.Token),
-                    "pdf" => await export.Pdf(
-                        source,
-                        destination,
-                        result,
-                        caller.Token),
-                    "ics" => await export.Ics(
-                        source,
-                        destination,
-                        result,
-                        caller.Token),
-                    "website-schedules" => await export.WebsiteSchedules(
-                        source,
-                        destination,
-                        result,
-                        caller.Token),
-                    "website-theses" => await export.WebsiteTheses(
-                        source,
-                        destination,
-                        result,
-                        caller.Token),
-                    _ => throw new InvalidOperationException(),
-                };
+                var exit = await RunWithFailingSchedule(
+                    command,
+                    initializer,
+                    output: Path.Combine(directory, $"{command}{failure}"),
+                    caller.Token);
                 using var json = JsonDocument.Parse(stdout.ToString());
                 int expected2;
                 if (failure == "cancel")
@@ -432,13 +373,29 @@ public sealed class QueryTests
         public ValueTask<LoadedSchedule> InitializeAsync(CancellationToken cancellationToken) => failure.Fail();
     }
 
-    private sealed class FailingExport(ScheduleLoadFailure failure) : ExportCommands
+    private static Task<int> RunWithFailingSchedule(
+        string command,
+        ScheduleLoadFailure failure,
+        string output,
+        CancellationToken cancellationToken)
     {
-        protected override void ConfigureServices(IServiceCollection services)
+        string[] args = command switch
         {
-            base.ConfigureServices(services);
+            "lessons" => ["query", "lessons"],
+            "free-hours" => ["query", "free-hours", "--group", "IA2301"],
+            _ => ["export", command, "--output", output],
+        };
+
+        void ConfigureServices(IServiceCollection services)
+        {
+            CliTestHost.FixtureSchedule(services);
             failure.Register(services);
         }
+
+        return CliTestHost.Run(
+            [.. args, "--json", .. CliTestHost.UncachedSource()],
+            ConfigureServices,
+            cancellationToken);
     }
 
     private static async Task<JsonElement> Execute(QueryArguments query, string? sourceDirectory = null)

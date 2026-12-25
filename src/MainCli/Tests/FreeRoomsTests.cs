@@ -485,11 +485,10 @@ public sealed class FreeRoomsTests
     }
 
 
-    private sealed class FixtureExport : ExportCommands
+    private sealed class FixtureExport : ExportFixture
     {
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var loaderOptions = x;

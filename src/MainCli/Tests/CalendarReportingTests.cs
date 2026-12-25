@@ -41,7 +41,8 @@ public sealed class CalendarReportingTests
         try
         {
             Console.SetOut(text);
-            using var context = new CliCommandContext(
+            using var run = new CliRun();
+            using var context = run.CreateContext(
                 "calendar sync",
                 new()
                 {
@@ -117,7 +118,8 @@ public sealed class CalendarReportingTests
         try
         {
             Console.SetOut(text);
-            using var context = new CliCommandContext(
+            using var run = new CliRun();
+            using var context = run.CreateContext(
                 "calendar sync",
                 new()
                 {

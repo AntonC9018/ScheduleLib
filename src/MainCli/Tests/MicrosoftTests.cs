@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Identity.Client;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
@@ -21,6 +22,61 @@ public sealed class MicrosoftTests
                 ClientId = "client",
             };
         }
+    }
+
+    [Fact]
+    public async Task FailureToEndServicesKeepsTheStatus()
+    {
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        using var log = new DebugLogCapture();
+        var authentication = new MicrosoftAuthentication(
+            temp.Path,
+            new FakeTokens(),
+            log);
+        var fixture = new AuthFixture(
+            authentication,
+            configure: services => services.AddScoped<IMicrosoftClientSource, ClientSourceFailingToEnd>());
+        var original = Console.Out;
+        using var output = new StringWriter();
+        try
+        {
+            Console.SetOut(output);
+            var exit = await fixture.Status(
+                AuthProvider.microsoft,
+                new()
+                {
+                    Profile = Teacher,
+                },
+                new()
+                {
+                    Json = true,
+                });
+
+            Assert.Equal(expected: CliExit.Unexpected, actual: exit);
+            using var document = JsonDocument.Parse(output.ToString());
+            var result = document.RootElement;
+            var errors = result.GetProperty("errors");
+            var error = Assert.Single(errors.EnumerateArray());
+            Assert.StartsWith(
+                expectedStartString: "Ending the command's services failed: ",
+                actualString: error.GetString());
+            Assert.Equal(
+                expected: Teacher,
+                actual: result.GetProperty("data")
+                    .GetProperty("profile")
+                    .GetString());
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    private sealed class ClientSourceFailingToEnd : IMicrosoftClientSource, IDisposable
+    {
+        public MicrosoftAuthConfig Load() => Config;
+
+        public void Dispose() => throw new InvalidOperationException("The client source did not end.");
     }
 
     [Fact]
@@ -112,7 +168,7 @@ public sealed class MicrosoftTests
             Teacher,
             default));
         Assert.Same(expected: failure, actual: error);
-        var classified = CliAuthenticationExecution.ClassifyMicrosoft(error, cancellationRequested: false);
+        var classified = MicrosoftAuthorization.Classify(error, cancellationRequested: false);
         Assert.Equal(expected: CliExit.Unexpected, actual: classified.ExitCode);
         Assert.DoesNotContain(expectedSubstring: "access-secret", actualString: string.Join('\n', classified.Errors));
         Assert.DoesNotContain(expectedSubstring: "translated", actualString: log.All);
@@ -157,7 +213,7 @@ public sealed class MicrosoftTests
             Teacher,
             default));
         Assert.Same(expected: failure, actual: error.InnerException);
-        var classification = CliAuthenticationExecution.ClassifyMicrosoft(error, cancellationRequested: false);
+        var classification = MicrosoftAuthorization.Classify(error, cancellationRequested: false);
         Assert.Equal(
             expected: CliExit.AuthenticationRequired,
             actual: classification.ExitCode);
@@ -241,15 +297,12 @@ public sealed class MicrosoftTests
         using var temp = new TestTempDirectory("schedulelib-tests");
         var tokens = new FakeTokens();
 
-        var commands = new FakeAuth(new MicrosoftAuthentication(temp.Path, tokens));
+        var commands = new AuthFixture(new MicrosoftAuthentication(temp.Path, tokens), Config);
         using var capture = new Capture();
         Assert.Equal(
             expected: 0,
             actual: await commands.Login(
-                new()
-                {
-                    Provider = AuthProvider.microsoft,
-                },
+                AuthProvider.microsoft,
                 new()
                 {
                     Profile = Teacher,
@@ -307,14 +360,11 @@ public sealed class MicrosoftTests
         using var temp = new TestTempDirectory("schedulelib-tests");
         var tokens = new FakeTokens();
 
-        var commands = new FakeAuth(new MicrosoftAuthentication(temp.Path, tokens), forbidConfig: true);
+        var commands = new AuthFixture(new MicrosoftAuthentication(temp.Path, tokens));
         Assert.Equal(
             expected: 0,
             actual: await commands.Status(
-                new()
-                {
-                    Provider = AuthProvider.microsoft,
-                },
+                AuthProvider.microsoft,
                 new()
                 {
                     Profile = Teacher,
@@ -323,10 +373,7 @@ public sealed class MicrosoftTests
         Assert.Equal(
             expected: 0,
             actual: await commands.Logout(
-                new()
-                {
-                    Provider = AuthProvider.microsoft,
-                },
+                AuthProvider.microsoft,
                 new()
                 {
                     Profile = Teacher,
@@ -424,18 +471,6 @@ public sealed class MicrosoftTests
 
             Assert.Equal(expected: "cache-secret", actual: Encoding.UTF8.GetString(cache));
             return Task.FromResult(Value());
-        }
-    }
-
-    private sealed class FakeAuth(MicrosoftAuthentication authentication, bool forbidConfig = false) : AuthCommands
-    {
-        protected override MicrosoftAuthentication CreateMicrosoftAuthentication(CliCommandContext context) =>
-            authentication;
-
-        protected override MicrosoftAuthConfig LoadMicrosoftConfig()
-        {
-            Assert.False(forbidConfig);
-            return Config;
         }
     }
 

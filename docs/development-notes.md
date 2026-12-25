@@ -98,7 +98,7 @@ snapshot assertions. See the [DiffEngine documentation](https://github.com/Verif
 ## CLI Google authorization (#195)
 
 CLI Google services use `IGoogleCredentialAuthorization` through
-`GoogleCredentialResolver`; `CliRuntime.CreateServices` registers the
+`GoogleCredentialResolver`; `CliServices` registers the
 noninteractive `GoogleAuthentication`. Independently assembled remote-command
 services must register it too and map `AuthenticationRequiredException` to exit
 4. Only `auth login google` invokes consent. Status/logout need no secrets or
@@ -133,13 +133,12 @@ lesson-list backlink, and exactly one saved edit form must match the submitted
 date, type, topic and attendance values. Unexpected redirects, ambiguous/mismatched
 saved values and failed confirmation reads remain uncertain; no POST is retried.
 
-`IRegistrySyncNavigator` separates reads from submissions. The configured CLI
-session owns its settings, initialized service scope and authenticated registry
-context. `IConfiguredRegistrySession` exposes that scoped service provider and
-navigator for the grade-import slice without reauthenticating. Both registry
-commands can share `IRegistryAccountLock`; aliases selecting the same configured
-login/base destination use the same local lock. Locks coordinate this machine,
-not different hosts.
+A workflow that needs the registry injects `IRegistryConnection`.
+`RegistryConnector` signs in once per workflow scope, after the schedule is
+loaded, and the scope ends the connection. Both registry commands can share
+`IRegistryAccountLock`; aliases selecting the same configured login/base
+destination use the same local lock. Locks coordinate this machine, not different
+hosts.
 
 AngleSharp form submission does not accept a cancellation token. The adapter
 cancels its wait and disposes the session on cancellation; an in-flight submission
@@ -177,16 +176,16 @@ Windows/real-consent paths.
 
 ### Registry Moodle grade import (#198)
 
-`registry import-grades` uses the existing configured registry session and
-account lock from #197. `IRegistryGradePlanner` adapts the existing Moodle
-scraper and `CopyGradesFromMoodleForTestTaskHandler.Plan`; the latter only reads
-forms and captures mapped/rounded changes. `RegistryGradeAction.Execute` fills
-inputs and crosses the submission boundary explicitly. Preview neither changes
-form inputs nor submits grade forms. Apply fetches a new plan under the actual
-registry login/base destination lock. The legacy name parser can interpret
-`exmatr` after a two-part name as a patronymic; planning checks that suffix first
-to omit expelled students. See [grade-import contracts](../src/MainCli/REGISTRY-GRADES.md)
-for outcomes, omissions, page-size and cancellation limitations.
+`registry import-grades` uses the registry connection and account lock from #197.
+`IRegistryGradePlanner` adapts the existing Moodle scraper and
+`CopyGradesFromMoodleForTestTaskHandler.Plan`; the latter only reads forms and
+captures mapped/rounded changes. `RegistryGradeAction.Execute` fills inputs and
+crosses the submission boundary explicitly. Preview neither changes form inputs
+nor submits grade forms. Apply fetches a new plan under the actual registry
+login/base destination lock. The legacy name parser can interpret `exmatr` after a
+two-part name as a patronymic; planning checks that suffix first to omit expelled
+students. See [grade-import contracts](../src/MainCli/REGISTRY-GRADES.md) for
+outcomes, omissions, page-size and cancellation limitations.
 
 Grade submission uses a scoped requester policy that suppresses authentication
 replay; legacy requester retries remain unchanged outside that scope. Completion
@@ -372,12 +371,12 @@ plan-order actions the same way plus read-selection items (calendar
 `deleted-N` identities and `desired-N` payloads, drive planned actions) while
 finals keep counts only; `config profiles`, auth accounts and history
 years/candidates stream as items with scalar-count finals, and the remaining
-config/auth/history shapes stay atomic start/final batches. `CliAmbient`
-carries the active `CliOutput` into `ConfiguredRegistryProvider.Open` so
-`Plan` information logs render as stderr JSONL under `--jsonl`; history
-providers keep `NullLoggerFactory`. `AddLessonsToOnlineRegistryHandler` logs
-per-command entries whenever configured `HasLog`/`HasDryRun` holds, including
-under explicit apply. `CalendarStreamingException`/`DriveStreamingException`
+config/auth/history shapes stay atomic start/final batches. The
+invocation's logger writes to its `CliOutput`, so `Plan` information logs render as
+stderr JSONL under `--jsonl`; the history commands write no registry logs, for
+privacy. `AddLessonsToOnlineRegistryHandler` logs per-command entries whenever
+configured `HasLog`/`HasDryRun` holds, including under explicit apply.
+`CalendarStreamingException`/`DriveStreamingException`
 carry the partial result so a throwing render callback stops mutations without
 retrying or reclassifying completed outcomes. Synthetic `CliJsonlTests` cover
 blocked-operation early output, schema/sequence/run correlation, concurrent
@@ -508,7 +507,9 @@ Tuesday 15:00 pedagogy/Web conflict is retained under an exact overlap allowance
 ## CLI command infrastructure (#227)
 
 `CliCommandContext` owns invocation identity, cancellation subscription, warning
-collection, result emission, ambient output restoration and export leases.
+collection, result emission and export leases. `CliRun` owns the invocation's output
+and logging. Commands get their services as described in
+[scope plans](decisions/scope-plans.md).
 `CliCompletion<T>` describes JSON data, the compact JSONL summary and optional
 human rendering; command-specific output stays in its command. `CliExit` defines
 public exit codes, and failure policies preserve input/export, Google and registry

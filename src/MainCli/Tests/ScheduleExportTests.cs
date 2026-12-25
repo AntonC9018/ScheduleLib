@@ -122,23 +122,8 @@ public sealed class ScheduleExportTests
     [InlineData(true)]
     public async Task CancellationAfterFirstArtifactStopsFurtherGeneration(bool calendar)
     {
-        var scheduleSource = CliRuntime.ResolveSource(Source());
-        var services = CliRuntime.CreateServices(services =>
-            {
-                AppConfiguration.ConfigureServices(services);
-                services.Configure<ScheduleSourceLoaderOptions>(x =>
-                {
-                    var loaderOptions = x;
-                    loaderOptions.EnrichWithFullNames = false;
-                });
-                services.Configure<StudyYearOptions>(x =>
-                {
-                    x.StudyYear = new(2025);
-                    x.Semester = Semester.Sem2;
-                });
-            });
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<ScheduleLib.Schedule>(Source());
         using var cancellation = new CancellationTokenSource();
         var count = 0;
 
@@ -157,7 +142,7 @@ public sealed class ScheduleExportTests
         if (calendar)
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                scope.ServiceProvider.GetRequiredService<GenerateIcsCalendarsTaskHandler>()
+                scope.Services.GetRequiredService<GenerateIcsCalendarsTaskHandler>()
                     .RunAsync(new()
                     {
                         CancellationToken = cancellation.Token,
@@ -167,7 +152,7 @@ public sealed class ScheduleExportTests
         else
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-                await scope.ServiceProvider.GetRequiredService<GeneratePdfsForGroupsAndTeachersTaskHandler>()
+                await scope.Services.GetRequiredService<GeneratePdfsForGroupsAndTeachersTaskHandler>()
                     .Run(new()
                     {
                         CancellationToken = cancellation.Token,
@@ -274,11 +259,10 @@ public sealed class ScheduleExportTests
             token);
     }
 
-    private sealed class FixtureExport(bool missingDates = false) : ExportCommands
+    private sealed class FixtureExport(bool missingDates = false) : ExportFixture
     {
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var loaderOptions = x;

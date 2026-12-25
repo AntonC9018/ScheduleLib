@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
@@ -83,17 +84,13 @@ public sealed class RegistryLabDestinationTests
     {
         await using var fixture = await Fixture.Create(ownLecture: false, ownLabs: true);
         var navigator = fixture.Navigator(wildcard: true, combined: false);
-        var diagnostics = new RegistrySyncDiagnostics();
         using var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
         try
         {
-            await using var provider = new Provider(
-                fixture,
-                navigator,
-                diagnostics);
-            var command = new Commands(provider);
+            await using var provider = new Provider(fixture, navigator);
+            var command = new RegistryFixture(provider);
             Assert.Equal(
                 expected: 0,
                 actual: await command.Sync(
@@ -179,53 +176,29 @@ public sealed class RegistryLabDestinationTests
             item => item.Kind == RegistrySyncDiagnosticKind.UnsafeRegistryLabCleanup);
     }
 
-    private sealed class Commands(Provider provider) : RegistryCommands
+    private sealed class Provider(Fixture fixture, Navigator navigator) : FakeRegistrySession
     {
-        protected override IRegistryProvider CreateProvider() => provider;
-        protected override IRegistryAccountLock CreateAccountLock() => new NoopLock();
-    }
+        public override RegistryDestination Target =>
+            new(Account: "synthetic-teacher", Destination: "https://registry.test/");
 
-    private sealed class NoopLock : IRegistryAccountLock, IAsyncDisposable
-    {
-        public Task<IAsyncDisposable> Acquire(RegistryDestination target, CancellationToken token)
-            => Task.FromResult<IAsyncDisposable>(this);
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class Provider(Fixture fixture, Navigator navigator, RegistrySyncDiagnostics diagnostics)
-        : IRegistryProvider, IRegistrySession
-    {
-        public RegistryDestination Target => new(Account: "synthetic-teacher", Destination: "https://registry.test/");
-        public IReadOnlyList<RegistrySyncDiagnostic> Diagnostics => diagnostics.Items;
-        public RegistrySyncDiagnostics LiveDiagnostics => diagnostics;
-
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token)
-            => Task.FromResult<IRegistrySession>(this);
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
+        protected override Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
         {
             return fixture.Plan(
                 navigator,
-                diagnostics,
+                Diagnostics,
                 explicitApply: true);
         }
 
-        public Task PlanIntakeLabCleanup(
+        public override Task PlanIntakeLabCleanup(
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
             CancellationToken token)
         {
             return fixture.Cleanup(
                 navigator,
-                diagnostics,
+                Diagnostics,
                 onGroupPlanned,
                 token);
         }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     [Theory]
@@ -260,17 +233,13 @@ public sealed class RegistryLabDestinationTests
         navigator.AllowDeletes = true;
         navigator.FailDelete = failDelete;
         navigator.UncertainSuccessfulResponse = uncertainSuccessfulResponse;
-        var diagnostics = new RegistrySyncDiagnostics();
-        await using var provider = new Provider(
-            fixture,
-            navigator,
-            diagnostics);
+        await using var provider = new Provider(fixture, navigator);
         using var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
         try
         {
-            var exit = await new Commands(provider).CleanupIntakeLabs(
+            var exit = await new RegistryFixture(provider).CleanupIntakeLabs(
                 new(),
                 new()
                 {
@@ -369,6 +338,13 @@ public sealed class RegistryLabDestinationTests
             Assert.Equal(expected: expectedLessonCount, actual: navigator.Lessons.Count);
 
             Assert.DoesNotContain(new Uri("https://registry.test/explicit-group"), navigator.ReadUris);
+
+            Assert.NotEmpty(provider.Diagnostics.Items);
+            Assert.Equal(
+                expected: provider.Diagnostics.Items.Count,
+                actual: result.RootElement.GetProperty("data")
+                    .GetProperty("diagnostics")
+                    .GetArrayLength());
         }
         finally
         {
@@ -412,16 +388,13 @@ public sealed class RegistryLabDestinationTests
         navigator.AllowDeletes = true;
         navigator.RefusedLessonId = 2;
         navigator.UncertainRefusalResponse = uncertainResponse;
-        await using var provider = new Provider(
-            fixture,
-            navigator,
-            new());
+        await using var provider = new Provider(fixture, navigator);
         using var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
         try
         {
-            var exit = await new Commands(provider).CleanupIntakeLabs(
+            var exit = await new RegistryFixture(provider).CleanupIntakeLabs(
                 new(),
                 new()
                 {
@@ -966,8 +939,7 @@ public sealed class RegistryLabDestinationTests
         {
             TeacherName = NameHelper.Parse(TestProfiles.Owner),
         };
-        await using var scope = await HostScope<LoadedSchedule>.Open(
-            provider,
+        await using var scope = await provider.OpenScopeAsync<LoadedSchedule>(
             inputs => inputs.Add(unusedSource)
                 .Add(owner),
             CancellationToken.None);
@@ -985,7 +957,10 @@ public sealed class RegistryLabDestinationTests
             combinedPartition,
             uri: combinedUri,
             evaluationUri: combinedEvalUri);
-        var navigator = new Navigator(course, combinedLink, []);
+        var navigator = new Navigator(
+            course,
+            combinedLink,
+            []);
         navigator.UseSyntheticRoster = true;
         navigator.Rosters[combinedLink.Uri] = ["Student Unu", "Student Doi"];
 
@@ -1006,8 +981,8 @@ public sealed class RegistryLabDestinationTests
         var attendance = attendanceBuilder.Build();
 
         var diagnostics = new RegistrySyncDiagnostics();
-        var handler = scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
-        var lessonFilterProvider = scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>();
+        var handler = scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
+        var lessonFilterProvider = scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>();
         var lessonFilter = lessonFilterProvider.Get();
         var plan = await handler.Plan(
             new()
@@ -1038,7 +1013,11 @@ public sealed class RegistryLabDestinationTests
         // Execute the merged Lab action and verify IA2401/IA2402 attendance survived even though I2401 had none.
         await firstDayActions[1].Execute(CancellationToken.None);
         Assert.Equal(
-            expected: new[] { "", "am" },
+            expected: new[]
+            {
+                "",
+                "am",
+            },
             actual: Assert.Single(navigator.SubmittedMarks));
     }
 
@@ -1065,7 +1044,10 @@ public sealed class RegistryLabDestinationTests
             Mark: "a"));
 
         var diagnostics = new RegistrySyncDiagnostics();
-        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+        var plan = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: true);
 
         var explicitActions = plan
             .Where(action => action.Destination == "https://registry.test/explicit-group")
@@ -1191,13 +1173,14 @@ public sealed class RegistryLabDestinationTests
         // 01.09 lab was skipped; 03.09 13:15 extra becomes topic 1; 10.09 11:30 rescheduled becomes topic 2.
         Assert.DoesNotContain(
             explicitLabActions,
-            action => action.Date == new DateTime(
-                year: 2026,
-                month: 9,
-                day: 1,
-                hour: 9,
-                minute: 45,
-                second: 0));
+            action => action.Date
+                == new DateTime(
+                    year: 2026,
+                    month: 9,
+                    day: 1,
+                    hour: 9,
+                    minute: 45,
+                    second: 0));
         Assert.Equal(
             expected: new DateTime(
                 year: 2026,
@@ -1228,7 +1211,8 @@ public sealed class RegistryLabDestinationTests
         var firstLectureAction = Assert.Single(
             plan,
             action => action.Destination == navigator.Group.Uri.ToString()
-                && action.Date == new DateTime(
+                && action.Date
+                == new DateTime(
                     year: 2026,
                     month: 9,
                     day: 1,
@@ -1290,7 +1274,10 @@ public sealed class RegistryLabDestinationTests
         ];
 
         var diagnostics = new RegistrySyncDiagnostics();
-        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+        var plan = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: true);
 
         var explicitActions = plan
             .Where(action => action.Destination == explicitUri.ToString())
@@ -1355,7 +1342,10 @@ public sealed class RegistryLabDestinationTests
         ];
 
         var diagnostics = new RegistrySyncDiagnostics();
-        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+        var plan = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: true);
 
         var slotTime = new DateTime(
             year: 2026,
@@ -1396,7 +1386,10 @@ public sealed class RegistryLabDestinationTests
 
         var navigator = fixture.Navigator(wildcard: true, combined: false);
         var diagnostics = new RegistrySyncDiagnostics();
-        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: false);
+        var plan = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: false);
         Assert.DoesNotContain(
             diagnostics.Items,
             item => item.Kind == RegistrySyncDiagnosticKind.AmbiguousRegistryAssessment);
@@ -1435,7 +1428,10 @@ public sealed class RegistryLabDestinationTests
         ]);
 
         var conflictDiagnostics = new RegistrySyncDiagnostics();
-        var conflictPlan = await fixture.Plan(navigator, conflictDiagnostics, explicitApply: false);
+        var conflictPlan = await fixture.Plan(
+            navigator,
+            conflictDiagnostics,
+            explicitApply: false);
         Assert.Contains(
             conflictDiagnostics.Items,
             item => item.Kind == RegistrySyncDiagnosticKind.AmbiguousRegistryAssessment);
@@ -1460,10 +1456,11 @@ public sealed class RegistryLabDestinationTests
             topics: topics);
 
         var tuesdayActions = plan
-            .Where(action => DateOnly.FromDateTime(action.Date) == new DateOnly(
-                year: 2026,
-                month: 9,
-                day: 1))
+            .Where(action => DateOnly.FromDateTime(action.Date)
+                == new DateOnly(
+                    year: 2026,
+                    month: 9,
+                    day: 1))
             .OrderBy(action => action.Date)
             .ToArray();
         Assert.Equal(expected: 2, actual: tuesdayActions.Length);
@@ -1501,7 +1498,10 @@ public sealed class RegistryLabDestinationTests
         ];
 
         var diagnostics = new RegistrySyncDiagnostics();
-        var plan = await fixture.Plan(navigator, diagnostics, explicitApply: true);
+        var plan = await fixture.Plan(
+            navigator,
+            diagnostics,
+            explicitApply: true);
         var explicitActions = plan
             .Where(action => action.Destination == explicitUri.ToString())
             .ToArray();
@@ -1553,7 +1553,10 @@ public sealed class RegistryLabDestinationTests
 
         var navigator = fixture.Navigator(wildcard: true, combined: false);
         var exception = await Assert.ThrowsAsync<AmbiguousAssessmentDateLessonException>(() =>
-            fixture.Plan(navigator, new RegistrySyncDiagnostics(), explicitApply: false));
+            fixture.Plan(
+                navigator,
+                new RegistrySyncDiagnostics(),
+                explicitApply: false));
         Assert.Equal(expected: 0, actual: exception.MatchCount);
     }
 
@@ -1586,7 +1589,10 @@ public sealed class RegistryLabDestinationTests
         var navigator = fixture.Navigator(wildcard: true, combined: false);
         var diagnostics = new RegistrySyncDiagnostics();
         await Assert.ThrowsAsync<AmbiguousAssessmentDateLessonException>(() =>
-            fixture.Plan(navigator, diagnostics, explicitApply: false));
+            fixture.Plan(
+                navigator,
+                diagnostics,
+                explicitApply: false));
     }
 
     [Fact]
@@ -1618,13 +1624,14 @@ public sealed class RegistryLabDestinationTests
             explicitApply: false,
             topics: new NumberedTopics());
 
-        var sept1Actions = actions.Where(action => action.Date == new DateTime(
-                year: 2026,
-                month: 9,
-                day: 1,
-                hour: 8,
-                minute: 0,
-                second: 0))
+        var sept1Actions = actions.Where(action => action.Date
+                == new DateTime(
+                    year: 2026,
+                    month: 9,
+                    day: 1,
+                    hour: 8,
+                    minute: 0,
+                    second: 0))
             .ToArray();
         // Existing remote row is reconciled (not duplicated with a new Create on 01.09).
         Assert.DoesNotContain(sept1Actions, action => action.Kind == RegistrySyncActionKind.Create);
@@ -1730,10 +1737,11 @@ public sealed class RegistryLabDestinationTests
             explicitApply: false,
             topics: new NumberedTopics());
 
-        var sept1Action = actions.Where(action => action.Date.Date == new DateTime(
-                year: 2026,
-                month: 9,
-                day: 1))
+        var sept1Action = actions.Where(action => action.Date.Date
+                == new DateTime(
+                    year: 2026,
+                    month: 9,
+                    day: 1))
             .ToArray();
         Assert.Empty(sept1Action);
 
@@ -1741,13 +1749,14 @@ public sealed class RegistryLabDestinationTests
         // instead of creating a duplicate column.
         var sept8Action = Assert.Single(
             actions,
-            action => action.Date == new DateTime(
-                year: 2026,
-                month: 9,
-                day: 8,
-                hour: 9,
-                minute: 45,
-                second: 0));
+            action => action.Date
+                == new DateTime(
+                    year: 2026,
+                    month: 9,
+                    day: 8,
+                    hour: 9,
+                    minute: 45,
+                    second: 0));
         Assert.Equal(expected: RegistrySyncActionKind.Update, actual: sept8Action.Kind);
         Assert.Equal(expected: "Topic 1", actual: sept8Action.Topic);
     }
@@ -1759,14 +1768,14 @@ public sealed class RegistryLabDestinationTests
         private static readonly GroupPartitionKey Partition = new(SubGroup.All, Specialization.DezvoltareaAplicatiilor);
 
         private readonly ServiceProvider _provider;
-        private readonly HostScope<LoadedSchedule> _scope;
+        private readonly PlannedScope<LoadedSchedule> _scope;
         private readonly CourseId _course;
         private readonly LessonGroups _parents;
         private readonly GroupPartitionKey _partition = Partition;
 
         private Fixture(
             ServiceProvider provider,
-            HostScope<LoadedSchedule> scope,
+            PlannedScope<LoadedSchedule> scope,
             CourseId course,
             LessonGroups parents)
         {
@@ -1876,6 +1885,7 @@ public sealed class RegistryLabDestinationTests
                     lesson.Group(group);
                     lesson.Specialization(Partition.Specialization);
                     lesson.Type(LessonType.Lab);
+
                     DayOfWeek LabDay()
                     {
                         if (group == parents[0])
@@ -1960,8 +1970,7 @@ public sealed class RegistryLabDestinationTests
             {
                 TeacherName = NameHelper.Parse(TestProfiles.Owner),
             };
-            var scope = await HostScope<LoadedSchedule>.Open(
-                provider,
+            var scope = await provider.OpenScopeAsync<LoadedSchedule>(
                 inputs => inputs.Add(unusedSource)
                     .Add(owner),
                 CancellationToken.None);
@@ -2054,7 +2063,7 @@ public sealed class RegistryLabDestinationTests
             StudentAttendanceList? attendance = null,
             ILessonTopics? topics = null)
         {
-            return _scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+            return _scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
                 .Plan(
                     new()
                     {
@@ -2065,7 +2074,7 @@ public sealed class RegistryLabDestinationTests
                         Semester = Semester.Sem1,
                         Diagnostics = diagnostics,
                         LessonFilter =
-                            _scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+                            _scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
                                 .Get(),
                     },
                     explicitApply: explicitApply);
@@ -2077,7 +2086,7 @@ public sealed class RegistryLabDestinationTests
             StudentAttendanceList attendance,
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> callback)
         {
-            return _scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+            return _scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
                 .PlanGroups(
                     new()
                     {
@@ -2088,7 +2097,7 @@ public sealed class RegistryLabDestinationTests
                         Semester = Semester.Sem1,
                         Diagnostics = diagnostics,
                         LessonFilter =
-                            _scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+                            _scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
                                 .Get(),
                     },
                     callback);
@@ -2101,7 +2110,7 @@ public sealed class RegistryLabDestinationTests
                 .ConfigureValue(config => config.ExtraLessonInstanceAction = ExtraLessonInstanceAction.Delete);
             Assert.Equal(
                 expected: ExtraLessonInstanceAction.Delete,
-                actual: _scope.ServiceProvider
+                actual: _scope.Services
                     .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .ExtraLessonInstanceAction);
@@ -2134,7 +2143,7 @@ public sealed class RegistryLabDestinationTests
                         },
                     ]);
             Assert.Single(
-                _scope.ServiceProvider
+                _scope.Services
                     .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .Assessments);
@@ -2227,11 +2236,11 @@ public sealed class RegistryLabDestinationTests
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
             CancellationToken token)
         {
-            return _scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+            return _scope.Services.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
                 .PlanIntakeLabCleanup(
                     navigator,
                     Semester.Sem1,
-                    _scope.ServiceProvider.GetRequiredService<CurrentTeacherLessonFilterProvider>()
+                    _scope.Services.GetRequiredService<CurrentTeacherLessonFilterProvider>()
                         .Get(),
                     diagnostics,
                     onGroupPlanned,
@@ -2394,7 +2403,9 @@ public sealed class RegistryLabDestinationTests
                         "",
                         uriLessons.Select(lesson =>
                             $"<tr><td><a href='https://registry.test/details/{lesson.Id}'>{lesson.Date}</a> {lesson.Mode}</td><td>1 {lesson.Topic}</td><td><a href='https://registry.test/edit/{lesson.Id}'>edit</a></td></tr>"));
-                    var headers = string.Join("", uriLessons.Select(lesson => $"<th>{lesson.ShortDate}, {lesson.Mode}</th>"));
+                    var headers = string.Join(
+                        "",
+                        uriLessons.Select(lesson => $"<th>{lesson.ShortDate}, {lesson.Mode}</th>"));
                     var marks = string.Join("", uriLessons.Select(lesson => $"<td>{lesson.Mark}</td>"));
                     return await new HtmlParser().ParseDocumentAsync(
                         $"<div><a href='https://registry.test/add'>Adaugare</a></div><table><tr><th>lesson</th></tr>{rows}</table><table><tr><th>NN</th><th>Name</th><th>Spec</th>{headers}</tr><tr><td>1</td><td>Synthetic Student</td><td>spec</td>{marks}</tr></table>");

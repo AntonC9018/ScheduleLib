@@ -6,7 +6,6 @@ using ConvertDocToDocx;
 using FmiScheduleImport;
 using DocumentFormat.OpenXml.Packaging;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using QuizModels;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Builders;
@@ -250,11 +249,6 @@ public static class TasksHelper
                 credentials: credentials,
                 cancellationToken: cancellationToken);
             return registryContext;
-        }
-
-        public Semester GetCurrentSemester()
-        {
-            return sp.GetRequiredService<IOptions<StudyYearOptions>>().Value.Semester;
         }
     }
 }

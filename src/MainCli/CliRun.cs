@@ -3,8 +3,7 @@ namespace ScheduleLib.Cli;
 /// <summary>
 /// Diagnostics written after the result, such as teardown failures and logs of services as they
 /// end, go to the result's output, so they share its <c>command</c> and <c>runId</c> and continue
-/// its stderr <c>seq</c>. Commands that still construct their context directly report such
-/// diagnostics on a host output instead.
+/// its stderr <c>seq</c>.
 /// </summary>
 public sealed class CliRun : IDisposable
 {
@@ -16,11 +15,20 @@ public sealed class CliRun : IDisposable
     {
     }
 
-    public CliCommandContext CreateContext(string command, ResultArguments arguments, CancellationToken token) =>
-        new(command, arguments, token, this);
+    public CliCommandContext CreateContext(
+        string command,
+        ResultArguments arguments,
+        CancellationToken token)
+    {
+        return new(
+            command,
+            arguments,
+            token,
+            this);
+    }
 
-    // A command started by another command reports to its caller, so only the first output is taken.
-    internal bool Adopt(CliOutput output)
+    /// <returns>Whether the run had no output for its result yet.</returns>
+    internal bool TryAdopt(CliOutput output)
     {
         lock (_lock)
         {

@@ -6,7 +6,8 @@ public sealed class CommandContextTests
     [Fact]
     public void ProviderTimeoutAndUserCancellationHaveDifferentExitCodes()
     {
-        using var context = new CliCommandContext(
+        using var run = new CliRun();
+        using var context = run.CreateContext(
             "test",
             new(),
             CancellationToken.None);
@@ -26,7 +27,8 @@ public sealed class CommandContextTests
     [Fact]
     public void ConfigurationAndStorageFailuresRemainDistinct()
     {
-        using var context = new CliCommandContext(
+        using var run = new CliRun();
+        using var context = run.CreateContext(
             "test",
             new(),
             CancellationToken.None);
@@ -57,7 +59,8 @@ public sealed class CommandContextTests
         var directory = temp.Path;
         try
         {
-            using (var context = new CliCommandContext(
+            using var run = new CliRun();
+            using (var context = run.CreateContext(
                        "test",
                        new(),
                        CancellationToken.None))
@@ -80,12 +83,16 @@ public sealed class CommandContextTests
                     },
                     CancellationToken.None);
 
-                var failure = context.ClassifyInputFailure(new IOException("Disk failure."), export: true);
+                var options = new InputFailureOptions
+                {
+                    PublishesArtifacts = true,
+                };
+                var failure = context.ClassifyInputFailure(new IOException("Disk failure."), options);
                 Assert.Equal(expected: CliExit.Partial, actual: failure.ExitCode);
 
                 var renderingFailure = context.ClassifyInputFailure(
                     new GeneralCliOutputStreamingException("Output failed."),
-                    export: true);
+                    options);
                 Assert.Equal(expected: CliExit.Partial, actual: renderingFailure.ExitCode);
                 var paths = await context.CompleteArtifacts(failure.ExitCode);
                 Assert.Contains(context.Artifacts.ManifestPath, paths);
@@ -110,5 +117,32 @@ public sealed class CommandContextTests
                 Directory.Delete(directory, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public async Task FailureToPublishThePartialManifestIsAWarning()
+    {
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        using var run = new CliRun();
+        using var context = run.CreateContext(
+            "test",
+            new(),
+            CancellationToken.None);
+        context.Artifacts = await RunOutput.Create(
+            output: temp.Path,
+            command: context.Command,
+            runId: context.RunId,
+            CancellationToken.None);
+        await context.Artifacts.Publish(
+            "example.txt",
+            (stream, token) => stream.WriteAsync("content"u8.ToArray(), token).AsTask(),
+            CancellationToken.None);
+        Directory.CreateDirectory(context.Artifacts.ManifestPath);
+
+        var paths = await context.CompleteArtifacts(CliExit.Partial);
+
+        Assert.Equal(expected: [Path.Combine(temp.Path, "example.txt")], actual: paths);
+        var warning = Assert.Single(context.Warnings);
+        Assert.StartsWith(expectedStartString: "Could not publish partial output manifest: ", actualString: warning);
     }
 }

@@ -54,7 +54,8 @@ public sealed class GoogleSingleAttemptCredentialTests
         }
         Assert.DoesNotContain(expectedSubstring: Secret, actualString: error.Message);
 
-        using var context = new CliCommandContext(
+        using var run = new CliRun();
+        using var context = run.CreateContext(
             "drive sync",
             new(),
             default);

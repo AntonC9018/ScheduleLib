@@ -139,7 +139,7 @@ public sealed class WebsiteExportTests
         fixture.ThesesXlsx = BuildThesesXlsx(mappedMentor: teachers.Display1, unmappedMentor: teachers.Display2);
         using var temp = new TestTempDirectory("schedulelib-tests");
         var output = Path.Combine(temp.Path, "theses");
-        var (exit, stdout, _) = await Capture(async () =>
+        var (exit, stdout, stderr) = await Capture(async () =>
             await fixture.WebsiteTheses(
                 FixtureSource,
                 new()
@@ -172,6 +172,7 @@ public sealed class WebsiteExportTests
             .ToArray();
         Assert.Contains(teachers.ThesisKey2.ToString(), missing);
         Assert.NotEmpty(root.GetProperty("warnings").EnumerateArray());
+        Assert.Contains(expectedSubstring: "Not found mapping teacher", actualString: stderr);
         var teacherFile = Path.Combine(output, "mapped-teacher.json");
         bool condition = File.Exists(teacherFile);
         Assert.True(condition);
@@ -287,9 +288,7 @@ public sealed class WebsiteExportTests
                 }));
         Assert.Equal(expected: 5, actual: exit);
         Assert.Equal(expected: "sentinel-bytes", actual: await File.ReadAllTextAsync(sentinel));
-        var collection = Directory.EnumerateFiles(path: output, searchPattern: "*.json");
-        System.Collections.IEnumerable collection2 = collection;
-        Assert.Empty(collection2);
+        Assert.False(Directory.Exists(output));
         using var document = JsonDocument.Parse(stdout);
         Assert.Equal(
             expected: "failed",
@@ -328,9 +327,7 @@ public sealed class WebsiteExportTests
                     }));
             Assert.Equal(expected: 5, actual: exit);
             Assert.Equal(expected: "sentinel-bytes", actual: await File.ReadAllTextAsync(sentinel));
-            var collection = Directory.EnumerateFiles(path: output, searchPattern: "*.json");
-            System.Collections.IEnumerable collection2 = collection;
-            Assert.Empty(collection2);
+            Assert.False(Directory.Exists(output));
             using var document = JsonDocument.Parse(stdout);
             Assert.Equal(
                 expected: "failed",
@@ -375,9 +372,7 @@ public sealed class WebsiteExportTests
                 },
                 new());
         Assert.Equal(expected: 5, actual: exit);
-        var collection = Directory.EnumerateFiles(path: output, searchPattern: "*.json");
-        System.Collections.IEnumerable collection2 = collection;
-        Assert.Empty(collection2);
+        Assert.False(Directory.Exists(output));
     }
 
     [Theory]
@@ -410,9 +405,7 @@ public sealed class WebsiteExportTests
                 },
                 new());
         Assert.Equal(expected: 5, actual: exit);
-        var collection = Directory.EnumerateFiles(path: output, searchPattern: "*.json");
-        System.Collections.IEnumerable collection2 = collection;
-        Assert.Empty(collection2);
+        Assert.False(Directory.Exists(output));
     }
 
     [Theory]
@@ -445,9 +438,7 @@ public sealed class WebsiteExportTests
                 },
                 new());
         Assert.Equal(expected: 5, actual: exit);
-        var collection = Directory.EnumerateFiles(path: output, searchPattern: "*.json");
-        System.Collections.IEnumerable collection2 = collection;
-        Assert.Empty(collection2);
+        Assert.False(Directory.Exists(output));
     }
 
     [Fact]
@@ -914,7 +905,7 @@ public sealed class WebsiteExportTests
         }
     }
 
-    private sealed class FixtureWebsite : ExportCommands
+    private sealed class FixtureWebsite : ExportFixture
     {
         public TeacherSlugMap Slugs { get; } = new(0);
 
@@ -926,11 +917,8 @@ public sealed class WebsiteExportTests
 
         public HttpMessageHandler? HttpHandlerOverride { get; set; }
 
-        public void ConfigureForTest(IServiceCollection services) => ConfigureServices(services);
-
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var loaderOptions = x;
@@ -966,15 +954,12 @@ public sealed class WebsiteExportTests
 
         public async Task<TeacherDiscovery> DiscoverTeachersAsync()
         {
-            var resolved = await CliSettings.Load(new(), cancellationToken: CancellationToken.None);
-            var scheduleSource = CliRuntime.ResolveSource(FixtureSource);
-            var services = CliRuntime.CreateServices(ConfigureForTest);
-            resolved.ConfigureServices(services);
-            await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
-            var full = scope.ServiceProvider.GetRequiredService<Schedule>();
-            var filtered = scope.ServiceProvider.LatestPeriodSchedule();
-            var remapper = scope.ServiceProvider.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Teacher);
+            await using var provider = CliTestHost.CreateServices(ConfigureServices);
+            await using var scope = await provider.OpenScope<Schedule>(FixtureSource);
+            var full = scope.Handler;
+            var filtered = scope.Services.GetRequiredService<LatestPeriodFilteredScheduleProvider>()
+                .Get();
+            var remapper = scope.Services.GetRequiredKeyedService<INameRemapper>(NameMappingKeys.Teacher);
             var ids = filtered.EnumerateWeeklyLessons()
                 .Where(x => x.Lesson.Teachers.Any())
                 .Select(x => x.Lesson.Teachers[0])
@@ -1014,16 +999,13 @@ public sealed class WebsiteExportTests
         public async Task<(int LatestTeacherless, int LatestWeekly, int AllTeacherless, int AllWeekly)>
             LatestPeriodTeacherlessAsync()
         {
-            var resolved = await CliSettings.Load(new(), cancellationToken: CancellationToken.None);
-            var scheduleSource = CliRuntime.ResolveSource(FixtureSource);
-            var services = CliRuntime.CreateServices(ConfigureForTest);
-            resolved.ConfigureServices(services);
-            await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await using var scope = await provider.OpenScheduleScope(scheduleSource, CancellationToken.None);
-            var latest = scope.ServiceProvider.LatestPeriodSchedule()
+            await using var provider = CliTestHost.CreateServices(ConfigureServices);
+            await using var scope = await provider.OpenScope<Schedule>(FixtureSource);
+            var latest = scope.Services.GetRequiredService<LatestPeriodFilteredScheduleProvider>()
+                .Get()
                 .EnumerateWeeklyLessons()
                 .ToArray();
-            var full = scope.ServiceProvider.GetRequiredService<Schedule>();
+            var full = scope.Handler;
             var all = full.EnumerateWeeklyLessons().ToArray();
             return (latest.Count(x => !x.Lesson.Teachers.Any()), latest.Length,
                 all.Count(x => !x.Lesson.Teachers.Any()), all.Length);

@@ -40,26 +40,22 @@ public sealed class RegistryTests
         });
         var builtSchedule = builder.Build();
 
-        var settings = await CliSettings.Load(new()
+        await using var provider = CliTestHost.CreateServices(services =>
         {
-            Profile = TestProfiles.Owner,
+            FixedSchedule.Register(services, builtSchedule);
+            services.Configure<StudyYearOptions>(options =>
+            {
+                options.StudyYear = new(2025);
+                options.Semester = Semester.Sem2;
+            });
         });
-        var scheduleSource = CliRuntime.ResolveSource(new()
-        {
-            NoCache = true,
-            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-        });
-        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        FixedSchedule.Register(services, builtSchedule);
-        services.Configure<StudyYearOptions>(options =>
-        {
-            options.StudyYear = new(2025);
-            options.Semester = Semester.Sem2;
-        });
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
-        var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
+        await using var scope = await provider.OpenScope<AddLessonsToOnlineRegistryTaskHandler>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
+            });
+        var schedule = scope.Services.GetRequiredService<Schedule>();
         var lesson = schedule.EnumerateWeeklyLessons()
             .First(item => item.Lesson.Groups.IsSingleGroup);
 
@@ -75,7 +71,7 @@ public sealed class RegistryTests
                 uri: new Uri("https://registry.test/group"),
                 evaluationUri: new Uri("https://registry.test/evaluation")));
         var diagnostics = new RegistrySyncDiagnostics();
-        var plan = await scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+        var plan = await scope.Handler
             .Plan(new()
             {
                 Navigator = navigator,
@@ -128,30 +124,14 @@ public sealed class RegistryTests
         bool singleDestination,
         bool hasAttendanceSources)
     {
-        var settings = await CliSettings.Load(new()
-        {
-            Profile = TestProfiles.Owner,
-        });
-        var scheduleSource = CliRuntime.ResolveSource(new()
-        {
-            NoCache = true,
-            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-        });
-        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleSourceLoaderOptions>(x =>
-        {
-            var loaderOptions = x;
-            loaderOptions.EnrichWithFullNames = false;
-        });
-        services.Configure<StudyYearOptions>(x =>
-        {
-            x.StudyYear = new(2025);
-            x.Semester = Semester.Sem2;
-        });
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
-        var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<AddLessonsToOnlineRegistryTaskHandler>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
+            });
+        var schedule = scope.Services.GetRequiredService<Schedule>();
         var lesson = singleDestination
             ? schedule.EnumerateWeeklyLessons()
                 .First(item => item.Lesson.Groups.Count > 1)
@@ -172,7 +152,7 @@ public sealed class RegistryTests
                 evaluationUri: new Uri("https://registry.test/evaluation")));
         var diagnostics = new RegistrySyncDiagnostics();
         var topics = new RecordingTopics();
-        var plan = await scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+        var plan = await scope.Handler
             .Plan(
                 new()
                 {
@@ -228,30 +208,14 @@ public sealed class RegistryTests
     [InlineData(true)]
     public async Task RealGroupPlanIsDeliveredBeforeNextGroupScan(bool continueScanning)
     {
-        var settings = await CliSettings.Load(new()
-        {
-            Profile = TestProfiles.Owner,
-        });
-        var scheduleSource = CliRuntime.ResolveSource(new()
-        {
-            NoCache = true,
-            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-        });
-        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleSourceLoaderOptions>(x =>
-        {
-            var loaderOptions = x;
-            loaderOptions.EnrichWithFullNames = false;
-        });
-        services.Configure<StudyYearOptions>(x =>
-        {
-            x.StudyYear = new(2025);
-            x.Semester = Semester.Sem2;
-        });
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
-        var lesson = scope.ServiceProvider.GetRequiredService<Schedule>()
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<AddLessonsToOnlineRegistryTaskHandler>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
+            });
+        var lesson = scope.Services.GetRequiredService<Schedule>()
             .EnumerateWeeklyLessons()
             .First();
 
@@ -270,7 +234,7 @@ public sealed class RegistryTests
             TwoGroups = true,
         };
         var delivered = 0;
-        await scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+        await scope.Handler
             .PlanGroups(
                 new()
                 {
@@ -333,7 +297,7 @@ public sealed class RegistryTests
         using var capture = new Capture();
         Assert.Equal(
             expected: exit,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -385,30 +349,14 @@ public sealed class RegistryTests
     [InlineData(true)]
     public async Task LegacyContinuesOnlyLocalInvalidFormsWhileStrictApplyStops(bool strict)
     {
-        var settings = await CliSettings.Load(new()
-        {
-            Profile = TestProfiles.Owner,
-        });
-        var scheduleSource = CliRuntime.ResolveSource(new()
-        {
-            NoCache = true,
-            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-        });
-        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleSourceLoaderOptions>(x =>
-        {
-            var loaderOptions = x;
-            loaderOptions.EnrichWithFullNames = false;
-        });
-        services.Configure<StudyYearOptions>(x =>
-        {
-            x.StudyYear = new(2025);
-            x.Semester = Semester.Sem2;
-        });
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
-        var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<AddLessonsToOnlineRegistryTaskHandler>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
+            });
+        var schedule = scope.Services.GetRequiredService<Schedule>();
         var lesson = schedule.EnumerateWeeklyLessons()
             .First();
 
@@ -423,7 +371,7 @@ public sealed class RegistryTests
                 lesson.Lesson.GroupPartitionKey,
                 uri: new Uri("https://registry.test/group"),
                 evaluationUri: new Uri("https://registry.test/evaluation")));
-        var handler = scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
+        var handler = scope.Handler;
         var parameters = new AddLessonsToOnlineRegistryTaskHandler.RunParams
         {
             Navigator = navigator,
@@ -439,7 +387,7 @@ public sealed class RegistryTests
             await using var session = new PlannedProvider(plan);
             Assert.Equal(
                 expected: 5,
-                actual: await new TestCommands(session).Sync(
+                actual: await new RegistryFixture(session).Sync(
                     new(),
                     new()
                     {
@@ -480,30 +428,14 @@ public sealed class RegistryTests
     [InlineData(true)]
     public async Task LegacyDoesNotSwallowReadOrSubmissionInvalidOperation(bool submitted)
     {
-        var settings = await CliSettings.Load(new()
-        {
-            Profile = TestProfiles.Owner,
-        });
-        var scheduleSource = CliRuntime.ResolveSource(new()
-        {
-            NoCache = true,
-            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-        });
-        var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(services);
-        services.Configure<ScheduleSourceLoaderOptions>(x =>
-        {
-            var loaderOptions = x;
-            loaderOptions.EnrichWithFullNames = false;
-        });
-        services.Configure<StudyYearOptions>(x =>
-        {
-            x.StudyYear = new(2025);
-            x.Semester = Semester.Sem2;
-        });
-        await using var provider = AppConfiguration.BuildServiceProvider(services);
-        await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
-        var lesson = scope.ServiceProvider.GetRequiredService<Schedule>()
+        await using var provider = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await provider.OpenScope<AddLessonsToOnlineRegistryTaskHandler>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
+            });
+        var lesson = scope.Services.GetRequiredService<Schedule>()
             .EnumerateWeeklyLessons()
             .First();
 
@@ -524,7 +456,7 @@ public sealed class RegistryTests
             SubmissionFailure = submitted,
         };
         var error = await Assert.ThrowsAsync<RegistryActionExecutionException>(() =>
-            scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>()
+            scope.Handler
                 .Run(new()
                 {
                     Navigator = navigator,
@@ -556,7 +488,7 @@ public sealed class RegistryTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 0,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -601,8 +533,8 @@ public sealed class RegistryTests
     public async Task ApplyRecomputesAndRecordsCompletedActions()
     {
         await using var fake = new FakeProvider();
-        await using var locks = new FakeLock();
-        var commands = new TestCommands(fake, locks);
+        var locks = new FakeRegistryLock();
+        var commands = new RegistryFixture(fake, locks);
         Assert.Equal(
             expected: 0,
             actual: await commands.Sync(
@@ -660,7 +592,7 @@ public sealed class RegistryTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 6,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -694,7 +626,7 @@ public sealed class RegistryTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 130,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -754,7 +686,7 @@ public sealed class RegistryTests
         using var capture = new Capture();
         Assert.Equal(
             expected: exit,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -791,7 +723,7 @@ public sealed class RegistryTests
         using var capture = new Capture();
         Assert.Equal(
             expected: 6,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -826,7 +758,7 @@ public sealed class RegistryTests
         };
         Assert.Equal(
             expected: expected,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -857,15 +789,14 @@ public sealed class RegistryTests
     {
         await using var fake = new FakeProvider();
 
-        fake.DiagnosticItems.Add(new RegistrySyncDiagnostic(
-            Kind: RegistrySyncDiagnosticKind.MissingRegistryGroup,
-            Course: "Synthetic course",
-            Group: "IA2502",
-            Detail: "Ask the registry administrator to add the English subgroup."));
+        fake.Diagnostics.ReportMissingRegistryGroup(
+            course: "Synthetic course",
+            group: "IA2502",
+            GroupPartitionKey.All);
         using var capture = new Capture();
         Assert.Equal(
             expected: 0,
-            actual: await new TestCommands(fake).Sync(
+            actual: await new RegistryFixture(fake).Sync(
                 new(),
                 new()
                 {
@@ -885,48 +816,22 @@ public sealed class RegistryTests
                 .GetProperty("group")
                 .GetString());
         Assert.Contains(
-            expectedSubstring: "English subgroup",
+            expectedSubstring: "correct its group assignment",
             actualString: final.GetProperty("warnings")[1]
                 .GetString());
         Assert.Equal(expected: 0, actual: fake.Navigator.Submissions);
     }
 
-    private sealed class TestCommands(IRegistryProvider provider, FakeLock? accountLock = null) : RegistryCommands
-    {
-        protected override IRegistryProvider CreateProvider() => provider;
-        protected override IRegistryAccountLock CreateAccountLock() => accountLock ?? new FakeLock();
-    }
-
-    private sealed class FakeLock : IRegistryAccountLock, IAsyncDisposable
-    {
-        public RegistryDestination? Target;
-
-        public Task<IAsyncDisposable> Acquire(RegistryDestination target, CancellationToken token)
-        {
-            Target = target;
-            return Task.FromResult<IAsyncDisposable>(this);
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class IncrementalProvider : IRegistryProvider, IRegistrySession
+    private sealed class IncrementalProvider : FakeRegistrySession
     {
         public bool FailSubmission;
         public int Submissions;
         public bool LaterScanStarted;
 
-        public RegistryDestination Target { get; } = new(Account: "test", Destination: "https://registry.test/");
+        public override RegistryDestination Target { get; } =
+            new(Account: "test", Destination: "https://registry.test/");
 
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token) => Task.FromResult<IRegistrySession>(this);
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) =>
-            throw new InvalidOperationException("Whole-account planning must not be used.");
-
-        public async Task PlanGroups(
+        public override async Task PlanGroups(
             Func<IReadOnlyList<RegistrySyncAction>, Task<bool>> onGroupPlanned,
             CancellationToken token)
         {
@@ -961,25 +866,19 @@ public sealed class RegistryTests
             LaterScanStarted = true;
             throw new JsonException("Later group planning failed.");
         }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class PlannedProvider(IReadOnlyList<RegistrySyncAction> actions)
-        : IRegistryProvider, IRegistrySession
+        : FakeRegistrySession
     {
-        public RegistryDestination Target { get; } = new(Account: "test", Destination: "https://registry.test/");
+        public override RegistryDestination Target { get; } =
+            new(Account: "test", Destination: "https://registry.test/");
 
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token) => Task.FromResult<IRegistrySession>(this);
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) => Task.FromResult(actions);
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        protected override Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) =>
+            Task.FromResult(actions);
     }
 
-    private sealed class FakeProvider : IRegistryProvider, IRegistrySession
+    private sealed class FakeProvider : FakeRegistrySession
     {
         public FakeNavigator Navigator = new();
         public int Plans;
@@ -989,19 +888,10 @@ public sealed class RegistryTests
         public Exception? BeforePlanFailure;
         public Exception? ActionFailure;
 
-        public List<RegistrySyncDiagnostic> DiagnosticItems { get; } = [];
-
-        public IReadOnlyList<RegistrySyncDiagnostic> Diagnostics => DiagnosticItems;
-
-        public RegistryDestination Target { get; } =
+        public override RegistryDestination Target { get; } =
             new(Account: "actual-account", Destination: "https://registry.test/");
 
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token) => Task.FromResult<IRegistrySession>(this);
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
+        protected override Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
         {
             if (BeforePlanFailure is not null)
             {
@@ -1077,7 +967,7 @@ public sealed class RegistryTests
             return Task.FromResult(actions);
         }
 
-        public ValueTask DisposeAsync()
+        public override ValueTask DisposeAsync()
         {
             if (DisposeFailure)
             {

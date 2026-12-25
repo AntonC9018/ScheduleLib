@@ -133,7 +133,8 @@ public static class CliHost
                 {
                     result = await runner.RunAsync(invocationArguments);
                 }
-                catch (Exception e) when (exitBeforeTeardown is { } exit && e is ScopeCleanupException or ForkLeftOpenException)
+                catch (Exception e) when (exitBeforeTeardown is { } exit
+                                          && e is ScopeCleanupException or ForkLeftOpenException)
                 {
                     result = exit;
                     teardownFailure = e;
@@ -310,7 +311,7 @@ public static class CliHost
                         .ToString("N"),
                     false,
                     true);
-                if (run.Adopt(output))
+                if (run.TryAdopt(output))
                 {
                     output.EmitStart();
                 }
@@ -452,7 +453,7 @@ internal sealed record CliHostOverrides(
 
 public sealed partial class Commands
 {
-    [Subcommand] public ExportCommands Export { get; set; } = new();
+    [Subcommand] public ExportCommands? Export { get; set; }
 
     [Subcommand] public QueryCommands Query { get; set; } = new();
 }

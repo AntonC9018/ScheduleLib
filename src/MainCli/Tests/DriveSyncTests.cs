@@ -1,8 +1,6 @@
-using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
-using ScheduleLib.Dates;
 
 public sealed class DriveSyncTests
 {
@@ -275,7 +273,7 @@ public sealed class DriveSyncTests
             Console.SetOut(text);
             Assert.Equal(
                 expected: 0,
-                actual: await new FixtureDrive(fake).Publish(
+                actual: await new DriveFixture(fake).Publish(
                     new()
                     {
                         NoCache = true,
@@ -401,7 +399,7 @@ public sealed class DriveSyncTests
             Console.SetOut(text);
             Assert.Equal(
                 expected: 4,
-                actual: await new FixtureDrive(null).Publish(
+                actual: await new DriveFixture(null).Publish(
                     new()
                     {
                         NoCache = true,
@@ -431,31 +429,58 @@ public sealed class DriveSyncTests
         }
     }
 
-    internal sealed class FixtureDrive(IDriveSyncProvider? fake) : DriveCommands
+    [Fact]
+    public async Task RejectedLoginExplainsItInTheErrorsAndTheData()
     {
-        protected override void ConfigureServices(IServiceCollection services)
+        using var temp = new TestTempDirectory("schedulelib-tests");
+        using var fake = new Fake
         {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
+            Fail = "unauthorized",
+        };
+        var original = Console.Out;
+        using var text = new StringWriter();
+        try
+        {
+            Console.SetOut(text);
+            var exit = await new DriveFixture(fake).Publish(
+                new()
+                {
+                    NoCache = true,
+                    DataDirectory = CliTestHost.FixturesDirectory,
+                },
+                new()
+                {
+                    Profile = TestProfiles.Owner,
+                },
+                new()
+                {
+                    Directory = temp.Path,
+                },
+                new()
+                {
+                    Json = true,
+                },
+                new()
+                {
+                    Apply = true,
+                });
 
-        protected override Task<IDriveSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleDriveConfig config,
-            CancellationToken token)
+            Assert.Equal(expected: CliExit.AuthenticationRequired, actual: exit);
+            using var json = System.Text.Json.JsonDocument.Parse(text.ToString());
+            var login = new AuthenticationRequiredException(provider: "google", teacher: TestProfiles.Owner);
+            var data = json.RootElement.GetProperty("data");
+            foreach (var reported in new[] { json.RootElement, data })
+            {
+                var errors = reported.GetProperty("errors");
+                var error = Assert.Single(errors.EnumerateArray());
+                Assert.Equal(expected: login.Message, actual: error.GetString());
+            }
+
+            Assert.Single(fake.Writes);
+        }
+        finally
         {
-            return fake is null
-                ? throw new AuthenticationRequiredException(provider: "google", teacher: TestProfiles.Owner)
-                : Task.FromResult(fake);
+            Console.SetOut(original);
         }
     }
 

@@ -140,30 +140,14 @@ public sealed class RegistryGradePreflightTests
         int posts,
         string[] statuses)
     {
-        var settings = await CliSettings.Load(new()
-        {
-            Profile = TestProfiles.Owner,
-        });
-        var scheduleSource = CliRuntime.ResolveSource(new()
-        {
-            NoCache = true,
-            DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-        });
-        var collection = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(collection);
-        collection.Configure<ScheduleSourceLoaderOptions>(x =>
-        {
-            var loaderOptions = x;
-            loaderOptions.EnrichWithFullNames = false;
-        });
-        collection.Configure<StudyYearOptions>(x =>
-        {
-            x.StudyYear = new(2025);
-            x.Semester = Semester.Sem2;
-        });
-        await using var services = AppConfiguration.BuildServiceProvider(collection);
-        await using var scope = await services.OpenScheduleScope(scheduleSource, default);
-        var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
+        await using var services = CliTestHost.CreateServices(CliTestHost.FixtureSchedule);
+        await using var scope = await services.OpenScope<CopyGradesFromMoodleForTestTaskHandler>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
+            });
+        var schedule = scope.Services.GetRequiredService<Schedule>();
         var lesson = schedule.EnumerateWeeklyLessons()
             .First(x =>
                 schedule.Get(x.Lesson.Groups[0]).QualificationType == QualificationType.Licenta);
@@ -255,7 +239,7 @@ public sealed class RegistryGradePreflightTests
         using var context = ScrapingContext.Create(transport, new Auth());
         IRegistryErrorHandler errorHandler = null!;
         RegistryScrapingContext context2 = new(context);
-        var serviceProvider = scope.ServiceProvider;
+        var serviceProvider = scope.Services;
         var cancellationToken = cancellation.Token;
         var adapter = new OnlineRegistryNavigator(
             errorHandler,
@@ -295,16 +279,16 @@ public sealed class RegistryGradePreflightTests
             ],
         };
         var planner = new Planner(
-            scope.ServiceProvider.GetRequiredService<CopyGradesFromMoodleForTestTaskHandler>(),
+            scope.Handler,
             navigator,
             quiz,
             defect);
         await using var session = new Session();
         var accountLock = new AccountLock();
-        var commands = new Commands(
-            session,
-            planner,
-            accountLock);
+        var commands = new RegistryFixture(session, accountLock)
+        {
+            Grades = planner,
+        };
         using var output = new StringWriter();
         var original = Console.Out;
         Console.SetOut(output);
@@ -452,7 +436,6 @@ public sealed class RegistryGradePreflightTests
         string defect) : IRegistryGradePlanner
     {
         public async Task<RegistryGradePlan> Plan(
-            IRegistrySession session,
             string quizId,
             CancellationToken token)
         {
@@ -489,29 +472,14 @@ public sealed class RegistryGradePreflightTests
         }
     }
 
-    private sealed class Commands(Session session, Planner planner, AccountLock accountLock) : RegistryCommands
-    {
-        protected override IRegistryProvider CreateProvider() => session;
-        protected override IRegistryGradePlanner CreateGradePlanner() => planner;
-        protected override IRegistryAccountLock CreateAccountLock() => accountLock;
-    }
-
-    private sealed class Session : IRegistryProvider, IRegistrySession
+    private sealed class Session : FakeRegistrySession
     {
         public bool Disposed;
 
-        public RegistryDestination Target { get; } =
+        public override RegistryDestination Target { get; } =
             new(Account: "test-account", Destination: "https://registry.test/");
 
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token) => Task.FromResult<IRegistrySession>(this);
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) =>
-            throw new InvalidOperationException();
-
-        public ValueTask DisposeAsync()
+        public override ValueTask DisposeAsync()
         {
             Disposed = true;
             return ValueTask.CompletedTask;

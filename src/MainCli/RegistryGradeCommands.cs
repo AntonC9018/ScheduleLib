@@ -1,3 +1,4 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using CommandDotNet;
 using ScheduleLib.OnlineRegistry;
 
@@ -47,15 +48,14 @@ public sealed record RegistryGradeResult(
     IReadOnlyList<RegistryGradeOutcome> Outcomes,
     IReadOnlyList<RegistryGradeNotice> Notices);
 
-public partial class RegistryCommands
+[Command(
+    "import-grades",
+    Description =
+        "Preview mapped grades from a Moodle quiz using configured teacher credentials and semester. Rounding uses nearest-even; apply rereads under the registry account lock. No automatic retries.")]
+public sealed class RegistryImportGradesCommand(ScopeForkFactory<RegistryGradeWorkflow> workflows, CliRun run)
 {
-    protected virtual IRegistryGradePlanner CreateGradePlanner() => new ConfiguredRegistryGradePlanner();
-
-    [Command(
-        "import-grades",
-        Description =
-            "Preview mapped grades from a Moodle quiz using configured teacher credentials and semester. Rounding uses nearest-even; apply rereads under the registry account lock. No automatic retries.")]
-    public async Task<int> ImportGrades(
+    [DefaultCommand]
+    public async Task<int> Run(
         QuizArguments quiz,
         SourceArguments source,
         SettingsArguments settings,
@@ -63,7 +63,7 @@ public partial class RegistryCommands
         ApplyArguments apply,
         CancellationToken cancellationToken = default)
     {
-        using var context = new CliCommandContext(
+        using var context = run.CreateContext(
             "registry import-grades",
             result,
             cancellationToken);
@@ -71,220 +71,155 @@ public partial class RegistryCommands
         {
             return CliExit.InvalidArguments;
         }
-        var output = context.Output;
-        RegistryDestination? target = null;
-        var outcomes = new List<RegistryGradeOutcome>();
-        var actionIndexes = new Dictionary<RegistryGradeAction, int>();
-        var notices = new List<RegistryGradeNotice>();
-        var warnings = context.Warnings;
-        warnings.Add(
+
+        var grades = new RegistryGradeRun(
+            context,
+            quiz.QuizId,
+            apply.Apply);
+        grades.Warnings.Add(
             "Existing name/course/year mapping and last graded attempt policy are used. Moodle report page size is 2000; larger reports are unsupported.");
-        var attempted = false;
-        var finalExit = CliExit.Unexpected;
-        string[] finalErrors = ["Unexpected registry failure."];
-        var cancellation = context.Cancellation;
-        try
-        {
-            cancellation.Token.ThrowIfCancellationRequested();
-            if (!quiz.IsValid)
-            {
-                return Finish(CliExit.InvalidArguments, ["--quiz-id must be a positive numeric Moodle quiz ID."]);
-            }
-
-            if (string.IsNullOrWhiteSpace(settings.Profile))
-            {
-                return Finish(
-                    CliExit.InvalidConfiguration,
-                    ["Select a teacher with --profile. Use config profiles to list supported teachers."]);
-            }
-
-            await using var session = await CreateProvider()
-                .Open(
-                    source,
-                    settings,
-                    cancellation.Token);
-            target = session.Target;
-            await using var lease = apply.Apply
-                ? await CreateAccountLock()
-                    .Acquire(target, cancellation.Token)
-                : null;
-            // Every invocation derives current remote state; no preview transaction is replayed.
-            var plan = await CreateGradePlanner()
-                .Plan(
-                    session,
+        var failure = CheckArguments(quiz, settings)
+            ?? await grades.Execute(
+                workflows,
+                workflow => workflow.Run(
+                    grades,
                     quiz.QuizId!,
-                    cancellation.Token);
-            notices.AddRange(plan.Notices);
-            foreach (var notice in notices)
+                    context.Cancellation.Token));
+        return grades.Finish(failure);
+    }
+
+    private static CliFailure? CheckArguments(QuizArguments quiz, SettingsArguments settings)
+    {
+        if (!quiz.IsValid)
+        {
+            return new(CliExit.InvalidArguments, ["--quiz-id must be a positive numeric Moodle quiz ID."]);
+        }
+
+        if (RegistryArgumentChecks.MissingProfile(settings) is { } missingProfile)
+        {
+            return missingProfile;
+        }
+
+        return null;
+    }
+}
+
+public sealed class RegistryGradeWorkflow(
+    IRegistryGradePlanner planner,
+    IRegistryConnection connection,
+    IRegistryAccountLock accountLock)
+{
+    public async Task Run(
+        RegistryGradeRun grades,
+        string quizId,
+        CancellationToken cancellationToken)
+    {
+        grades.Target = connection.Target;
+        await using var lease = await grades.LockWhenApplying(accountLock, cancellationToken);
+        // Every invocation derives current remote state; no preview transaction is replayed.
+        var plan = await planner.Plan(quizId, cancellationToken);
+        grades.Report(plan.Notices);
+        foreach (var action in plan.Actions)
+        {
+            grades.Plan(action);
+        }
+
+        foreach (var action in plan.Actions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!grades.Apply)
             {
-                string item = $"{notice.Kind.ToWire()}: {notice.Detail}";
-                warnings.Add(item);
+                continue;
             }
 
-            foreach (var action in plan.Actions)
+            var submission = new RegistryMutationRequest(action.Execute, cancellationToken)
             {
-                actionIndexes.Add(action, outcomes.Count);
-                var initialStatus = apply.Apply ? ActionState.NotAttempted : ActionState.Planned;
-                var initial = ToOutcome(
-                    action,
-                    status: initialStatus,
-                    detail: null);
-                outcomes.Add(initial);
-                StreamOutcome(outcomes.Count - 1, initial);
-            }
-            foreach (var action in plan.Actions)
-            {
-                cancellation.Token.ThrowIfCancellationRequested();
-                if (!apply.Apply)
-                {
-                    continue;
-                }
-
-                var request = new RegistryMutationRequest(action.Execute, cancellation.Token)
-                {
-                    CancellationPolicy = "Forms",
-                };
-                var outcome = await RegistryMutation.Execute(request);
-                attempted |= outcome.SubmissionStarted;
-                Record(
-                    action,
-                    status: outcome.Status,
-                    detail: outcome.Detail);
-                if (outcome.Cancelled)
-                {
-                    throw new OperationCanceledException();
-                }
-                if (outcome.Stop)
-                {
-                    var exit = CliExit.IoFailure;
-                    if (attempted)
-                    {
-                        exit = CliExit.Partial;
-                    }
-                    return Finish(exit, outcome.Errors);
-                }
-            }
-
-            return Finish(CliExit.Success, []);
-        }
-        catch (Exception error)
-        {
-            var failure = CliRegistryFailure.Classify(
-                error,
-                attempted: attempted,
-                grades: true);
-            return Finish(failure.ExitCode, failure.Errors);
-        }
-        finally
-        {
-            WriteResult();
-        }
-
-        static RegistryGradeOutcome ToOutcome(
-            RegistryGradeAction action,
-            ActionState status,
-            string? detail)
-        {
-            return new(
-                Destination: action.Destination,
-                Course: action.Course,
-                Groups: action.Groups,
-                action.TestNumber,
-                action.Grades,
-                Status: status,
-                Detail: detail);
-        }
-
-        void Record(
-            RegistryGradeAction action,
-            ActionState status,
-            string? detail)
-        {
-            var index = actionIndexes[action];
-            var outcome = ToOutcome(
-                action,
-                status: status,
-                detail: detail);
-            outcomes[index] = outcome;
-            StreamOutcome(index, outcome);
-        }
-
-        void StreamOutcome(int index, RegistryGradeOutcome outcome)
-        {
-            var outcomeId = index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            context.StreamItem(
-                id: outcomeId,
-                status: outcome.Status,
-                outcome,
-                renderHuman: () =>
-                {
-                    var outcomeMessage =
-                        $"Testarea {outcome.TestNumber} {outcome.Course} ({outcome.Groups}) {outcome.Destination}: {outcome.Status.ToWire()} {outcome.Detail}";
-                    output.WriteHuman(outcomeMessage);
-                    foreach (var grade in outcome.Grades)
-                    {
-                        var gradeLine =
-                            $"  {grade.Student}: {grade.SourceGrade} -> {grade.RoundedGrade} (previous {grade.PreviousGrade})";
-                        output.WriteHuman(gradeLine);
-                    }
-                });
-        }
-
-        int Finish(int exit, string[] errors)
-        {
-            finalExit = exit;
-            finalErrors = errors;
-            return exit;
-        }
-
-        void WriteResult()
-        {
-            var exit = finalExit;
-            var errors = finalErrors;
-            var success = RunStatus.Preview;
-            if (apply.Apply)
-            {
-                success = RunStatus.Applied;
-            }
-            var status = CliCommandContext.Status(
-                exit,
-                success,
-                partial: attempted);
-            var counts = outcomes.GroupBy(x => x.Status)
-                .ToDictionary(keySelector: x => x.Key, elementSelector: x => x.Count());
-            var summary = new
-            {
-                target,
-                quizId = quiz.QuizId,
-                total = outcomes.Count,
-                counts,
-                notices,
+                CancellationPolicy = "Forms",
             };
-            var actions = outcomes.Select(x => $"grades: {x.Status.ToWire()}")
-                .ToArray();
-            var data = new RegistryGradeResult(
-                target,
-                quiz.QuizId,
-                outcomes,
-                notices);
-            context.Finish(new CliCompletion<RegistryGradeResult>(
-                exit,
-                errors,
-                data)
+            if (!await grades.Submit(action, submission))
             {
-                Summary = summary,
-                Actions = actions,
-                Status = status,
-                WarningsFirst = true,
-                RenderHuman = status =>
-                {
-                    if (target is not null)
-                    {
-                        string line = $"{status}: {target.Destination} (account {target.Account})";
-                        output.WriteHuman(line);
-                    }
-                },
-            });
+                return;
+            }
         }
+    }
+}
+
+public sealed class RegistryGradeRun : RegistryRun<RegistryGradeAction, RegistryGradeOutcome>
+{
+    private readonly string? _quizId;
+    private readonly List<RegistryGradeNotice> _notices = [];
+
+    internal RegistryGradeRun(
+        CliCommandContext context,
+        string? quizId,
+        bool apply)
+        : base(context, apply)
+    {
+        _quizId = quizId;
+    }
+
+    public void Report(IReadOnlyList<RegistryGradeNotice> notices)
+    {
+        _notices.AddRange(notices);
+        Warnings.AddRange(notices.Select(x => $"{x.Kind.ToWire()}: {x.Detail}"));
+    }
+
+    internal int Finish(CliFailure failure)
+    {
+        var data = new RegistryGradeResult(
+            Target,
+            _quizId,
+            Outcomes,
+            _notices);
+        return Context.Finish(Complete(failure, data) with
+        {
+            Summary = new
+            {
+                target = Target,
+                quizId = _quizId,
+                total = Outcomes.Count,
+                counts = CountByStatus(),
+                notices = _notices,
+            },
+            Actions = Outcomes.Select(x => $"grades: {x.Status.ToWire()}").ToArray(),
+        });
+    }
+
+    protected override RegistryGradeOutcome Describe(
+        RegistryGradeAction action,
+        ActionState status,
+        string? detail)
+    {
+        return new(
+            Destination: action.Destination,
+            Course: action.Course,
+            Groups: action.Groups,
+            TestNumber: action.TestNumber,
+            Grades: action.Grades,
+            Status: status,
+            Detail: detail);
+    }
+
+    protected override ActionState StatusOf(RegistryGradeOutcome outcome) => outcome.Status;
+
+    protected override void Render(RegistryGradeOutcome outcome)
+    {
+        var output = Context.Output;
+        var testResult =
+            $"Testarea {outcome.TestNumber} {outcome.Course} ({outcome.Groups}) {outcome.Destination}: {outcome.Status.ToWire()} {outcome.Detail}";
+        output.WriteHuman(testResult);
+        foreach (var grade in outcome.Grades)
+        {
+            output.WriteHuman(
+                $"  {grade.Student}: {grade.SourceGrade} -> {grade.RoundedGrade} (previous {grade.PreviousGrade})");
+        }
+    }
+
+    private protected override CliFailure Classify(Exception error)
+    {
+        return CliRegistryFailure.Classify(
+            error,
+            attempted: Attempted,
+            grades: true);
     }
 }

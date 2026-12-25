@@ -153,7 +153,8 @@ public sealed class TeacherExportTests
             files.Settings));
 
         Assert.True(result.Exit == 0, result.Stderr);
-        const string expectedStart = "Theses list, sheet 'An', row 3: cannot read the student name; thesis skipped. Text: 'Ionescu'.";
+        const string expectedStart =
+            "Theses list, sheet 'An', row 3: cannot read the student name; thesis skipped. Text: 'Ionescu'.";
         var warnings = result.Json.GetProperty("warnings")
             .EnumerateArray()
             .Select(x => x.GetString());
@@ -924,7 +925,7 @@ public sealed class TeacherExportTests
         public void Dispose() => _temp.Dispose();
     }
 
-    private sealed class FixtureExport(FakeTheses theses) : ExportCommands
+    private sealed class FixtureExport(FakeTheses theses) : ExportFixture
     {
         public Commission<CommissionMember>[]? Commissions { get; set; }
 
@@ -934,7 +935,6 @@ public sealed class TeacherExportTests
 
         protected override void ConfigureServices(IServiceCollection services)
         {
-            base.ConfigureServices(services);
             services.Configure<ScheduleSourceLoaderOptions>(x =>
             {
                 var loaderOptions = x;

@@ -282,20 +282,17 @@ public sealed class SettingsWriteTests
         await using (var lease = await LocalFileLock.Acquire($"{files.ProjectFile}.lock", CancellationToken.None))
         {
             using var cancellation = new CancellationTokenSource();
-            var settingsArguments = new SettingsArguments
-            {
-                Project = files.ProjectDirectory,
-            };
-            SettingsEditRequest editRequest = new(
-                Arguments: settingsArguments,
-                Scope: SettingsScope.Project,
-                Key: "GoogleCalendarConfig.calendarName",
-                Value: "\"cancelled\"",
-                Unset: false,
-                CancellationToken: cancellation.Token,
+            using var host = new SettingsHost(new(
                 InvocationDirectory: files.ProjectDirectory,
-                UserFile: files.UserFile);
-            var edit = CliSettings.Edit(editRequest);
+                UserFile: files.UserFile));
+            var edit = host.Editor.Edit(
+                new(
+                    Selection: new(ProjectPath: files.ProjectDirectory),
+                    Scope: SettingsScope.Project,
+                    Key: "GoogleCalendarConfig.calendarName",
+                    Value: "\"cancelled\"",
+                    Unset: false),
+                cancellation.Token);
             await Task.Delay(200);
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => edit);

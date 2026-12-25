@@ -5,8 +5,6 @@ using AngleSharp.Html.Parser;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ScheduleLib;
-using ScheduleLib.Application.Config;
-using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
 using ScheduleLib.Dates;
 using ScheduleLib.OnlineRegistry;
@@ -31,7 +29,7 @@ public sealed class CliJsonlTests
     public async Task JsonAndJsonlTogetherRejectWithArgumentError()
     {
         await using var fake = new FakeProvider();
-        var commands = new TestCommands(fake);
+        var commands = new RegistryFixture(fake);
         var originalOut = Console.Out;
         var originalError = Console.Error;
         using var stdout = new StringWriter();
@@ -74,7 +72,7 @@ public sealed class CliJsonlTests
         {
             BlockSecond = block.Task,
         };
-        var commands = new TestCommands(fake);
+        var commands = new RegistryFixture(fake);
         using var stdoutCapture = new SyncCapture();
         using var stderrCapture = new SyncCapture();
         var originalOut = Console.Out;
@@ -161,7 +159,7 @@ public sealed class CliJsonlTests
     public async Task JsonlSchemaSequenceAndRunCorrelation()
     {
         await using var fake = new FakeProvider();
-        var (exit, stdout, stderr) = await CaptureJsonl(() => new TestCommands(fake).Sync(
+        var (exit, stdout, stderr) = await CaptureJsonl(() => new RegistryFixture(fake).Sync(
             new(),
             new()
             {
@@ -274,7 +272,7 @@ public sealed class CliJsonlTests
             Console.SetOut(stdout);
             Console.SetError(stderr);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             logger.LogInformation("Synthetic information {Value}", 42);
             logger.LogWarning("Synthetic warning");
 
@@ -332,25 +330,49 @@ public sealed class CliJsonlTests
 
             var reentrantStdoutPayload = new ReentrantPayload(() =>
             {
-                output.EmitItem(id: "nested", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "nested",
+                    status: ActionState.Completed,
+                    item: "ok");
                 return "outer-ok";
             });
-            output.EmitItem(id: "outer", status: ActionState.Completed, item: reentrantStdoutPayload);
-            output.EmitItem(id: "after-reentrant", status: ActionState.Completed, item: "ok");
+            output.EmitItem(
+                id: "outer",
+                status: ActionState.Completed,
+                item: reentrantStdoutPayload);
+            output.EmitItem(
+                id: "after-reentrant",
+                status: ActionState.Completed,
+                item: "ok");
 
             var simpleFailPayload = new ReentrantPayload(() => throw new InvalidOperationException("boom"));
             Assert.Throws<InvalidOperationException>(() =>
-                output.EmitItem(id: "fail-simple", status: ActionState.Failed, item: simpleFailPayload));
-            output.EmitItem(id: "after-simple-fail", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "fail-simple",
+                    status: ActionState.Failed,
+                    item: simpleFailPayload));
+            output.EmitItem(
+                id: "after-simple-fail",
+                status: ActionState.Completed,
+                item: "ok");
 
             var failAfterNestedPayload = new ReentrantPayload(() =>
             {
-                output.EmitItem(id: "nested-before-fail", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "nested-before-fail",
+                    status: ActionState.Completed,
+                    item: "ok");
                 throw new InvalidOperationException("boom-after-nested");
             });
             Assert.Throws<InvalidOperationException>(() =>
-                output.EmitItem(id: "fail-after-nested", status: ActionState.Failed, item: failAfterNestedPayload));
-            output.EmitItem(id: "after-nested-fail", status: ActionState.Completed, item: "ok");
+                output.EmitItem(
+                    id: "fail-after-nested",
+                    status: ActionState.Failed,
+                    item: failAfterNestedPayload));
+            output.EmitItem(
+                id: "after-nested-fail",
+                status: ActionState.Completed,
+                item: "ok");
 
             var reentrantStderrProps = new Dictionary<string, object?>
             {
@@ -442,36 +464,23 @@ public sealed class CliJsonlTests
 
         static async Task<string[]> PlanLogs(bool explicitApply)
         {
-            var settings = await CliSettings.Load(new()
-            {
-                Profile = TestProfiles.Owner,
-            });
-            var scheduleSource = CliRuntime.ResolveSource(new()
-            {
-                NoCache = true,
-                DataDirectory = Path.Combine(AppContext.BaseDirectory, "fixtures"),
-            });
-            var services = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-            settings.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
             using var capture = new LogCapture();
-            services.AddLogging(b =>
+            await using var provider = CliTestHost.CreateServices(services =>
             {
-                b.ClearProviders();
-                b.AddProvider(capture);
+                CliTestHost.FixtureSchedule(services);
+                services.AddLogging(b =>
+                {
+                    b.ClearProviders();
+                    b.AddProvider(capture);
+                });
             });
-            await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await using var scope = await provider.OpenScheduleScope(scheduleSource, default);
-            var schedule = scope.ServiceProvider.GetRequiredService<Schedule>();
+            await using var scope = await provider.OpenScope<AddLessonsToOnlineRegistryTaskHandler>(
+                CliTestHost.FixtureSource,
+                new()
+                {
+                    Profile = TestProfiles.Owner,
+                });
+            var schedule = scope.Services.GetRequiredService<Schedule>();
             var lesson = schedule.EnumerateWeeklyLessons()
                 .First();
 
@@ -488,7 +497,7 @@ public sealed class CliJsonlTests
                     lesson.Lesson.GroupPartitionKey,
                     uri: groupUri,
                     evaluationUri: evaluationUri));
-            var handler = scope.ServiceProvider.GetRequiredService<AddLessonsToOnlineRegistryTaskHandler>();
+            var handler = scope.Handler;
             await handler.Plan(
                 new()
                 {
@@ -505,7 +514,7 @@ public sealed class CliJsonlTests
     [Fact]
     public async Task EarlyArgumentFailuresEmitJsonlStartAndFinal()
     {
-        var (exit, stdout, stderr) = await CaptureJsonl(() => new TestCommands(new FakeProvider()).Sync(
+        var (exit, stdout, stderr) = await CaptureJsonl(() => new RegistryFixture(new FakeProvider()).Sync(
             new(),
             new(),
             new()
@@ -542,8 +551,12 @@ public sealed class CliJsonlTests
             actual: err.RootElement.GetProperty("event")
                 .GetString());
 
+        var gradeCommands = new RegistryFixture(new FakeProvider())
+        {
+            Grades = new FakeGradeProvider(),
+        };
         var (gradeExit, gradeStdout, _) = await CaptureJsonl(() =>
-            new TestGradeCommands(new FakeGradeProvider()).ImportGrades(
+            gradeCommands.ImportGrades(
                 new()
                 {
                     QuizId = "0",
@@ -832,7 +845,7 @@ public sealed class CliJsonlTests
         {
             CancelSecond = true,
         };
-        var (exit, stdout, _) = await CaptureJsonl(() => new TestCommands(fake).Sync(
+        var (exit, stdout, _) = await CaptureJsonl(() => new RegistryFixture(fake).Sync(
             new(),
             new()
             {
@@ -886,7 +899,7 @@ public sealed class CliJsonlTests
         {
             ActionFailure = new RegistryActionExecutionException(true, new IOException("synthetic lost response")),
         };
-        var (failExit, failStdout, _) = await CaptureJsonl(() => new TestCommands(failing).Sync(
+        var (failExit, failStdout, _) = await CaptureJsonl(() => new RegistryFixture(failing).Sync(
             new(),
             new()
             {
@@ -926,7 +939,7 @@ public sealed class CliJsonlTests
             Console.SetError(stderr);
             Assert.Equal(
                 expected: 0,
-                actual: await new TestCommands(fake).Sync(
+                actual: await new RegistryFixture(fake).Sync(
                     new(),
                     new()
                     {
@@ -1078,7 +1091,7 @@ public sealed class CliJsonlTests
             Console.SetOut(stdout);
             Console.SetError(stderr);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             logger.LogDebug("Synthetic debug {Value}", 1);
             using (logger.BeginScope("synthetic-scope"))
             {
@@ -1153,7 +1166,7 @@ public sealed class CliJsonlTests
         {
             Console.SetError(stderr);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             logger.LogInformation("Importing {Course}", "Databases");
         }
         finally
@@ -1189,7 +1202,7 @@ public sealed class CliJsonlTests
                 json: false,
                 jsonl: true);
             using var routing = CliLogging.Use(output);
-            var logger = CliLogging.CreateLogger("synthetic");
+            var logger = CliTestHost.CreateLogger("synthetic");
             using var parent = logger.BeginScope(new Dictionary<string, object?>
             {
                 ["Parent"] = "shared",
@@ -1254,7 +1267,7 @@ public sealed class CliJsonlTests
         try
         {
             Console.SetOut(stdout);
-            Assert.Equal(expected: 0, actual: await new ConfigCommands().Profiles(new(), new()));
+            Assert.Equal(expected: 0, actual: await new ConfigFixture().Run("profiles"));
         }
         finally
         {
@@ -1591,7 +1604,7 @@ public sealed class CliJsonlTests
     public async Task RegistryApplyStopsAfterRenderingFailureWithPartialCounts()
     {
         await using var fake = new FakeProvider();
-        var commands = new TestCommands(fake);
+        var commands = new RegistryFixture(fake);
         // Fail exactly one console write mid-apply, then recover so the final
         // summary still renders and the exit code survives.
         using var stdout = new FlakyWriter(6);
@@ -1664,7 +1677,7 @@ public sealed class CliJsonlTests
     public async Task FinalSummariesUseCountsWithoutStreamedArrays()
     {
         await using var fake = new FakeProvider();
-        var (exit, stdout, _) = await CaptureJsonl(() => new TestCommands(fake).Sync(
+        var (exit, stdout, _) = await CaptureJsonl(() => new RegistryFixture(fake).Sync(
             new(),
             new()
             {
@@ -1711,7 +1724,7 @@ public sealed class CliJsonlTests
         try
         {
             var (historyExit, historyStdout, _) = await CaptureJsonl(() =>
-                new HistoryCommands(new HistoryProvider()).History(
+                new RegistryHistoryFixture(new HistoryProvider()).History(
                     new()
                     {
                         Profile = "synthetic",
@@ -1753,7 +1766,7 @@ public sealed class CliJsonlTests
     public async Task CalendarCommandPreviewStreamsSelectionWithScalarFinal()
     {
         using var fake = new CalendarFake();
-        var (exit, stdout, _) = await CaptureJsonl(() => new FixtureCalendar(fake).Sync(
+        var (exit, stdout, _) = await CaptureJsonl(() => new CalendarFixture(fake).Sync(
             new()
             {
                 NoCache = true,
@@ -1815,7 +1828,7 @@ public sealed class CliJsonlTests
     {
         using var output = new TestTempDirectory("schedulelib-tests");
         using var fake = new DriveFake();
-        var (exit, stdout, _) = await CaptureJsonl(() => new FixtureDrive(fake).Publish(
+        var (exit, stdout, _) = await CaptureJsonl(() => new DriveFixture(fake).Publish(
             new()
             {
                 NoCache = true,
@@ -1877,9 +1890,9 @@ public sealed class CliJsonlTests
     public async Task ConfigProfilesAndAuthStatusStreamCollectionsWithScalarFinals()
     {
         using var isolation = new XdgIsolation();
-        var (exit, stdout, _) = await CaptureJsonl(() => new ConfigCommands().Profiles(
-            new(),
-            new()
+        var (exit, stdout, _) = await CaptureJsonl(() => new ConfigFixture().Run(
+            "profiles",
+            new ResultArguments
             {
                 Jsonl = true,
             }));
@@ -1910,11 +1923,8 @@ public sealed class CliJsonlTests
                 .GetInt32());
         Assert.DoesNotContain(expectedSubstring: "\"profiles\"", actualString: finalLine);
 
-        var (authExit, authStdout, _) = await CaptureJsonl(() => new AuthCommands().Status(
-            new()
-            {
-                Provider = AuthProvider.google,
-            },
+        var (authExit, authStdout, _) = await CaptureJsonl(() => new AuthFixture().Status(
+            AuthProvider.google,
             new()
             {
                 Profile = TestProfiles.Owner,
@@ -1949,7 +1959,7 @@ public sealed class CliJsonlTests
         try
         {
             var (exit, stdout, _) = await CaptureJsonl(() =>
-                new HistoryTopicsCommands(new HistoryTopicsProvider()).HistoryTopics(
+                new RegistryHistoryFixture(topics: new HistoryTopicsProvider()).HistoryTopics(
                     new()
                     {
                         Profile = "synthetic",
@@ -2023,7 +2033,7 @@ public sealed class CliJsonlTests
             Console.SetError(stderr);
             Assert.Equal(
                 expected: 0,
-                actual: await new TestCommands(fake).Sync(
+                actual: await new RegistryFixture(fake).Sync(
                     new(),
                     new()
                     {
@@ -2061,35 +2071,35 @@ public sealed class CliJsonlTests
                 () => CliTestHost.Run(["query", "free-hours", "--json", "--jsonl"])),
             new(
                 "export teachers-excel",
-                () => new ExportCommands().TeachersExcel(
+                () => new ExportFixture().TeachersExcel(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export free-rooms",
-                () => new ExportCommands().FreeRooms(
+                () => new ExportFixture().FreeRooms(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export pdf",
-                () => new ExportCommands().Pdf(
+                () => new ExportFixture().Pdf(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export ics",
-                () => new ExportCommands().Ics(
+                () => new ExportFixture().Ics(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export lab-deadlines",
-                () => new ExportCommands().LabDeadlines(
+                () => new ExportFixture().LabDeadlines(
                     new(),
                     new(),
                     both,
@@ -2097,147 +2107,141 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "export pre-defense",
-                () => new ExportCommands().PreDefense(
+                () => new ExportFixture().PreDefense(
                     new(),
                     both,
                     new(),
                     default)),
             new(
                 "export website-schedules",
-                () => new ExportCommands().WebsiteSchedules(
+                () => new ExportFixture().WebsiteSchedules(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "export website-theses",
-                () => new ExportCommands().WebsiteTheses(
+                () => new ExportFixture().WebsiteTheses(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "config show",
-                () => new ConfigCommands().Show(
-                    new(),
-                    new(),
-                    both,
-                    default)),
+                () => new ConfigFixture().Run("show", both)),
             new(
                 "config get",
-                () => new ConfigCommands().Get(
-                    new()
+                () => new ConfigFixture().Run(
+                    "get",
+                    new ConfigKeyArguments
                     {
                         Key = "key",
                     },
-                    new(),
-                    new(),
-                    both,
-                    default)),
+                    both)),
             new(
                 "config validate",
-                () => new ConfigCommands().Validate(
-                    new(),
-                    both,
-                    default)),
+                () => new ConfigFixture().Run("validate", both)),
             new(
                 "config profiles",
-                () => new ConfigCommands().Profiles(
-                    new(),
-                    both,
-                    default)),
+                () => new ConfigFixture().Run("profiles", both)),
             new(
                 "config set",
-                () => new ConfigCommands().Set(
-                    new()
+                () => new ConfigFixture().Run(
+                    "set",
+                    new ConfigSetArguments
                     {
                         Key = "key",
                         Value = "1",
                     },
-                    new()
+                    new ConfigScopeArguments
                     {
                         Scope = "user",
                     },
-                    new(),
-                    both,
-                    default)),
+                    both)),
             new(
                 "config unset",
-                () => new ConfigCommands().Unset(
-                    new()
+                () => new ConfigFixture().Run(
+                    "unset",
+                    new ConfigKeyArguments
                     {
                         Key = "key",
                     },
-                    new()
+                    new ConfigScopeArguments
                     {
                         Scope = "user",
                     },
-                    new(),
-                    both,
-                    default)),
+                    both)),
+            new(
+                "config remove",
+                () => new ConfigFixture().Run(
+                    "remove",
+                    new ConfigKeyArguments
+                    {
+                        Key = "key",
+                    },
+                    new ConfigScopeArguments
+                    {
+                        Scope = "user",
+                    },
+                    both)),
+            new(
+                "config clear",
+                () => new ConfigFixture().Run(
+                    "clear",
+                    new ConfigKeyArguments
+                    {
+                        Key = "key",
+                    },
+                    new ConfigScopeArguments
+                    {
+                        Scope = "user",
+                    },
+                    both)),
             new(
                 "auth login google",
-                () => new AuthCommands().Login(
-                    new()
-                    {
-                        Provider = AuthProvider.google,
-                    },
+                () => new AuthFixture().Login(
+                    AuthProvider.google,
                     new(),
                     both,
                     default)),
             new(
                 "auth status google",
-                () => new AuthCommands().Status(
-                    new()
-                    {
-                        Provider = AuthProvider.google,
-                    },
+                () => new AuthFixture().Status(
+                    AuthProvider.google,
                     new(),
                     both,
                     default)),
             new(
                 "auth logout google",
-                () => new AuthCommands().Logout(
-                    new()
-                    {
-                        Provider = AuthProvider.google,
-                    },
+                () => new AuthFixture().Logout(
+                    AuthProvider.google,
                     new(),
                     both,
                     default)),
             new(
                 "auth login microsoft",
-                () => new AuthCommands().Login(
-                    new()
-                    {
-                        Provider = AuthProvider.microsoft,
-                    },
+                () => new AuthFixture().Login(
+                    AuthProvider.microsoft,
                     new(),
                     both,
                     default)),
             new(
                 "auth status microsoft",
-                () => new AuthCommands().Status(
-                    new()
-                    {
-                        Provider = AuthProvider.microsoft,
-                    },
+                () => new AuthFixture().Status(
+                    AuthProvider.microsoft,
                     new(),
                     both,
                     default)),
             new(
                 "auth logout microsoft",
-                () => new AuthCommands().Logout(
-                    new()
-                    {
-                        Provider = AuthProvider.microsoft,
-                    },
+                () => new AuthFixture().Logout(
+                    AuthProvider.microsoft,
                     new(),
                     both,
                     default)),
             new(
                 "calendar sync",
-                () => new CalendarCommands().Sync(
+                () => new CalendarFixture(null).Sync(
                     new(),
                     new(),
                     both,
@@ -2245,7 +2249,7 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "drive publish",
-                () => new DriveCommands().Publish(
+                () => new DriveFixture(null).Publish(
                     new(),
                     new(),
                     new(),
@@ -2254,7 +2258,7 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "registry sync",
-                () => new RegistryCommands().Sync(
+                () => new RegistryFixture(new FakeProvider()).Sync(
                     new(),
                     new(),
                     both,
@@ -2262,7 +2266,7 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "registry import-grades",
-                () => new RegistryCommands().ImportGrades(
+                () => new RegistryFixture(new FakeProvider()).ImportGrades(
                     new()
                     {
                         QuizId = "1",
@@ -2274,14 +2278,14 @@ public sealed class CliJsonlTests
                     default)),
             new(
                 "registry history",
-                () => new RegistryCommands().History(
+                () => new RegistryHistoryFixture().History(
                     new(),
                     new(),
                     both,
                     default)),
             new(
                 "registry history-topics",
-                () => new RegistryCommands().HistoryTopics(
+                () => new RegistryHistoryFixture().HistoryTopics(
                     new(),
                     new(),
                     both,
@@ -2319,63 +2323,9 @@ public sealed class CliJsonlTests
     private static TestTempDirectory NewHistoryDirectory() => new("registry-history-tests");
 
 
-    private sealed class FixtureCalendar(CalendarFake provider) : CalendarCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
-
-        protected override Task<ICalendarSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleCalendarConfig config,
-            CancellationToken token)
-            => Task.FromResult<ICalendarSyncProvider>(provider);
-    }
-
-    private sealed class FixtureDrive(DriveFake provider) : DriveCommands
-    {
-        protected override void ConfigureServices(IServiceCollection services)
-        {
-            base.ConfigureServices(services);
-            services.Configure<ScheduleSourceLoaderOptions>(x =>
-            {
-                var loaderOptions = x;
-                loaderOptions.EnrichWithFullNames = false;
-            });
-            services.Configure<StudyYearOptions>(x =>
-            {
-                x.StudyYear = new(2025);
-                x.Semester = Semester.Sem2;
-            });
-        }
-
-        protected override Task<IDriveSyncProvider> Connect(
-            IServiceProvider services,
-            BuiltGoogleDriveConfig config,
-            CancellationToken token)
-            => Task.FromResult<IDriveSyncProvider>(provider);
-    }
-
-    private sealed class HistoryCommands(HistoryProvider provider) : RegistryCommands
-    {
-        protected override IRegistryHistoryProvider CreateHistoryProvider() => provider;
-    }
-
     private sealed class HistoryProvider : IRegistryHistoryProvider
     {
         public Task<IReadOnlyList<RegistryHistoryYearSummary>> Discover(
-            SettingsArguments settings,
             string? year,
             CancellationToken token)
         {
@@ -2393,14 +2343,9 @@ public sealed class CliJsonlTests
         }
     }
 
-    private sealed class HistoryTopicsCommands(HistoryTopicsProvider provider) : RegistryCommands
-    {
-        protected override IRegistryHistoryTopicsProvider CreateHistoryTopicsProvider() => provider;
-    }
-
     private sealed class HistoryTopicsProvider : IRegistryHistoryTopicsProvider
     {
-        public Task<RegistryHistoryTopicsAnalysis> DiscoverTopics(SettingsArguments settings, CancellationToken token)
+        public Task<RegistryHistoryTopicsAnalysis> DiscoverTopics(CancellationToken token)
         {
             var course = new RegistryHistoryCourse(
                 "canary-course",
@@ -2674,48 +2619,7 @@ public sealed class CliJsonlTests
         return snapshot();
     }
 
-    private sealed class TestCommands(IRegistryProvider provider) : RegistryCommands
-    {
-        protected override IRegistryProvider CreateProvider() => provider;
-        protected override IRegistryAccountLock CreateAccountLock() => new FakeLock();
-    }
-
-    private sealed class TestGradeCommands(IRegistryGradePlanner planner) : RegistryCommands
-    {
-        private sealed class Session : IRegistrySession
-        {
-            public RegistryDestination Target { get; } =
-                new(Account: "synthetic-account", Destination: "https://registry.test/");
-
-            public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) =>
-                Task.FromResult<IReadOnlyList<RegistrySyncAction>>([]);
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
-
-        private sealed class Provider : IRegistryProvider
-        {
-            public Task<IRegistrySession> Open(
-                SourceArguments source,
-                SettingsArguments settings,
-                CancellationToken token)
-                => Task.FromResult<IRegistrySession>(new Session());
-        }
-
-        protected override IRegistryProvider CreateProvider() => new Provider();
-        protected override IRegistryGradePlanner CreateGradePlanner() => planner;
-        protected override IRegistryAccountLock CreateAccountLock() => new FakeLock();
-    }
-
-    private sealed class FakeLock : IRegistryAccountLock, IAsyncDisposable
-    {
-        public Task<IAsyncDisposable> Acquire(RegistryDestination target, CancellationToken token) =>
-            Task.FromResult<IAsyncDisposable>(this);
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class FakeProvider : IRegistryProvider, IRegistrySession
+    private sealed class FakeProvider : FakeRegistrySession
     {
         public Task? BlockSecond;
         public bool CancelSecond;
@@ -2723,15 +2627,10 @@ public sealed class CliJsonlTests
 
         public List<int> Executed { get; } = [];
 
-        public RegistryDestination Target { get; } =
+        public override RegistryDestination Target { get; } =
             new(Account: "synthetic-account", Destination: "https://registry.test/");
 
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token) => Task.FromResult<IRegistrySession>(this);
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
+        protected override Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token)
         {
             var kinds = new[]
             {
@@ -2809,14 +2708,11 @@ public sealed class CliJsonlTests
                 .ToArray();
             return Task.FromResult(actions);
         }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class FakeGradeProvider : IRegistryGradePlanner
     {
         public Task<RegistryGradePlan> Plan(
-            IRegistrySession session,
             string quizId,
             CancellationToken token) => Task.FromResult(new RegistryGradePlan([], []));
     }

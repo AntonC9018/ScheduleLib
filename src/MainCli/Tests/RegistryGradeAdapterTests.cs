@@ -2,12 +2,10 @@ using System.Net;
 using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Io;
-using Anton.LayeredData;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using QuizModels;
-using ScheduleLib.Application.Config;
 using ScheduleLib.Cli;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Scraping.Common;
@@ -838,34 +836,18 @@ public sealed class RegistryGradeAdapterTests
             new MemoryCookieProvider(),
             client,
             handler);
-        var settings = await CliSettings.Load(new());
-        settings.Tree.Defaults.Moodle()
-            .ConfigureValue(x => x.Credentials = new ValueCredentialsSource
-            {
-                Value = new()
-                {
-                    Login = "test",
-                    Password = "test",
-                },
-            });
-        var collection = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(collection);
-        await using var provider = AppConfiguration.BuildServiceProvider(collection);
-        await using var scope = provider.CreateAsyncScope();
-        await using var session = new Session(scope.ServiceProvider);
+        await using var session = new Session();
         var accountLock = new AccountLock();
-        var planner = new ConfiguredRegistryGradePlanner((
-                services, credentials,
-                token) =>
-            MoodleScrapingContext.Create(
-                services,
-                credentials,
-                token,
-                transport));
-        var commands = new Commands(
-            session,
-            planner,
-            accountLock);
+        var commands = new RegistryFixture(session, accountLock)
+        {
+            Configure = services =>
+            {
+                CliTestHost.FixtureSchedule(services);
+                services.AddSingleton<ICredentialsResolver, TestCredentials>();
+                services.AddSingleton(transport);
+                services.AddScoped<IMoodleConnector, TransportMoodleConnector>();
+            },
+        };
         using var cancellation = new CancellationTokenSource();
         using var output = new StringWriter();
         var original = Console.Out;
@@ -877,10 +859,10 @@ public sealed class RegistryGradeAdapterTests
                 {
                     QuizId = "123",
                 },
-                new(),
+                CliTestHost.FixtureSource,
                 new()
                 {
-                    Profile = "test",
+                    Profile = TestProfiles.Owner,
                 },
                 new()
                 {
@@ -969,14 +951,6 @@ public sealed class RegistryGradeAdapterTests
         Assert.Equal(expected: 1, actual: handler.Posts);
     }
 
-    private sealed class Commands(Session session, IRegistryGradePlanner planner, AccountLock accountLock)
-        : RegistryCommands
-    {
-        protected override IRegistryProvider CreateProvider() => session;
-        protected override IRegistryGradePlanner CreateGradePlanner() => planner;
-        protected override IRegistryAccountLock CreateAccountLock() => accountLock;
-    }
-
     [Fact]
     public async Task MoodleTransportFailureIsNotReportedAsAuthenticationFailure()
     {
@@ -1004,53 +978,67 @@ public sealed class RegistryGradeAdapterTests
 
     private static async Task PlanWithFailingMoodle(Exception failure, DebugLogCapture log)
     {
-        var settings = await CliSettings.Load(new());
-        settings.Tree.Defaults.Moodle()
-            .ConfigureValue(x => x.Credentials = new ValueCredentialsSource
+        await using var session = new Session();
+        var commands = new RegistryFixture(session)
+        {
+            Configure = services =>
             {
-                Value = new()
-                {
-                    Login = "test",
-                    Password = "test",
-                },
+                CliTestHost.FixtureSchedule(services);
+                services.AddSingleton<ICredentialsResolver, TestCredentials>();
+                services.AddSingleton<IMoodleConnector>(new FailingMoodleConnector(failure));
+                services.AddLogging(logging => logging.AddProvider(log)
+                    .SetMinimumLevel(LogLevel.Debug));
+            },
+        };
+        await using var provider = commands.CreateServices();
+        await using var scope = await provider.OpenScope<IRegistryGradePlanner>(
+            CliTestHost.FixtureSource,
+            new()
+            {
+                Profile = TestProfiles.Owner,
             });
-        var collection = CliRuntime.CreateServices(AppConfiguration.ConfigureServices);
-        settings.ConfigureServices(collection);
-        collection.AddLogging(logging => logging.AddProvider(log)
-            .SetMinimumLevel(LogLevel.Debug));
-        await using var provider = AppConfiguration.BuildServiceProvider(collection);
-        await using var scope = provider.CreateAsyncScope();
-        await using var session = new Session(scope.ServiceProvider);
-        var planner = new ConfiguredRegistryGradePlanner((
-                _, _,
-                _) =>
-            Task.FromException<MoodleScrapingContext>(failure));
-        await planner.Plan(
-            session,
-            "123",
-            default);
+        await scope.Handler.Plan("123", default);
     }
 
-    private sealed class Session(IServiceProvider services) : IConfiguredRegistrySession, IRegistryProvider
+    private sealed class TestCredentials : ICredentialsResolver
+    {
+        public Credentials Resolve(string serviceKey, CredentialsSource source)
+        {
+            return new()
+            {
+                Login = "test",
+                Password = "test",
+            };
+        }
+    }
+
+    private sealed class TransportMoodleConnector(IServiceProvider services, HttpClientContext transport)
+        : IMoodleConnector
+    {
+        public Task<MoodleScrapingContext> Connect(Credentials credentials, CancellationToken token)
+        {
+            return MoodleScrapingContext.Create(
+                services,
+                credentials,
+                token,
+                transport);
+        }
+    }
+
+    private sealed class FailingMoodleConnector(Exception failure) : IMoodleConnector
+    {
+        public Task<MoodleScrapingContext> Connect(Credentials credentials, CancellationToken token) =>
+            Task.FromException<MoodleScrapingContext>(failure);
+    }
+
+    private sealed class Session : FakeRegistrySession
     {
         public bool Disposed;
-        public IServiceProvider Services => services;
 
-        public RegistryDestination Target { get; } =
+        public override RegistryDestination Target { get; } =
             new(Account: "adapter-test", Destination: "https://registry.test/");
 
-        public OnlineRegistryNavigator CreateNavigator(CancellationToken token) =>
-            throw new InvalidOperationException("Must fail before registry reads.");
-
-        public Task<IReadOnlyList<RegistrySyncAction>> Plan(CancellationToken token) =>
-            throw new InvalidOperationException();
-
-        public Task<IRegistrySession> Open(
-            SourceArguments source,
-            SettingsArguments settings,
-            CancellationToken token) => Task.FromResult<IRegistrySession>(this);
-
-        public ValueTask DisposeAsync()
+        public override ValueTask DisposeAsync()
         {
             Disposed = true;
             return ValueTask.CompletedTask;

@@ -35,10 +35,31 @@ internal static class CliRemoteFailure
         GoogleFailureMessages messages,
         bool partialBundle = false)
     {
+        return CliTeardown.Classify(
+            error,
+            failure => ClassifyPrimary(
+                failure,
+                context,
+                profile,
+                messages,
+                partialBundle));
+    }
+
+    private static CliFailure ClassifyPrimary(
+        Exception error,
+        CliCommandContext context,
+        string? profile,
+        GoogleFailureMessages messages,
+        bool partialBundle)
+    {
         if (context.Cancellation.IsCancellationRequested
             && error is OperationCanceledException or GooglePreSendTransportException)
         {
             return new(CliExit.Cancelled, ["Cancelled."]);
+        }
+        if (error is CommandFailureException commandFailure)
+        {
+            return new(commandFailure.ExitCode, [commandFailure.Message]);
         }
         if (error is AuthenticationRequiredException authentication)
         {

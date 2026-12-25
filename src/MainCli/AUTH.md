@@ -37,15 +37,15 @@ but does not redirect CLI tokens outside user state. Provision legacy CLI
 credentials once through explicit login; legacy hosts may refresh their
 pre-existing configured FileDataStore without launching consent.
 
-`CliRuntime.CreateServices` registers `IGoogleCredentialAuthorization` to the
-CLI `GoogleAuthentication`. Other operation adapters that assemble services
-independently must call `GoogleAuthentication.Register(services)` before
-building the provider. The existing `GoogleCredentialResolver.Resolve` delegates
-to that interface with the selected teacher and required scopes. It never
-consents, including when no override is registered. Missing tokens/scopes,
-missing client secrets, or failed refresh throw `AuthenticationRequiredException`;
-adapters map this to exit 4 and its exact `LoginCommand`. Refresh responses may
-omit unchanged refresh tokens/scopes; those are inherited and persisted.
+`CliServices` registers `IGoogleCredentialAuthorization` to the CLI
+`GoogleAuthentication`. Other hosts that assemble services must call
+`GoogleAuthentication.Register(services)` before building the provider. The
+existing `GoogleCredentialResolver.Resolve` delegates to that interface with the
+selected teacher and required scopes. It never consents, including when no
+override is registered. Missing tokens/scopes, missing client secrets, or failed
+refresh throw `AuthenticationRequiredException`; adapters map this to exit 4 and
+its exact `LoginCommand`. Refresh responses may omit unchanged refresh
+tokens/scopes; those are inherited and persisted.
 
 `IGoogleTokenProvider` separates consent, refresh and credential construction for
 fixture tests. Google and Microsoft share the typed `AuthProviderArguments` and

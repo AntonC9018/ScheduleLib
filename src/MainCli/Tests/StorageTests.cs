@@ -368,11 +368,11 @@ public sealed class StorageTests
                 CancellationToken.None));
             Assert.Equal(
                 expected: 7,
-                actual: await CliHost.Run(
-                [
-                    "export", "teachers-excel", "--data-dir", Path.Combine(AppContext.BaseDirectory, "fixtures"),
-                    "--output", temp.Path, "--json",
-                ]));
+                actual: await CliTestHost.Run(
+                    [
+                        "export", "teachers-excel", .. CliTestHost.UncachedSource(), "--output", temp.Path, "--json",
+                    ],
+                    CliTestHost.FixtureSchedule));
         }
         finally
         {

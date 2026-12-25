@@ -2,11 +2,26 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Google.Apis.Drive.v3;
-using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Config;
 using DriveFile = Google.Apis.Drive.v3.Data.File;
 
 namespace ScheduleLib.Cli;
+
+public sealed class GoogleDriveConnector(GoogleApiHelper helper)
+    : IGoogleConnector<BuiltGoogleDriveConfig, IDriveSyncProvider>
+{
+    public async Task<IDriveSyncProvider> Connect(BuiltGoogleDriveConfig config, CancellationToken token)
+    {
+        var credential = await helper.CredentialResolver.Resolve(
+            config.Credentials,
+            [DriveService.Scope.DriveFile, DriveService.Scope.Drive],
+            token);
+        var initializer = helper.CreateServiceInitializer(credential);
+        // Disable SDK exponential backoff too: lost create responses must not cause duplicate files.
+        initializer.DefaultExponentialBackOffPolicy = Google.Apis.Http.ExponentialBackOffPolicy.None;
+        return new GoogleDriveSyncProvider(new DriveService(initializer));
+    }
+}
 
 /// <summary>CLI adapter deliberately bypasses the legacy retry/batch helpers. Every mutation response must indicate success.</summary>
 public sealed class GoogleDriveSyncProvider : IDriveSyncProvider
@@ -25,24 +40,6 @@ public sealed class GoogleDriveSyncProvider : IDriveSyncProvider
         // No HTTP replay or redirect during mutations.
         service.HttpClient.MessageHandler.NumTries = 1;
         service.HttpClient.MessageHandler.FollowRedirect = false;
-    }
-
-    public static async Task<IDriveSyncProvider> Connect(
-        IServiceProvider services,
-        BuiltGoogleDriveConfig config,
-        CancellationToken token)
-    {
-        var helper = services.GetRequiredService<GoogleApiHelper>();
-        var credential = await helper.CredentialResolver.Resolve(
-            config.Credentials,
-            [DriveService.Scope.DriveFile, DriveService.Scope.Drive],
-            token);
-        var initializer = helper.CreateServiceInitializer(credential);
-        // Disable SDK exponential backoff too: lost create responses must not cause duplicate files.
-        initializer.DefaultExponentialBackOffPolicy = Google.Apis.Http.ExponentialBackOffPolicy.None;
-        var service = new DriveService(initializer);
-        var googleDriveSyncProvider = new GoogleDriveSyncProvider(service);
-        return googleDriveSyncProvider;
     }
 
     public async Task<DriveAccount> GetAccount(CancellationToken token)

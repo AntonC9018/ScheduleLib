@@ -1,8 +1,4 @@
 using CommandDotNet;
-using DocumentFormat.OpenXml.Packaging;
-using Microsoft.Extensions.DependencyInjection;
-using ScheduleLib.Application.Core;
-using ScheduleLib.Application.Core.Helper;
 
 namespace ScheduleLib.Cli;
 
@@ -15,178 +11,22 @@ public sealed class OutputArguments : IArgumentModel
     public string? Directory { get; set; }
 }
 
-public sealed record TeachersExcelResult(string? OutputDirectory, int LessonCount, int TeacherCount);
-
 [Command("export")]
-public partial class ExportCommands
+public sealed class ExportCommands
 {
-    protected virtual void ConfigureServices(IServiceCollection services) =>
-        AppConfiguration.ConfigureServices(services);
+    [Subcommand] public ExportTeachersExcelCommand? TeachersExcel { get; set; }
 
-    [Command(
-        "teachers-excel",
-        Description =
-            "Generate the all-teacher workbook for the latest period. No teacher profile is required; a profile does not filter teachers.")]
-    public async Task<int> TeachersExcel(
-        SourceArguments source,
-        OutputArguments destination,
-        ResultArguments resultArgs,
-        CancellationToken cancellationToken = default,
-        SettingsArguments? settings = null)
-    {
-        using var context = new CliCommandContext(
-            "export teachers-excel",
-            resultArgs,
-            cancellationToken);
-        if (!context.Start())
-        {
-            return CliExit.InvalidArguments;
-        }
-        var cli = context.Output;
-        RunOutput? output = null;
-        var warnings = context.Warnings;
-        var lessonCount = 0;
-        var teacherCount = 0;
-        var cancellation = context.Cancellation;
-        try
-        {
-            cancellation.Token.ThrowIfCancellationRequested();
-            if (destination.Directory is { } selectedOutput)
-            {
-                CliRuntime.ResolvePath(selectedOutput);
-            }
+    [Subcommand] public ExportFreeRoomsCommand? FreeRooms { get; set; }
 
-            var resolvedSettings = await CliSettings.Load(
-                settings ?? new(),
-                cancellationToken: cancellation.Token);
-            var scheduleSource = CliRuntime.ResolveSource(source);
-            var services = context.CreateServices(
-                resolvedSettings,
-                ConfigureServices);
-            output = context.Artifacts = await RunOutput.Create(
-                output: destination.Directory,
-                command: context.Command,
-                runId: context.RunId,
-                cancellation.Token,
-                projectDirectory: resolvedSettings.ProjectDirectory);
-            await using var provider = AppConfiguration.BuildServiceProvider(services);
-            await using var scope = await provider.OpenScheduleScope(scheduleSource, cancellation.Token);
-            var schedule = scope.ServiceProvider.LatestPeriodSchedule();
-            lessonCount = schedule.EnumerateWeeklyLessons()
-                .Count();
-            teacherCount = schedule.Teachers.Count();
-            var all = scope.ServiceProvider.GetRequiredService<Schedule>();
-            var omitted = all.EnumerateWeeklyLessons()
-                    .Count()
-                - lessonCount;
-            if (omitted > 0)
-            {
-                string item = $"Latest-period selection omits {omitted} weekly lessons from other periods.";
-                warnings.Add(item);
-            }
+    [Subcommand] public ExportPdfCommand? Pdf { get; set; }
 
-            if (teacherCount == 0)
-            {
-                warnings.Add(ExportWarnings.NoTeachersInLatestPeriod);
-            }
+    [Subcommand] public ExportIcsCommand? Ics { get; set; }
 
-            var teacherless = schedule.EnumerateWeeklyLessons()
-                .Count(x => !x.Lesson.Teachers.Any());
-            if (teacherless > 0)
-            {
-                warnings.Add($"The teacher workbook omits {teacherless} weekly lessons with no teacher.");
-            }
+    [Subcommand] public ExportLabDeadlinesCommand? LabDeadlines { get; set; }
 
-            var sundays = schedule.EnumerateWeeklyLessons()
-                .Count(x => x.Date.DayOfWeek == DayOfWeek.Sunday);
-            if (sundays > 0)
-            {
-                warnings.Add($"The existing Monday-Saturday layout omits {sundays} Sunday lessons.");
-            }
+    [Subcommand] public ExportPreDefenseCommand? PreDefense { get; set; }
 
-            var seminar = scope.ServiceProvider.GetRequiredService<RegularSeminarDateProvider>()
-                .Get();
-            var seminarLessons = schedule.EnumerateWeeklyLessons()
-                .Count(x =>
-                    x.Date.DayOfWeek == seminar.Day && x.Date.TimeSlot == seminar.TimeSlot);
-            if (seminarLessons > 0)
-            {
-                warnings.Add(
-                    $"The existing seminar display replaces {seminarLessons} lessons at the configured seminar slot.");
-            }
+    [Subcommand] public ExportWebsiteSchedulesCommand? WebsiteSchedules { get; set; }
 
-            var handler = scope.ServiceProvider.GetRequiredService<GenerateAllTeachersExcelTaskHandler>();
-            await output.Publish(
-                "all-teachers.xlsx",
-                async (stream, token) =>
-                {
-                    await handler.Run(new()
-                    {
-                        Schedule = schedule,
-                        CancellationToken = token,
-                        OutputDirectory = stream,
-                    });
-                    token.ThrowIfCancellationRequested();
-                    stream.Position = 0;
-                    using var workbook = SpreadsheetDocument.Open(stream, false);
-                    if (workbook.WorkbookPart?.Workbook.Sheets?.ChildElements.Count != 1
-                        || !workbook.WorkbookPart.WorksheetParts.Any())
-                    {
-                        throw new InvalidDataException("Generated teacher workbook has no usable worksheet.");
-                    }
-                },
-                cancellation.Token);
-            StreamNew();
-            await output.Complete(RunStatus.Succeeded, cancellation.Token);
-            StreamNew();
-            return await Finish(CliExit.Success, []);
-        }
-        catch (Exception error)
-        {
-            var failure = context.ClassifyInputFailure(
-                error,
-                export: true,
-                originalTimeoutMessage: false);
-            return await Finish(failure.ExitCode, failure.Errors);
-        }
-
-        void StreamNew() => context.StreamArtifacts();
-
-        async Task<int> Finish(int exit, string[] errors)
-        {
-            var paths = await context.CompleteArtifacts(exit);
-            var status = CliCommandContext.Status(exit, partial: paths.Length > 0);
-            var jsonStatus = CliCommandContext.Status(
-                exit,
-                partial: paths.Length > 0,
-                cancellation: false);
-
-            return context.Finish(new CliCompletion<TeachersExcelResult>(
-                exit,
-                errors,
-                new TeachersExcelResult(
-                    output?.DirectoryPath,
-                    LessonCount: lessonCount,
-                    TeacherCount: teacherCount))
-            {
-                Summary = new
-                {
-                    outputDirectory = output?.DirectoryPath,
-                    lessonCount,
-                    teacherCount,
-                    artifactCount = paths.Length,
-                },
-                Paths = paths,
-                Status = status,
-                JsonStatus = jsonStatus,
-                RenderHuman = status =>
-                {
-                    string line =
-                        $"{status}: {lessonCount} lessons, {teacherCount} teachers, {paths.Length} artifacts in {output?.DirectoryPath}.";
-                    cli.WriteHuman(
-                        line);
-                },
-            });
-        }
-    }
+    [Subcommand] public ExportWebsiteThesesCommand? WebsiteTheses { get; set; }
 }
