@@ -5,13 +5,12 @@ ScheduleLib parses Moldova State University (FMI) schedule documents (Word, Exce
 JSON), and synchronizes the teacher registry, Google Calendar, and Google Drive via the
 `schedulelib` CLI.
 
-Top-level directories hold .NET libraries, integrations, CLI, and tests in `src/`, design and
-verification notes in `docs/`, and MSBuild targets and formatting scripts in `build/`.
+Top-level directories hold .NET libraries, integrations, CLI, and tests in `src/`, decisions and
+guides in `docs/`, and MSBuild targets and formatting scripts in `build/`.
 
 ## Setup and build
 
-Install the **.NET 11 preview** SDK (`net11.0` in [Directory.Build.props](Directory.Build.props);
-`11.0.100-preview.4` is verified in [docs/cli-verification.md](docs/cli-verification.md)).
+Install the **.NET 11 preview** SDK (`net11.0` in [Directory.Build.props](Directory.Build.props)).
 Published framework-dependent builds require matching `Microsoft.NETCore.App` and
 `Microsoft.AspNetCore.App` runtimes. Portable commands (DOCX, XLSX, PDF, ICS) run on Linux and
 Windows; legacy `.doc` conversion requires Windows, .NET Framework 4.8, and Microsoft Word.
@@ -23,8 +22,7 @@ build/format.sh --check --project src/MainCli/MainCli.csproj
 ```
 
 Pass `DiffEngine_Disabled=true` in non-interactive shells so Verify snapshot mismatches fail without
-launching an editor. See [docs/formatting.md](docs/formatting.md) for `--style` checks and
-[docs/cli-verification.md](docs/cli-verification.md) for `All.sln` notes.
+launching an editor. See [docs/formatting.md](docs/formatting.md) for `--style` checks.
 
 Publish platform-specific packages (keep each output directory intact so `data` stays bundled):
 
@@ -71,4 +69,4 @@ browser consent. Detailed contracts live in [settings](src/MainCli/SETTINGS.md),
 [authorization](src/MainCli/AUTH.md), [Calendar](src/MainCli/CALENDAR.md),
 [Drive](src/MainCli/DRIVE.md), [grade import](src/MainCli/REGISTRY-GRADES.md),
 [registry history](src/MainCli/REGISTRY-HISTORY.md), and
-[registry sync](docs/development-notes.md#registry-cli-synchronization-197).
+[registry sync](src/MainCli/README.md#registry-synchronization).

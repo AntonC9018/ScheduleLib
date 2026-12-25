@@ -40,12 +40,3 @@ return 5 before any completed mutation or 6 after earlier completed actions;
 they do not request a new login. Only caller cancellation returns 130. Read timeouts/connection failures return
 5; mutation timeouts remain uncertain with exit 6. Create completion requires a
 nonblank returned ID; a missing identity stops application as uncertain.
-
-`ICalendarSyncProvider` is the fakeable read/write boundary; `CalendarSync.Run`
-is the replacement engine. `GoogleCalendarSyncProvider` uses provisioned
-credentials through the `GoogleAuthentication` that `CliServices` registers and
-performs paginated reads without swallowing Google failures. Its SDK transport
-disables retries and redirects, and wraps credentials to preserve pre-send
-refresh without response-triggered refresh/replay. No live calendar
-mutation or browser consent was used for verification. Windows execution is
-unverified.

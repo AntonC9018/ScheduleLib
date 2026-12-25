@@ -75,14 +75,3 @@ because this turn ends.
 
 Do not commit, push, merge, deploy, or publish without authority from the active
 user request or repository policy. Report uncommitted changes at handoff.
-
-## Technical knowledge and migration archive
-
-Keep durable technical facts in [development-notes.md](development-notes.md) or
-the relevant domain document. Record pending decisions in GitHub issues.
-
-The [2026-10-08 archive](archive/beads-2026-10-08/README.md) preserves the former
-tracker's issue export, comments, audit records, and old-ID-to-GitHub mapping.
-It is historical recovery material, not an active task store. No task-tracker
-database, synchronization service, or session/git hook is required for the
-GitHub workflow.
