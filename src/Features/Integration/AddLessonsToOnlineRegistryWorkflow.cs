@@ -156,7 +156,12 @@ public sealed partial class LessonTopicsOfCurrentTeacherLoader
         }
         foreach (var x in config.FallbackProviders)
         {
-            builder.FallbackProvider(x.LessonType, x.Provider);
+            if (x.Provider is not { } provider)
+            {
+                throw new RequiredValueMissingException(typeof(LessonNameProviderConfig), nameof(x.Provider));
+            }
+
+            builder.FallbackProvider(x.LessonType, provider);
         }
         var topics = builder.Build();
         return topics;

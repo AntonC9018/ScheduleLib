@@ -6,6 +6,7 @@ using Anton.Utilities.Layers.Json;
 using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using ScheduleLib;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
@@ -335,6 +336,29 @@ public sealed class SettingsTests
         using var files = new SettingsFixture();
         await files.Project(document);
         await Assert.ThrowsAsync(failureType, () => files.Load(new()));
+    }
+
+    [Fact]
+    public async Task ItemRemovalNeedsOnlyTheKey()
+    {
+        using var files = new SettingsFixture();
+        var selection = new SettingsArguments
+        {
+            Profile = TestProfiles.Owner,
+        };
+        var before = await files.Load(selection);
+        Assert.Contains(LessonType.Lab, FallbackTypes(before));
+
+        await files.Project(
+            """{"schemaVersion":1,"operations":{"profiles":{"Curmanschii Anton":[{"operation":"remove","key":"LessonTopicsConfig.fallbackProviders","item":{"lessonType":"Lab"}}]}}}""");
+        var after = await files.Load(selection);
+        Assert.DoesNotContain(LessonType.Lab, FallbackTypes(after));
+
+        static IEnumerable<LessonType> FallbackTypes(ResolvedSettings settings)
+        {
+            return settings.Get(LessonTopicsConfig.Key)!.FallbackProviders
+                .Select(x => x.LessonType);
+        }
     }
 
     [Fact]

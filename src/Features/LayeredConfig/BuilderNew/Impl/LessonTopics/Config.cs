@@ -14,7 +14,7 @@ public sealed partial class LessonTopicsConfig
 public sealed class LessonNameProviderConfig
 {
     [Key] public required LessonType LessonType { get; set; }
-    public required ILessonNameProviderFactory Provider { get; set; }
+    public ILessonNameProviderFactory? Provider { get; set; }
 }
 
 public interface ILessonTopicSource
