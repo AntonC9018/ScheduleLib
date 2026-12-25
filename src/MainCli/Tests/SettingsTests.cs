@@ -456,7 +456,7 @@ public sealed class SettingsTests
     }
 
     [Fact]
-    public async Task DesktopSerializerContractRemainsUnchanged()
+    public async Task TheLayerSerializerKeepsItsOwnOptions()
     {
         using var files = new SettingsFixture();
         var settings = await files.Load(new());
@@ -475,14 +475,14 @@ public sealed class SettingsTests
             .ConfigureValue(x =>
             {
                 var googleCalendarConfig = x;
-                googleCalendarConfig.CalendarName = "desktop";
+                googleCalendarConfig.CalendarName = "lessons";
             });
         using var output = new MemoryStream();
         await provider.GetRequiredService<LayerSerializer>()
             .SerializeValues([tree.BaseNode], output);
         using var document = JsonDocument.Parse(output.ToArray());
         Assert.Equal(
-            expected: "desktop",
+            expected: "lessons",
             actual: document.RootElement[0].GetProperty("GoogleCalendarConfig")
                 .GetProperty("CalendarName")
                 .GetString());
