@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Anton.Utilities.Building;
 using Anton.Utilities.DependencyInjection.ScopePlans;
 using Anton.Utilities.Layers;
 using Anton.Utilities.Layers.Json;
@@ -114,7 +115,7 @@ public sealed class SettingsTests
         await using var scope = await files.OpenScope<TeacherLayerConfig>(teacher);
         Assert.Equal(
             expected: teacher,
-            actual: scope.Handler.TeacherName.ToString());
+            actual: scope.Handler.RequireTeacherName().ToString());
     }
 
     [Fact]
@@ -197,7 +198,8 @@ public sealed class SettingsTests
                 .Get()!.CalendarName);
         Assert.Equal(
             expected: TestProfiles.Owner,
-            actual: scope.Services.GetRequiredService<TeacherLayerConfig>().TeacherName
+            actual: scope.Services.GetRequiredService<TeacherLayerConfig>()
+                .RequireTeacherName()
                 .ToString());
         // Selecting another teacher uses that teacher's path, rather than reusing the first teacher's settings.
         await using var other = await files.OpenScope<DataProvider>(TestProfiles.OtherTeacher);
@@ -359,6 +361,21 @@ public sealed class SettingsTests
             return settings.Get(LessonTopicsConfig.Key)!.FallbackProviders
                 .Select(x => x.LessonType);
         }
+    }
+
+    [Fact]
+    public async Task ANegativeLessonDelayLimitIsRefused()
+    {
+        using var files = new SettingsFixture();
+        await files.Project(
+            """{"schemaVersion":1,"profiles":{"Curmanschii Anton":{"DeadlinesExcelConfig":{"lessonDelayLimit":-1}}}}""");
+        await using var scope = await files.OpenScope<DataProvider<BuiltDeadlinesExcelConfig>>(TestProfiles.Owner);
+
+        var exception = Assert.Throws<InvalidValuesException>(() => scope.Handler.Get());
+
+        Assert.Contains(
+            expectedSubstring: nameof(DeadlinesExcelConfig.LessonDelayLimit),
+            actualString: exception.Message);
     }
 
     [Fact]
