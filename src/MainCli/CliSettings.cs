@@ -113,7 +113,7 @@ public sealed class ResolvedSettings : IMarkerDataHelper
         }
         return new()
         {
-            Name = NameHelper.Parse(teacher),
+            TeacherName = NameHelper.Parse(teacher),
         };
     }
 
@@ -130,7 +130,7 @@ public sealed class ResolvedSettings : IMarkerDataHelper
 
     NodePath<MutableNode>? IMarkerDataHelper.GetCurrentPath(MarkerData data)
     {
-        return data.Value is TeacherLayerConfig { Name: { } name }
+        return data.Value is TeacherLayerConfig { TeacherName: { } name }
             ? _profilePaths.GetValueOrDefault(name.ToString())
             : Path;
     }
@@ -290,7 +290,7 @@ public static partial class CliSettings
             invocationDirectory: locations.InvocationDirectory);
         var codeProfiles = tree.GetMarkerNodes()
             .ToDictionary(
-                keySelector: x => x.Config.TeacherName.ToString(),
+                keySelector: x => x.Config.RequireTeacherName().ToString(),
                 elementSelector: x => x.Builder.Node,
                 StringComparer.Ordinal);
         if (selection.Profile is { } teacher && !codeProfiles.ContainsKey(teacher))
@@ -305,7 +305,6 @@ public static partial class CliSettings
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-                NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
                 WriteIndented = true,
             };
         json.Converters.Insert(0, new JsonStringEnumConverter(allowIntegerValues: false));
@@ -441,11 +440,8 @@ public static partial class CliSettings
             {
                 foreach (var action in actions.Cast<JsonObject>())
                 {
-                    FindOperationTarget(action, schema)
-                        .AddOperation(
-                            node: node,
-                            operation: action["operation"]!.GetValue<string>(),
-                            item: action["item"]);
+                    ReadOperation(action, schema)
+                        .AddTo(node);
                 }
             }
 
@@ -675,7 +671,6 @@ public static partial class CliSettings
 
                 var settingsDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
                 ResolvePaths(setting.Value, settingsDirectory);
-                // Separate CLI options; the desktop serializer's format and options remain unchanged.
                 try
                 {
                     _ = setting.Value?.Deserialize(config.Type, schema.Json);

@@ -5,7 +5,6 @@ namespace ScheduleLib.Cli;
 
 public static partial class CliSettings
 {
-    // Operations belong to the CLI envelope; desktop LayerSerializer remains values-only.
     private static JsonObject? ReadOperations(
         JsonNode? node,
         string file,
@@ -91,77 +90,72 @@ public static partial class CliSettings
         return scopedOperations as JsonArray;
     }
 
-    private static SettingsOperationTarget FindOperationTarget(JsonObject action, SettingsSchema schema)
+    private static SettingsOperation ReadOperation(JsonObject action, SettingsSchema schema)
     {
-        var key = action["key"]!.GetValue<string>();
-        var operation = action["operation"]!.GetValue<string>();
+        var key = ReadMember("key");
+        var operation = ReadMember("operation");
+        JsonObject? item = null;
+        if (action.TryGetPropertyValue(propertyName: "item", jsonNode: out var itemNode))
+        {
+            if (itemNode is not JsonObject itemObject)
+            {
+                throw new JsonException("item must be a typed JSON object containing the registered key.");
+            }
+            item = itemObject;
+        }
+
         var blockName = key.Split('.')[0];
         if (schema.FindBlock(blockName) is not { } block)
         {
             throw new UnsupportedSettingKeyException(key);
         }
 
-        var finder = new SettingsOperationTargetFinder(
-            settingKey: key,
-            operation: operation,
-            json: schema.Json);
-        return block.Accept(finder);
+        var text = new SettingsOperationText(
+            Key: key,
+            Operation: operation,
+            Item: item);
+        return block.Accept(new SettingsOperationFactory(text: text, json: schema.Json));
+
+        string ReadMember(string name)
+        {
+            if (action[name] is not JsonValue node)
+            {
+                throw new SettingsOperationMembersRequiredException(name);
+            }
+            if (!node.TryGetValue<string>(out var value))
+            {
+                throw new SettingsOperationMembersRequiredException(name);
+            }
+            return value;
+        }
     }
 
     private static void ValidateOperation(JsonObject action, SettingsSchema schema)
     {
-        if (action["key"] is not JsonValue keyValue)
+        if (ReadOperation(action, schema) is not SettingsItemOperation operation)
         {
-            throw new SettingsOperationMembersRequiredException("key");
-        }
-        if (!keyValue.TryGetValue<string>(out var key))
-        {
-            throw new SettingsOperationMembersRequiredException("key");
-        }
-        if (action["operation"] is not JsonValue opValue)
-        {
-            throw new SettingsOperationMembersRequiredException("operation");
-        }
-        if (!opValue.TryGetValue<string>(out var operation))
-        {
-            throw new SettingsOperationMembersRequiredException("operation");
+            return;
         }
 
-        var target = FindOperationTarget(action, schema);
-        var hasItem = action.ContainsKey("item");
-        if (!target.Supports(operation: operation, hasItem: hasItem))
+        try
         {
-            throw new UnsupportedSettingsOperationException(operation: operation, settingKey: key);
+            string file = "operation item";
+            NormalizeInheritance(
+                operation.Item,
+                operation.ItemType,
+                schema.Json,
+                file);
+
+            _ = operation.Item.Deserialize(operation.ItemType, schema.Json)
+                ?? throw new JsonException("item cannot be null.");
         }
-
-        if (hasItem)
+        catch (Exception error) when (error is JsonException
+                                          or ArgumentException
+                                          or NotSupportedException
+                                          or InvalidOperationException)
         {
-            if (action["item"] is not JsonObject item)
-            {
-                throw new JsonException("item must be a typed JSON object containing the registered key.");
-            }
-
-            try
-            {
-                JsonNode node = item;
-                var itemType = target.ItemType!;
-                string file = "operation item";
-                NormalizeInheritance(
-                    node,
-                    itemType,
-                    schema.Json,
-                    file);
-
-                _ = item.Deserialize(itemType, schema.Json)
-                    ?? throw new JsonException("item cannot be null.");
-            }
-            catch (Exception error) when (error is JsonException
-                                              or ArgumentException
-                                              or NotSupportedException
-                                              or InvalidOperationException)
-            {
-                throw new InvalidTypedSettingsOperationItemException(key, error);
-            }
+            var key = action["key"]!.GetValue<string>();
+            throw new InvalidTypedSettingsOperationItemException(key, error);
         }
     }
 
@@ -192,16 +186,15 @@ public static partial class CliSettings
         ResolvedSettings settings,
         string file)
     {
-        if (action["item"] is not { } storedItem)
+        var resolvedAction = (JsonObject) action.DeepClone();
+        var settingsDirectory = Path.GetDirectoryName(file)!;
+        ResolvePaths(resolvedAction["item"], settingsDirectory);
+        if (ReadOperation(resolvedAction, settings.Schema) is not SettingsItemOperation operation)
         {
             return;
         }
 
-        var item = storedItem.DeepClone();
-        var settingsDirectory = Path.GetDirectoryName(file)!;
-        ResolvePaths(item, settingsDirectory);
-        var target = FindOperationTarget(action, settings.Schema);
-        if (!target.HasItem(settings: settings, item: item))
+        if (!operation.FindsItem(settings))
         {
             throw new JsonException("Unknown collection item key; no resolved entry matches --item.");
         }
