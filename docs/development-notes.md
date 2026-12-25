@@ -532,20 +532,3 @@ required Input and stream/path Output, optional Hash and cancellable ExecuteAsyn
 Path output shares the existing atomic publisher through Helper; loader hash
 identity and writer locking are unchanged. See [serialization contracts and caller
 completeness](schedule-serialization.md) for ownership, setter and retry behavior.
-
-## Layered configs
-
-Configs are partial classes marked `[LayeredData]`. The source generator of the
-`Anton.Utilities.LayeredData` package writes their key, merging, `Built…` class, JSON code
-and registration. A new config needs no code for these, but the method generated for its
-project, such as `AddIntegrationLayeredData()`, has to be called at startup.
-
-- A property has to be nullable, because null means that a layer doesn't set it. A missing
-  value fails the build of the config, unless `[Optional]` or a default says otherwise.
-- Analyzers don't reach through project references, so every project with configs references
-  the package itself.
-- The JSON code knows only the types found in the configs. A converter that hands a type of
-  its own to the serializer adds a `JsonSerializerContext` for it, as
-  `CommandProcessingConfigJsonConverter` does.
-- Saved configs leave out unset properties. The CLI puts them back to tell an unset setting
-  from an unknown one.
