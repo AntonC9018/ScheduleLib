@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Anton.Utilities.Building;
 using Anton.Utilities.Layers;
 using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
@@ -158,7 +157,7 @@ public sealed partial class LessonTopicsOfCurrentTeacherLoader
         {
             if (x.Provider is not { } provider)
             {
-                throw new RequiredValueMissingException(typeof(LessonNameProviderConfig), nameof(x.Provider));
+                throw new FallbackLessonNameProviderMissingException(x.LessonType);
             }
 
             builder.FallbackProvider(x.LessonType, provider);
