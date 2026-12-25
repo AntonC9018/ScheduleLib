@@ -58,6 +58,7 @@ public sealed class CalendarStreamingException(CalendarSyncResult PartialResult,
 
 public static class CalendarSync
 {
+    // Uses the name instead of the calendar ID, because a sync replaces the calendar and its ID.
     public static string LockPath(
         string root,
         string account,

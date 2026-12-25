@@ -124,10 +124,6 @@ The importer accepts empty cells for present, `a`/`np` for absent, `am` for
 motivated absence, and `na` for not applicable. Existing `cellValueFormat` and
 `repeatedCourseBehavior` settings remain available per source.
 
-The regression fixture `src/Features/Tests/OnlineRegistry/data/numbered-attendance.xlsx`
-preserves a 13-sheet numbered workbook's dates, styles, blank rows, and mixed
-headers, with synthetic student names and cleared document metadata.
-
 Keep editing one canonical workbook, including its original subgroup sheets. When
 `ScheduleDerivationConfig.autoMergeLabSubGroups` proves a whole-group lab merge,
 the reader resolves the old numeric subgroup sheets against the active lab and
@@ -172,12 +168,6 @@ characters (default 2), capped at 10% of the input length. Matching requires one
 unique course within the tolerance, including all its known aliases. Set the
 maximum distance to zero to disable edit-distance matching. Unknown annotations
 are not discarded by fuzzy matching.
-
-Calibration against the current schedule's 110 aliases for 66 courses found no
-cross-course pairs inside that tolerance. The observed UI/UX spelling difference
-has normalized distance zero; the Node.js/server-side wording differs by eight
-characters and requires an explicit semantic alias. These measurements support
-the conservative tolerance, not unrestricted similarity matching.
 
 `RegistryConfig.skipAttendance` can exclude a registry audience such as
 `FrecventaRedusa` before its lesson list is fetched. Configure

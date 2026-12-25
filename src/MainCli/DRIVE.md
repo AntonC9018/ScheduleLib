@@ -43,19 +43,16 @@ application returns 5 (401 returns 4), and completed/uncertain application retur
 6. Completed local artifacts are retained. No automatic rollback or retry is
 provided; inspect Drive before applying again after uncertainty.
 
-The production adapter bypasses legacy mutation retries and
-batch deletion callbacks (which only log individual failures). SDK HTTP retries
-and redirects are disabled. Credentials may refresh before sending, but 401
-responses do not invoke credential refresh or replay the request. Failed pre-send
-OAuth authorization rejection and known 401 rejections report authentication failure with login
-guidance before any action completes; earlier completed actions retain a partial
-application result. Pre-send refresh timeouts and connection failures mark the
-action failed and return 5 before any completed mutation or 6 after earlier
-completed actions, without a login hint. Invalid explicit directory arguments
-fail with exit 2 before schedule initialization/authorization;
-planning transport failures report sanitized provider errors with exit 5.
-Uploads use one multipart request instead of resumable chunk recovery and require a returned
-file ID. Non-success responses and missing identities cannot report success.
-This favors explicit uncertain outcomes over retrying large uploads. Tests use
-real local schedule artifacts and an in-memory HTTP transport, never live Drive.
-Real Google publication/consent and Windows execution remain unverified.
+Requests are never retried or redirected. Credentials may refresh before
+sending, but a 401 response does not refresh them or replay the request. Failed
+pre-send OAuth authorization rejection and known 401 rejections report
+authentication failure with login guidance before any action completes; earlier
+completed actions retain a partial application result. Pre-send refresh timeouts
+and connection failures mark the action failed and return 5 before any completed
+mutation or 6 after earlier completed actions, without a login hint. Invalid
+explicit directory arguments fail with exit 2 before schedule
+initialization/authorization; planning transport failures report sanitized
+provider errors with exit 5. Uploads use one multipart request instead of
+resumable chunk recovery and require a returned file ID. Non-success responses
+and missing identities cannot report success.
+This favors explicit uncertain outcomes over retrying large uploads.

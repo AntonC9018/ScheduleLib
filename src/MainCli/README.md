@@ -33,19 +33,14 @@ unexpected failures, 2 for invalid arguments, 3 for missing/invalid input, 4 for
 5 for I/O or remote operation failures, 6 for partial outputs, 7 for a busy explicit output
 destination, 8 for unsupported capabilities and 130 for cancellation.
 Ctrl+C cancels initialization and query enumeration.
-The commands that run as scope-plan workflows, so far `query lessons` and
-`query free-hours`, shut down the services of their own work before they report
-their result, so a failure there is part of that result: after an earlier
-failure, including one while those services start, it is added to that
-failure's errors, which keep their exit code.
-If their services or the CLI's shared services fail to shut down after they
-have reported their result, that result stands and no second one follows: the
-failure goes to stderr (with `--jsonl`, a `log` record with the result's
-`command` and `runId`, continuing its stderr `seq`), and the process exits 1
-if the command succeeded, otherwise with the command's code. Logs written while
-those services shut down go to the same output.
-Other commands still report their result while their services are open, so
-these guarantees do not hold for them until they move to scope plans (#247).
+A command shuts down the services of its own work before it reports its result,
+so a failure there is part of that result: after an earlier failure it is added
+to that failure's errors, which keep their exit code.
+If the CLI's remaining services fail to shut down after the result was
+reported, that result stands and no second one follows: the failure goes to
+stderr (with `--jsonl`, a `log` record with the result's `command` and `runId`,
+continuing its stderr `seq`), and the process exits 1 if the command succeeded,
+otherwise with the command's code.
 
 `--jsonl` streams newline-delimited JSON on stdout and is mutually exclusive
 with `--json` (both together exit 2). Human output remains the default; result
@@ -91,38 +86,20 @@ schedulelib query lessons --jsonl | head -n 3
   `runId`.
 - When `--jsonl` is selected, every stderr warning/error/log is also JSONL
   (`event: "log"` with `level` and `message`, same `command`/`runId`, stderr
-  `seq`), including errors before the command starts and, for the migrated
-  `query` commands, failures to shut down services after the result.
+  `seq`), including errors before the command starts and failures to shut down
+  services after the result.
   Plain `--json` keeps the existing stderr text.
   Explicit `--help` stays ordinary text in all modes.
-- Existing Serilog information logs keep their content and levels; registry
-  per-action logs now appear under both preview and `--apply` when the
-  configured processing flags select log/dry-run. History readers keep their
-  `NullLoggerFactory` silence for privacy. No new progress logging or
-  verbosity flag was added.
+- Registry per-action logs appear under both preview and `--apply` when the
+  configured processing flags select log/dry-run. History readers log nothing,
+  for privacy.
 - Registry sync applies each completed course/group plan before scanning the
   next group; later planning failures can leave partial writes. Other commands
   retain their complete-plan behavior. Failed submissions are never retried.
 
 DOCX/XLSX parsing is portable. Legacy `.doc` conversion requires Windows and
 Microsoft Word; Linux returns the capability error. Conversion operates on
-staged copies and preserves original sources. Windows Word conversion is not
-validated by the Linux fixture suite.
-
-Focused checks:
-
-```sh
-dotnet test src/MainCli/Tests
-```
-
-The fixtures use existing third-year DOCX and master XLSX resources, disable
-website enrichment in the test service configuration, and do not write caches.
-The first-year 2025 semester-2 source has an existing invalid IA2502 subgroup
-prefix, so it is not used as this query's valid fixture. The free-hour checks
-pin the fixture intervals and the free-room checks pin the workbook cells; a
-copy of that master workbook with its lesson rows deleted is the
-schedule-without-lessons case.
-
+staged copies and preserves original sources.
 
 ```sh
 dotnet run --project src/MainCli -- export teachers-excel --json
@@ -142,14 +119,12 @@ dotnet run --project src/MainCli -- query free-hours --group IA2301 --group M230
 dotnet run --project src/MainCli -- query free-hours --group MIA2501 --json
 ```
 
-`query free-hours` uses the supplied groups instead of the two embedded in the
-desktop dispatch. At least one `--group` is required, and names resolve against
-the schedule: an unknown or ambiguous name is an argument error that reports the
-name and suggests a case-insensitive match. Results keep the existing handler's
-behavior for every group: both parities, both occupancy modes, and all weekly
-periods rather than only the latest one. The two modes are the two branches the
-desktop task has always computed, and they differ only in how lessons addressed to
-a subgroup, a specialization or an alternative are counted:
+`query free-hours` requires at least one `--group`, and names resolve against the
+schedule: an unknown or ambiguous name is an argument error that reports the name
+and suggests a case-insensitive match. Results cover, for every group, both
+parities, both occupancy modes, and all weekly periods rather than only the latest
+one. The two modes differ only in how lessons addressed to a subgroup, a
+specialization or an alternative are counted:
 
 - `EveryLessonOccupies`: every lesson the group attends occupies its slot, whichever
   subgroup, specialization or alternative it addresses. A slot is free only when
@@ -168,13 +143,6 @@ the mode in `mode`. Repeating a group reports it once with a warning. A group
 with no lessons succeeds with a fully free week. Cancellation is observed while
 the lessons are enumerated and again before the result is reported, so an
 interrupted query exits 130 with no `data` instead of a partial success.
-
-The desktop task keeps its original Romanian rendering, including its
-`optional?: True/False` marker, which is printed for the
-`WholeGroupAndUnspecializedOptionalLessonsOccupy` mode exactly as before.
-`PrintFreeHoursOfGroupTaskHandler.Sections` exposes that same computation as
-`FreeHoursSection` records and `Run` renders those sections, so the existing
-text and the CLI results cannot drift apart.
 
 ```sh
 dotnet run --project src/MainCli -- export free-rooms
@@ -202,25 +170,10 @@ in output paths are rejected. Cancellation after artifact publication reports
 that artifact and attempts a partial manifest; failure to write that manifest
 is reported as a warning.
 
-`RunOutput.Create(..., projectDirectory)` lets settings-aware commands place
-default outputs beneath their resolved project root. `CliServices` registers the
-services of every command. See [scope plans](../../docs/decisions/scope-plans.md)
-for how a command gets its settings and schedule.
-
-`ScheduleLoader.ConfigurationIdentity` participates in its SHA-256 content
-hash, together with component types, source paths/bytes and implicit split
-configuration. Initializer identity includes code module versions, academic
-selection, enrichment/consultation options, lesson times and remappings. Teacher
-profile aliases and output paths do not change this global schedule identity.
-The source-root/academic cache filename keeps unrelated source trees apart.
-`LocalFileLock` serializes cache rebuilds and reports explicit output contention;
-its exclusive OS handle releases on process termination. Persistent `.lock`
-files are coordination markers, not evidence of an active operation.
-`AtomicFile.Publish` stages in the destination filesystem, flushes complete
-contents, checks cancellation, and renames over the live file. Failed or
-cancelled writes leave the previous live cache untouched. A killed process can
-leave an orphan `.tmp` file; it is never read as a cache. These locks coordinate
-cooperating local processes, not separate machines.
+Lock files serialize cache rebuilds and report explicit output contention between
+processes on this machine; a lock ends with its process, so a leftover `.lock`
+file doesn't mean that an operation is active. A killed process can leave an
+orphan `.tmp` file; it is never read as a cache.
 
 ```sh
 dotnet run --project src/MainCli -- export website-schedules --json
@@ -241,13 +194,7 @@ the exit code stays 0. Colors are off when stderr is redirected or `NO_COLOR` is
 Website JSON remains on disk as artifacts, distinct from the command-result
 envelope, and legacy progress messages go to stderr. No Explorer window is
 opened. Cancellation, output ownership, locks and exit codes follow the same
-contracts as the teacher export. Checks use fake slug/website providers and
-synthetic thesis fixtures; the configured real thesis input is preserved.
-
-The storage tests run two real .NET processes for cache/export reuse, output
-locks and killed staging writes; they inspect workbook content with ClosedXML
-and deserialize the retained cache. Existing query fixtures explicitly bypass
-caches. Windows execution remains unverified in this Linux environment.
+contracts as the teacher export.
 
 ```sh
 dotnet run --project src/MainCli -- export pdf --json
@@ -263,6 +210,8 @@ Empty filtered schedules produce no file. These commands publish each completed
 artifact through the same owned-output contract and never launch Explorer or an
 editor. Ctrl+C cancels between PDFs and during ICS date expansion; an individual
 synchronous PDF render finishes before cancellation is observed.
+
+## Registry synchronization
 
 `registry sync --profile TEACHER` previews reconciliation without writes. With
 `--apply`, it first discovers all assignments for the canonical course, including
@@ -364,9 +313,6 @@ Duplicate/malformed commission/member data is rejected. A selected profile
 supplies settings but does not filter commissions. Both commands use the same
 owned-output/manifests and cancellation contracts as the other exports.
 
-Synthetic teacher/commission tests inspect workbook contents and preserve real
-source data; they do not establish that operational commission data is present.
-
 Registry group aliases can be configured globally in `RegistryConfig.groupMatchRules`:
 
 ```json
@@ -388,6 +334,8 @@ partitions retain strict matching. Set `matchByLanguage` to `false` in a higher
 configuration layer to disable a rule; rules merge by faculty and subgroup.
 Topic text is copied from configured sources without translation.
 
-Attendance workbooks accept lesson-type headers and date headers (text day/month
-or native Excel dates). Date columns retain their workbook order. Empty sheets
-are reported as missing attendance without stopping other worksheet imports.
+[Attendance workbook settings](../../docs/attendance-import.md) describes the
+sources, worksheet aliases, dates and schedule changes. Attendance workbooks accept
+lesson-type headers and date headers (text day/month or native Excel dates). Date
+columns retain their workbook order. Empty sheets are reported as missing attendance
+without stopping other worksheet imports.

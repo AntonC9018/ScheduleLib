@@ -126,6 +126,8 @@ public static class TasksHelper
         {
             var firstWeeklyLesson = context.Schedule.WeeklyLessons.Count;
             var firstOneTimeLesson = context.Schedule.OneTimeLessons.Count;
+            // The parse order can change which course names are unified as aliases,
+            // and file systems enumerate files in different orders.
             foreach (var filePath in Directory.EnumerateFiles(
                              path: dirName,
                              searchPattern: "*.doc",

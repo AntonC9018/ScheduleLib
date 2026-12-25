@@ -13,4 +13,4 @@ implicit tuple conversions preserve the removed shape.
 
 ## Links
 
-- [Rollout evidence](../evidence/analyzer-rollout.md); `b1c9aed` lists the introduced record structs.
+- `b1c9aed` lists the introduced record structs.

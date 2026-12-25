@@ -26,7 +26,7 @@ and performs no cloud revocation. Neither command initializes schedules.
 CLI tokens live under OS LocalApplicationData/`ScheduleLib/auth/google`, with
 SHA256 teacher and OAuth-client identifiers separating logical accounts. There
 is one configured Google account per teacher/client; independent aliases for
-multiple Google users of one teacher/client remain deferred. Tokens and client
+multiple Google users of one teacher/client are unsupported. Tokens and client
 secrets never appear in command results. On Unix token files are created with
 owner-only permissions before writing. On Windows the user's state-directory
 ACL applies. Teacher operation locks reject conflicting login/logout/resolution;
@@ -37,22 +37,8 @@ but does not redirect CLI tokens outside user state. Provision legacy CLI
 credentials once through explicit login; legacy hosts may refresh their
 pre-existing configured FileDataStore without launching consent.
 
-`CliServices` registers `IGoogleCredentialAuthorization` to the CLI
-`GoogleAuthentication`. Other hosts that assemble services must call
-`GoogleAuthentication.Register(services)` before building the provider. The
-existing `GoogleCredentialResolver.Resolve` delegates to that interface with the
-selected teacher and required scopes. It never consents, including when no
-override is registered. Missing tokens/scopes, missing client secrets, or failed
-refresh throw `AuthenticationRequiredException`; adapters map this to exit 4 and
-its exact `LoginCommand`. Refresh responses may omit unchanged refresh
-tokens/scopes; those are inherited and persisted.
-
-`IGoogleTokenProvider` separates consent, refresh and credential construction for
-fixture tests. Google and Microsoft share the typed `AuthProviderArguments` and
-`SettingsArguments` models and route explicitly to their provider adapters.
-Calendar synchronization and Drive publication are separate CLI slices. Real Google browser consent requires user participation and
-has not been smoke-tested. Windows execution remains unverified.
-
+Ordinary commands never ask for consent. Missing tokens or scopes, missing client
+secrets, and a failed refresh exit 4 with the exact login command.
 
 ## Microsoft authorization
 
@@ -69,10 +55,9 @@ redirect URI. Only explicit login opens the system browser. Status/logout read
 local state without resolving client configuration or initializing schedules.
 Ordinary token resolution uses MSAL `AcquireTokenSilent` and may refresh provisioned
 credentials; missing/unusable authorization exits 4 with the exact login command.
-There is no interactive fallback. Native browser consent has not been exercised.
+There is no interactive fallback.
 
-The supported [MSAL token-cache callbacks and serialization APIs](https://learn.microsoft.com/en-us/entra/msal/dotnet/how-to/token-cache-serialization)
-replace private Azure Identity reflection. Tokens live in OS LocalApplicationData
+Tokens live in OS LocalApplicationData
 under `ScheduleLib/auth/microsoft`, partitioned by teacher, tenant/client and actual
 MSAL account ID. Complete-file replacement and a profile operation lock coordinate
 login, refresh, status and local logout. Token and binding files are owner-only on

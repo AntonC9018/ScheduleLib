@@ -18,9 +18,7 @@ schedulelib config validate --project .
 ```
 
 `--calendar-name` on `show`/`get` demonstrates a typed invocation override; it
-belongs to those inspection commands. Shared operational `SettingsArguments`
-contain only `--project` and `--profile`. Calendar execution can use a separate
-command-specific argument model in its own slice.
+belongs to those inspection commands.
 
 ## Files and schema version 1
 
@@ -128,32 +126,6 @@ The desktop `LayerSerializer` still reads/writes its original array format,
 PascalCase members, `$LayerName`, and registered converters. CLI schema handling
 uses cloned serializer options and does not modify desktop persistence.
 
-## Read API and successor slices
-
-`await CliSettings.Load(arguments, invocationDirectory?, userFile?,
-cancellationToken, overrides?)` owns a minimal registration-only provider and
-returns disposable `ResolvedSettings`. Optional invocation/user-file parameters
-support deterministic callers and tests; ordinary CLI calls use OS discovery.
-Keep the result alive throughout the operation. `ProjectDirectory`, `Profile`,
-`Profiles`, and `Sources` expose discovery/inspection metadata.
-`Get<T>(NodeDataKey<T>)` constructs the selected typed value through
-`NodePath.ConstructValue`; `Inspect` provides redacted JSON and provenance.
-`Validate` constructs every block in every teacher path without mapping or
-credential/provider resolution.
-
-After ordinary service registration, call
-`resolved.ConfigureServices(services)` before building the runtime provider.
-This registers the same coded tree and an `IMarkerDataHelper` that selects the
-composed path for each ambient `TeacherLayerConfig`. Existing `DataProvider`
-and mapped typed config consumers therefore use the resolved settings.
-The selected profile also supplies the default scoped teacher marker; explicit
-teacher scopes continue to select their own composed paths. Global scopes can
-use the selected/default path without an unrelated teacher prerequisite.
-`ProjectDirectory` is also available to cache/output runtime composition.
-
-Persisted remove/reset/clear operations use the optional `operations` member
-described below. Configuration inspection has no cloud prerequisite.
-
 ## Scoped writes
 
 `config set KEY VALUE --scope user|project` replaces a local override with a
@@ -185,11 +157,6 @@ coordination marker; its exclusive open handle owns the lease. Settings edits
 load no schedules, credentials, or provider clients. Their schema 1 result reports
 file, scope, profile, key, and whether the persisted document changed; it does
 not echo the submitted value.
-
-Commands edit through `SettingsEditor`, which finds the files at `SettingsLocations`;
-tests register other locations. `SettingsLoader` validates an in-memory replacement
-through the existing layer engine before it is saved. Set/unset/remove/clear share
-this validation/publication boundary.
 
 ## Explicit suppression and collection clearing
 

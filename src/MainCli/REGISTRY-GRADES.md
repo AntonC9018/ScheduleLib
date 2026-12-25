@@ -1,3 +1,5 @@
+# Registry grade import
+
 `registry import-grades --quiz-id ID --profile TEACHER` previews grade form
 changes. Add `--apply` to recompute Moodle attempts and registry forms under the
 same local actual-login/base-destination lock used by `registry sync`. Preview
@@ -55,8 +57,6 @@ application failure; 7 conflicting local account operation; 8 unsupported
 capability; 130 cancellation. JSON is emitted once after session/lock cleanup,
 including cleanup failures. Locks coordinate this machine only.
 
-Verification uses fake providers, in-memory production HTTP adapters and portable
-schedule/HTML fixtures only. Moodle login requires a successful response with
-a logout link; rejected login exits 4 before report scraping. Login cancellation
-stops waiting, disposes its owned session and releases the registry account lock.
-Windows and real Moodle/registry authentication/submission remain unverified.
+Moodle login requires a successful response with a logout link; rejected login
+exits 4 before report scraping. Login cancellation stops waiting, disposes its
+session and releases the registry account lock.

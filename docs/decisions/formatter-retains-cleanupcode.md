@@ -24,8 +24,4 @@
 - Use `build/format.sh --project <project> --path <changed-file> --style` for routine scoped
   work; do not run a whole-solution semantic cleanup on every compilation.
 
-## Links
-
-- [Formatter cost and timings](../evidence/analyzer-tooling-costs.md).
-
 [244]: https://github.com/AntonC9018/ScheduleLib/issues/244
