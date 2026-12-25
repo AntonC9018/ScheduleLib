@@ -20,7 +20,6 @@ public sealed class LessonAttendanceSource
 [LayeredData]
 public sealed partial class LessonAttendanceConfig
 {
-    // Need a way to allow to remove an item by key.
     public List<LessonAttendanceSource> Sources { get; set; } = [];
     [Optional] public Attendance? MissingDaysFiller { get; set; }
 }

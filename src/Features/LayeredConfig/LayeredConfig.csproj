@@ -8,7 +8,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Anton.Utilities.DependencyInjection.Helpers" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
         <PackageReference Include="Anton.Utilities.DependencyInjection.ScopePlans" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
         <PackageReference Include="Anton.Utilities.Building" Version="$(AntonUtilitiesLayersVersion)" />
         <PackageReference Include="Anton.Utilities.Layers.Json" Version="$(AntonUtilitiesLayersVersion)" />

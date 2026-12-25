@@ -7,8 +7,6 @@
         <PackageReference Include="AngleSharp" Version="1.7.2" />
         <PackageReference Include="AngleSharp.Xml" Version="1.0.0" />
 
-        <PackageReference Include="Anton.Utilities.DependencyInjection.Helpers" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
-        <PackageReference Include="Anton.Utilities.DependencyInjection.ScopePlans" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
         <PackageReference Include="Anton.Utilities.Layers.Json" Version="$(AntonUtilitiesLayersVersion)" />
         <PackageReference Include="Anton.Utilities.ScopedConfigs" Version="$(AntonUtilitiesLayersVersion)" />
         <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" Version="$(MicrosoftPackagesVersion)" />

@@ -1,6 +1,5 @@
 using Anton.Utilities.Layers;
 
-
 namespace ScheduleLib.Application.Config;
 
 [LayeredData]

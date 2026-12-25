@@ -122,10 +122,6 @@ teacher's code settings → user teacher overlay → project teacher overlay →
 explicit CLI values. Code-defined remove/update actions are retained and still
 run through the existing layer engine.
 
-The desktop `LayerSerializer` still reads/writes its original array format,
-PascalCase members, `$LayerName`, and registered converters. CLI schema handling
-uses cloned serializer options and does not modify desktop persistence.
-
 ## Scoped writes
 
 `config set KEY VALUE --scope user|project` replaces a local override with a
