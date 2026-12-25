@@ -15,7 +15,7 @@ public static class MarkerConfigExtension
 {
     public readonly record struct MarkerNode(TeacherLayerConfig Config, NodeBuilder Builder);
 
-    public static void AddLayeredConfigs(this IServiceCollection services)
+    public static void AddTeacherLayerConfigs(this IServiceCollection services)
     {
         MarkerDataHelper.Register(services);
         services.AddLayeredConfigLayeredData();

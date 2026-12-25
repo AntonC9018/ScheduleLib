@@ -50,7 +50,7 @@ public static class Registration
 
         public void AddConfigsServices()
         {
-            services.AddLayeredConfigs();
+            services.AddTeacherLayerConfigs();
             services.AddScrapingCommonLayeredData();
             services.AddIntegrationLayeredData();
             services.AddDerived<ScheduleDerivationOptions, CodeScheduleDerivationFactory>();
