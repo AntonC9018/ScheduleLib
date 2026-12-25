@@ -1,4 +1,5 @@
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Trees;
 using OnlineRegistry.AttendanceExcel;
 using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib;
@@ -68,7 +69,7 @@ public static class TestBuilderHelper
                     .Configure(topics =>
                     {
                         topics.Manifest();
-                        topics.FallbackProvider<NoNameProvider>(LessonType.Lab);
+                        topics.FallbackProvider(LessonType.Lab, new NoNameProvider());
                         t.LessonTopics()
                             .Manifest(m => m.Path("path.xlsx"));
                     });

@@ -1,5 +1,5 @@
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.ScopedConfigs;
 using CommandDotNet;
 using ScheduleLib.Application.Config;
 

@@ -1,3 +1,4 @@
+using Anton.Utilities.BasicOperations;
 using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.Builders;
 using ScheduleLib.OnlineRegistry.Impl;
@@ -315,7 +316,7 @@ public sealed class RegistryAssessmentTests
     [Fact]
     public void LaterConfigurationReplacesDatesRatherThanRetainingOldDates()
     {
-        var merger = TestRegistryConfig.Merger<List<RegistryAssessmentRule>>();
+        var merger = RegistryAssessmentRuleOperations.List;
         var lessons = Lessons();
         var result = merger.Merge(@from: [Rule(lessons[2], lessons[3])], @into: [Rule(lessons[0], lessons[1])]);
         var rule = Rule(lessons[2], lessons[3]);

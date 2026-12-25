@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 
 namespace ScheduleLib.Application.Config;

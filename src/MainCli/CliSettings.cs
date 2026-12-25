@@ -4,8 +4,10 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.Utilities.LayeredData;
-using Anton.Utilities.LayeredData.TreeEnumeration;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Layers.Json;
+using Anton.Utilities.ScopedConfigs;
+using Anton.Utilities.Trees;
 using CommandDotNet;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -41,15 +43,14 @@ public sealed record SettingsValue(JsonNode? Value, IReadOnlyList<SettingsSource
 
 public sealed class ResolvedSettings : IMarkerDataHelper
 {
-    private readonly IServiceProvider _provider;
-    private readonly IReadOnlyDictionary<string, NodePath> _profilePaths;
-    private readonly NodePath _globalPath;
+    private readonly IServiceProvider _services;
+    private readonly IReadOnlyDictionary<string, NodePath<MutableNode>> _profilePaths;
+    private readonly NodePath<MutableNode> _globalPath;
     internal SettingsSchema Schema { get; }
-    internal IServiceProvider Services => _provider;
 
     public TreeBuilder Tree { get; }
 
-    public NodePath Path { get; }
+    public NodePath<MutableNode> Path { get; }
 
     public string? ProjectDirectory { get; }
 
@@ -61,16 +62,17 @@ public sealed class ResolvedSettings : IMarkerDataHelper
 
     internal ResolvedSettings(
         TreeBuilder tree,
-        NodePath path,
+        IServiceProvider services,
+        NodePath<MutableNode> path,
         SettingsSchema schema,
         string? projectDirectory,
         string? profile,
         IReadOnlyList<string> profiles,
         IReadOnlyList<SettingsSource> sources,
-        IReadOnlyDictionary<string, NodePath> profilePaths,
-        NodePath globalPath)
+        IReadOnlyDictionary<string, NodePath<MutableNode>> profilePaths,
+        NodePath<MutableNode> globalPath)
     {
-        _provider = tree.SingletonServiceProvider;
+        _services = services;
         Tree = tree;
         Path = path;
         Schema = schema;
@@ -82,10 +84,10 @@ public sealed class ResolvedSettings : IMarkerDataHelper
         _globalPath = globalPath;
     }
 
-    public T? Get<T>(NodeDataKey<T> key) where T : class, INodeData<T> => Path.ConstructValue(key, _provider);
+    public T? Get<T>(NodeDataKey<T> key) where T : class, INodeData<T> => Path.ConstructValue(key, _services);
 
     public T? GetGlobal<T>(NodeDataKey<T> key) where T : class, INodeData<T> =>
-        _globalPath.ConstructValue(key, _provider);
+        _globalPath.ConstructValue(key, _services);
 
     public static void AddScopeValues(IServiceCollection services)
     {
@@ -126,7 +128,7 @@ public sealed class ResolvedSettings : IMarkerDataHelper
 
     MarkerData IMarkerDataHelper.GetMarkerData(IServiceProvider sp) => new(sp.GetRequiredService<TeacherLayerConfig>());
 
-    NodePath? IMarkerDataHelper.GetCurrentPath(MarkerData data)
+    NodePath<MutableNode>? IMarkerDataHelper.GetCurrentPath(MarkerData data)
     {
         return data.Value is TeacherLayerConfig { Name: { } name }
             ? _profilePaths.GetValueOrDefault(name.ToString())
@@ -138,7 +140,7 @@ public sealed class ResolvedSettings : IMarkerDataHelper
         var values = new SortedDictionary<string, SettingsValue>(StringComparer.Ordinal);
         foreach (var config in ConfigsIn(Path))
         {
-            var value = config.Accept(new SettingsValueReader(Path, _provider));
+            var value = config.Accept(new SettingsValueReader(Path, _services));
             var node = JsonSerializer.SerializeToNode(
                 value,
                 config.Type,
@@ -205,9 +207,9 @@ public sealed class ResolvedSettings : IMarkerDataHelper
             .ToArray();
     }
 
-    private IEnumerable<NodeDataDescriptor> ConfigsIn(NodePath path)
+    private IEnumerable<NodeDataDescriptor> ConfigsIn(NodePath<MutableNode> path)
     {
-        return path.Path
+        return path.Nodes
             .SelectMany(x => x.ConfigKeys)
             .Distinct()
             .Where(x => x != TeacherLayerConfig.Key)
@@ -218,7 +220,7 @@ public sealed class ResolvedSettings : IMarkerDataHelper
     {
         foreach (var path in _profilePaths.Values.Prepend(Path))
         {
-            var reader = new SettingsValueReader(path, _provider);
+            var reader = new SettingsValueReader(path, _services);
             foreach (var config in ConfigsIn(path))
             {
                 try
@@ -278,6 +280,7 @@ public static partial class CliSettings
     internal static async Task<ResolvedSettings> Load(
         TreeBuilder tree,
         SettingsLocations locations,
+        IServiceProvider services,
         SettingsSelection selection,
         CancellationToken cancellationToken,
         SettingsReplacement? replacement = null)
@@ -285,7 +288,6 @@ public static partial class CliSettings
         var project = DiscoverProject(
             explicitProject: selection.ProjectPath,
             invocationDirectory: locations.InvocationDirectory);
-        var provider = tree.SingletonServiceProvider;
         var codeProfiles = tree.GetMarkerNodes()
             .ToDictionary(
                 keySelector: x => x.Config.TeacherName.ToString(),
@@ -298,8 +300,8 @@ public static partial class CliSettings
 
         var json =
             new JsonSerializerOptions(
-                provider.GetRequiredService<IOptionsMonitor<JsonSerializerOptions>>()
-                    .Get(TreeSerializer.ServiceKey))
+                services.GetRequiredService<IOptionsMonitor<JsonSerializerOptions>>()
+                    .Get(LayerSerializer.OptionsName))
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -308,7 +310,7 @@ public static partial class CliSettings
             };
         json.Converters.Insert(0, new JsonStringEnumConverter(allowIntegerValues: false));
         json.TypeInfoResolver = json.TypeInfoResolver!.WithAddedModifier(WriteUnsetMembers);
-        var schema = new SettingsSchema(provider.GetRequiredService<NodeDataKeyRegistry>(), json);
+        var schema = new SettingsSchema(services.GetRequiredService<NodeDataKeyRegistry>(), json);
         var user = await ReadFile(
             locations.UserFile,
             schema,
@@ -344,7 +346,7 @@ public static partial class CliSettings
             local,
             "project settings",
             local?.Defaults);
-        var profilePaths = new Dictionary<string, NodePath>(StringComparer.Ordinal);
+        var profilePaths = new Dictionary<string, NodePath<MutableNode>>(StringComparer.Ordinal);
         var selectedPath = defaultsPath.ToImmutable();
         var selectedSources = defaultSources;
         foreach (var coded in codeProfiles)
@@ -388,10 +390,11 @@ public static partial class CliSettings
             AddCli(path, selectedSources);
             selectedPath = path.ToImmutable();
         }
-        var settingsPath = new NodePath(selectedPath);
-        var globalPath = new NodePath(defaultsPath.ToImmutable());
+        var settingsPath = new NodePath<MutableNode>(selectedPath);
+        var globalPath = new NodePath<MutableNode>(defaultsPath.ToImmutable());
         var resolved = new ResolvedSettings(
             tree,
+            services,
             path: settingsPath,
             schema,
             projectDirectory: project,
@@ -438,11 +441,11 @@ public static partial class CliSettings
             {
                 foreach (var action in actions.Cast<JsonObject>())
                 {
-                    AddOperation(
-                        node,
-                        action,
-                        provider,
-                        schema);
+                    FindOperationTarget(action, schema)
+                        .AddOperation(
+                            node: node,
+                            operation: action["operation"]!.GetValue<string>(),
+                            item: action["item"]);
                 }
             }
 
@@ -465,7 +468,7 @@ public static partial class CliSettings
             }
 
             var node = new MutableNode();
-            _ = new NodeBuilder(node, provider)
+            _ = new NodeBuilder(node)
                 .GoogleCalendar()
                 .ConfigureValue(x =>
                 {
@@ -875,7 +878,7 @@ public static partial class CliSettings
         var keys = new List<string>();
         foreach (var config in node.Configs.Where(x => x.Key != TeacherLayerConfig.Key))
         {
-            var value = config.Container.GetValue();
+            var value = config.GetUntypedValue();
             if (value is null)
             {
                 keys.Add(config.Key.Value); // Includes code-defined block removals.

@@ -1,3 +1,4 @@
+using Anton.Utilities.BasicOperations;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.OnlineRegistry.Tests;
 using ScheduleLib.Scraping.Common;
@@ -9,7 +10,7 @@ public sealed class RegistryConfigTests
     [Fact]
     public void LaterGroupMatchRuleReplacesMatchingFacultyAndSubGroupKey()
     {
-        var merger = TestRegistryConfig.Merger<List<RegistryGroupMatchRule>>();
+        var merger = RegistryGroupMatchRuleOperations.List;
 
         var existingRule = Rule(
             faculty: "DJ",
@@ -129,7 +130,7 @@ public sealed class RegistryConfigTests
     [Fact]
     public void LaterHttpCallDelayOverridesEarlierLayer()
     {
-        var merger = TestRegistryConfig.Merger<RegistryConfig>();
+        var merger = RegistryConfigOperations.Instance;
 
         var overridden = merger.Merge(
             @from: new RegistryConfig

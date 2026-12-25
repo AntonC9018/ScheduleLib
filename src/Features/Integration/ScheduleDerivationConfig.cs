@@ -1,6 +1,7 @@
+using Anton.Utilities.Building;
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.Utilities.LayeredData;
-using Anton.Utilities.LayeredData.TreeEnumeration;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Trees;
 
 namespace ScheduleLib.Application.Config;
 
@@ -14,8 +15,8 @@ public sealed class CodeScheduleDerivationFactory(TreeBuilder tree) : IFactory<S
 {
     public ScheduleDerivationOptions Create()
     {
-        var defaults = new NodePath([tree.BaseNode]);
-        var config = defaults.ConstructValue(ScheduleDerivationConfig.Key, tree.SingletonServiceProvider);
+        var defaults = new NodePath<MutableNode>([tree.BaseNode]);
+        var config = defaults.ConstructValue<ScheduleDerivationConfig>();
         return new()
         {
             AutoMergeLabSubGroups = config?.AutoMergeLabSubGroups ?? false,

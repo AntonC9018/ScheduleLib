@@ -4,12 +4,13 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using Anton.Utilities;
+using Anton.Utilities.BasicOperations;
+using Anton.Utilities.Building;
 using CsvHelper;
 using CsvHelper.Configuration;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
-using Anton.Utilities;
-using Anton.Utilities.LayeredData;
 using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Application.Core.Topics;
@@ -144,13 +145,9 @@ public sealed class LessonTopicMap : ClassMap<LessonTopic>
     }
 }
 
-public interface ILessonNameProviderBase
-{
-}
-
 [OpenHierarchy]
 [Immutable]
-public interface ILessonNameProviderFactory : ILessonNameProviderBase
+public interface ILessonNameProviderFactory
 {
     public ILessonNameProvider Get(Language language);
 }
@@ -169,7 +166,7 @@ public sealed class NonLocalizedLessonNameProvider(
 
 [OpenHierarchy]
 [Immutable]
-public interface ILessonNameProvider : ILessonNameProviderBase
+public interface ILessonNameProvider
 {
     public string? Get(int index);
 }

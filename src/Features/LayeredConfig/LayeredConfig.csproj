@@ -10,7 +10,9 @@
     <ItemGroup>
         <PackageReference Include="Anton.Utilities.DependencyInjection.Helpers" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
         <PackageReference Include="Anton.Utilities.DependencyInjection.ScopePlans" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
-        <PackageReference Include="Anton.Utilities.LayeredData" Version="$(AntonUtilitiesLayeredDataVersion)" />
+        <PackageReference Include="Anton.Utilities.Building" Version="$(AntonUtilitiesLayersVersion)" />
+        <PackageReference Include="Anton.Utilities.Layers.Json" Version="$(AntonUtilitiesLayersVersion)" />
+        <PackageReference Include="Anton.Utilities.ScopedConfigs" Version="$(AntonUtilitiesLayersVersion)" />
         <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" Version="$(MicrosoftPackagesVersion)" />
     </ItemGroup>
 

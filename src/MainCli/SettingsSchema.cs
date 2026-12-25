@@ -1,6 +1,6 @@
 using System.Text.Json;
-using Anton.Utilities.LayeredData;
-using Anton.Utilities.LayeredData.TreeEnumeration;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Trees;
 
 namespace ScheduleLib.Cli;
 
@@ -30,13 +30,14 @@ internal sealed record SettingsSchema(NodeDataKeyRegistry Configs, JsonSerialize
             return null;
         }
 
-        var key = new NodeDataKey(name);
-        return Configs.TryGet(key);
+        var config = Configs.TryGet(new NodeDataKey(name));
+        return config;
     }
 }
 
 /// <summary>Resolves a config known only by its key.</summary>
-internal sealed class SettingsValueReader(NodePath path, IServiceProvider services) : INodeDataVisitor<object?>
+internal sealed class SettingsValueReader(NodePath<MutableNode> path, IServiceProvider services)
+    : INodeDataVisitor<object?>
 {
     public object? Visit<T>(NodeDataKey<T> key) where T : class, INodeData<T> => path.ConstructValue(key, services);
 }
@@ -46,7 +47,7 @@ internal sealed class SettingsValueWriter(MutableNode node, object value) : INod
 {
     public MutableNode Visit<T>(NodeDataKey<T> key) where T : class, INodeData<T>
     {
-        node.GetOrAdd(key)
+        node.GetOrAdd<T>()
             .SetValue((T) value);
         return node;
     }

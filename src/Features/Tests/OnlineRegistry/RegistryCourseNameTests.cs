@@ -1,3 +1,4 @@
+using Anton.Utilities.BasicOperations;
 using ScheduleLib.Builders;
 using ScheduleLib.ScheduleDefaults;
 using Tests.ScheduleCommon;
@@ -146,7 +147,7 @@ public sealed class RegistryCourseNameTests
     [Fact]
     public void SuppliedAliasMapReplacesEarlierMapAndOmittedMapInherits()
     {
-        var merger = TestRegistryConfig.Merger<RegistryConfig>();
+        var merger = RegistryConfigOperations.Instance;
         var earlier =
             new RegistryConfig
             {

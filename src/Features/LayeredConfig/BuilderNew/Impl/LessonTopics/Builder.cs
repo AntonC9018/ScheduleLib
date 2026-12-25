@@ -1,5 +1,4 @@
-using Anton.Utilities.LayeredData;
-using Microsoft.Extensions.DependencyInjection;
+using Anton.Utilities.Layers;
 using ScheduleLib.Application.Core.Topics;
 
 namespace ScheduleLib.Application.Config;
@@ -43,29 +42,6 @@ public partial class Extensions
         {
             var p = new NonLocalizedLessonNameProvider(provider);
             builder.FallbackProvider(lessonType, p);
-        }
-
-        public void FallbackProvider<T>(
-            LessonType lessonType)
-            where T : ILessonNameProviderBase
-        {
-            if (typeof(T).IsAssignableTo(typeof(ILessonNameProvider)))
-            {
-                var ret = (ILessonNameProvider) ActivatorUtilities.GetServiceOrCreateInstance<T>(
-                    builder.SingletonServiceProvider);
-                builder.FallbackProvider(lessonType, ret);
-            }
-            else if (typeof(T).IsAssignableTo(typeof(ILessonNameProviderFactory)))
-            {
-                var ret =
-                    (ILessonNameProviderFactory) ActivatorUtilities.GetServiceOrCreateInstance<T>(
-                        builder.SingletonServiceProvider);
-                builder.FallbackProvider(lessonType, ret);
-            }
-            else
-            {
-                throw new DirectLessonNameProviderBaseInheritanceException(typeof(ILessonNameProviderBase));
-            }
         }
     }
 }

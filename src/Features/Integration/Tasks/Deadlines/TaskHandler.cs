@@ -1,6 +1,6 @@
 using System.Text;
 using Anton.Utilities;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 using ClosedXML.Excel;
 using Microsoft.Extensions.Options;

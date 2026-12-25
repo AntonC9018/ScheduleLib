@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.BasicOperations;
 
 namespace ScheduleLib.OnlineRegistry;
 

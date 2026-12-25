@@ -1,17 +1,11 @@
-using System.Collections;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization.Metadata;
-using Anton.Utilities.LayeredData;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace ScheduleLib.Cli;
 
 public static partial class CliSettings
 {
-    private readonly record struct OperationTarget(NodeDataDescriptor Block, JsonPropertyInfo[] Members, Type Value);
-
-    // Operations belong to the CLI envelope; desktop TreeSerializer remains values-only.
+    // Operations belong to the CLI envelope; desktop LayerSerializer remains values-only.
     private static JsonObject? ReadOperations(
         JsonNode? node,
         string file,
@@ -97,34 +91,21 @@ public static partial class CliSettings
         return scopedOperations as JsonArray;
     }
 
-    private static OperationTarget OperationPath(
-        string key,
-        SettingsSchema schema)
+    private static SettingsOperationTarget FindOperationTarget(JsonObject action, SettingsSchema schema)
     {
-        var parts = key.Split('.');
-        if (schema.FindBlock(parts[0]) is not { } block)
+        var key = action["key"]!.GetValue<string>();
+        var operation = action["operation"]!.GetValue<string>();
+        var blockName = key.Split('.')[0];
+        if (schema.FindBlock(blockName) is not { } block)
         {
             throw new UnsupportedSettingKeyException(key);
         }
 
-        var type = block.Type;
-        var members = new List<JsonPropertyInfo>();
-        foreach (var part in parts.Skip(1))
-        {
-            var member = schema.Json.GetTypeInfo(type).Properties
-                .FirstOrDefault(x => x.Name == part);
-            if (member?.Get is null)
-            {
-                throw new UnsupportedOperationKeyException(key);
-            }
-
-            members.Add(member);
-            type = member.PropertyType;
-        }
-        return new(
-            Block: block,
-            members.ToArray(),
-            Value: type);
+        var finder = new SettingsOperationTargetFinder(
+            settingKey: key,
+            operation: operation,
+            json: schema.Json);
+        return block.Accept(finder);
     }
 
     private static void ValidateOperation(JsonObject action, SettingsSchema schema)
@@ -146,45 +127,9 @@ public static partial class CliSettings
             throw new SettingsOperationMembersRequiredException("operation");
         }
 
-        var path = OperationPath(key, schema);
-        var isList = path.Value.IsGenericType && path.Value.GetGenericTypeDefinition() == typeof(List<>);
+        var target = FindOperationTarget(action, schema);
         var hasItem = action.ContainsKey("item");
-
-        bool RemovesWholeBlock()
-        {
-            if (operation is not ("remove" or "reset"))
-            {
-                return false;
-            }
-
-            if (path.Members.Length != 0)
-            {
-                return false;
-            }
-
-            if (!hasItem)
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        if (RemovesWholeBlock())
-        {
-            return;
-        }
-
-        if (!isList)
-        {
-            throw new UnsupportedSettingsOperationException(operation: operation, settingKey: key);
-        }
-
-        if (operation is not ("remove" or "clear"))
-        {
-            throw new UnsupportedSettingsOperationException(operation: operation, settingKey: key);
-        }
-        if (operation == "remove" != hasItem)
+        if (!target.Supports(operation: operation, hasItem: hasItem))
         {
             throw new UnsupportedSettingsOperationException(operation: operation, settingKey: key);
         }
@@ -199,7 +144,7 @@ public static partial class CliSettings
             try
             {
                 JsonNode node = item;
-                var itemType = path.Value.GetGenericArguments()[0];
+                var itemType = target.ItemType!;
                 string file = "operation item";
                 NormalizeInheritance(
                     node,
@@ -247,163 +192,18 @@ public static partial class CliSettings
         ResolvedSettings settings,
         string file)
     {
-        var path = OperationPath(action["key"]!.GetValue<string>(), settings.Schema);
-        if (path.Members.Length == 0)
+        if (action["item"] is not { } storedItem)
         {
             return;
         }
 
-        var element = path.Value.GetGenericArguments()[0];
-        var serviceType = typeof(IKeyEqualityComparer<>).MakeGenericType(element);
-        var comparer = settings.Services.GetService(serviceType);
-        if (comparer is null)
-        {
-            throw new JsonException("Collection has no registered item key.");
-        }
-
-        if (action["operation"]!.GetValue<string>() != "remove")
-        {
-            return;
-        }
-
-        var descriptor = action["item"]!.DeepClone();
-
+        var item = storedItem.DeepClone();
         var settingsDirectory = Path.GetDirectoryName(file)!;
-        ResolvePaths(descriptor, settingsDirectory);
-        var item = descriptor.Deserialize(element, settings.Schema.Json)!;
-        var values = settings.Inspect(action["key"]!.GetValue<string>()).Value as JsonArray;
-
-        bool MatchesItemKey(JsonNode? entry)
-        {
-            var resolvedValue = entry!.Deserialize(element, settings.Schema.Json)!;
-            return KeyMatches(
-                element,
-                comparer: comparer,
-                item: item,
-                value: resolvedValue);
-        }
-
-        if (values is null || !values.Any(MatchesItemKey))
+        ResolvePaths(item, settingsDirectory);
+        var target = FindOperationTarget(action, settings.Schema);
+        if (!target.HasItem(settings: settings, item: item))
         {
             throw new JsonException("Unknown collection item key; no resolved entry matches --item.");
-        }
-    }
-
-    private static bool KeyMatches(
-        Type element,
-        object comparer,
-        object item,
-        object value)
-    {
-        var comparerType = typeof(IEqualityComparer<>).MakeGenericType(element);
-        var equalsMethod = comparerType.GetMethod("Equals", [element, element])!;
-        var matched = equalsMethod.Invoke(comparer, [item, value])!;
-        return (bool) matched;
-    }
-
-    private static void AddOperation(
-        MutableNode node,
-        JsonObject action,
-        IServiceProvider provider,
-        SettingsSchema schema)
-    {
-        var path = OperationPath(action["key"]!.GetValue<string>(), schema);
-        if (path.Members.Length != 0)
-        {
-            var elementType = path.Value.GetGenericArguments()[0];
-            var comparerType = typeof(IKeyEqualityComparer<>).MakeGenericType(elementType);
-            var comparer = provider.GetService(comparerType);
-            if (comparer is null)
-            {
-                throw new JsonException("Collection has no registered item key.");
-            }
-        }
-
-        path.Block.Accept(new OperationWriter(
-            node,
-            action,
-            path.Members,
-            schema.Json));
-    }
-
-    /// <summary>Adds an operation to the config of a node, and returns that node.</summary>
-    private sealed class OperationWriter(
-        MutableNode node,
-        JsonObject action,
-        JsonPropertyInfo[] members,
-        JsonSerializerOptions json) : INodeDataVisitor<MutableNode>
-    {
-        public MutableNode Visit<T>(NodeDataKey<T> key) where T : class, INodeData<T>
-        {
-            node.GetOrAdd(key)
-                .UpdateActions
-                .Add(CreateUpdater<T>());
-            return node;
-        }
-
-        private IUpdater<T> CreateUpdater<T>() where T : class, INodeData<T>
-        {
-            var operation = action["operation"]!.GetValue<string>();
-            if (members.Length == 0)
-            {
-                return operation == "remove"
-                    ? RemoveValueUpdater<T>.Instance
-                    : ResetValueUpdater<T>.Instance;
-            }
-
-            return new DelegateUpdater<T>((services, value) =>
-            {
-                if (FindList(value) is not { } list)
-                {
-                    return value;
-                }
-
-                if (operation == "clear")
-                {
-                    list.Clear();
-                }
-                else
-                {
-                    RemoveItem(list, services);
-                }
-
-                return value;
-            });
-        }
-
-        private IList? FindList(object config)
-        {
-            object? current = config;
-            foreach (var member in members)
-            {
-                if (current is null)
-                {
-                    return null;
-                }
-
-                current = member.Get!(current);
-            }
-
-            return current as IList;
-        }
-
-        private void RemoveItem(IList list, IServiceProvider services)
-        {
-            var element = members[^1].PropertyType.GetGenericArguments()[0];
-            var comparerServiceType = typeof(IKeyEqualityComparer<>).MakeGenericType(element);
-            var comparer = services.GetRequiredService(comparerServiceType);
-            var item = action["item"]!.Deserialize(element, json)!;
-            for (var i = list.Count - 1; i >= 0; i--)
-            {
-                if (KeyMatches(
-                        element,
-                        comparer: comparer,
-                        item: item,
-                        value: list[i]!))
-                {
-                    list.RemoveAt(i);
-                }
-            }
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Trees;
 using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core.Topics;
@@ -14,7 +15,7 @@ public static class DefaultConfig
     public static void AddDefaultConfig(this TreeBuilder b)
     {
         Debug.Assert(b.BaseNode.ChildNodes.Count == 0, "Adding the default config twice is not supported.");
-        b.BaseNode.GetOrAdd(ScheduleDerivationConfig.Key)
+        b.BaseNode.GetOrAdd<ScheduleDerivationConfig>()
             .SetValue(new()
             {
                 AutoMergeLabSubGroups = false,
@@ -96,9 +97,9 @@ public static class DefaultConfig
                 t.LessonTopics()
                     .Configure(x =>
                     {
-                        x.FallbackProvider<NoNameProvider>(LessonType.Lab);
-                        x.FallbackProvider<NoNameProvider>(LessonType.Curs);
-                        x.FallbackProvider<NoNameProvider>(LessonType.Prelegere);
+                        x.FallbackProvider(LessonType.Lab, new NoNameProvider());
+                        x.FallbackProvider(LessonType.Curs, new NoNameProvider());
+                        x.FallbackProvider(LessonType.Prelegere, new NoNameProvider());
                     });
 
                 t.LabTasks()
@@ -141,9 +142,9 @@ public static class DefaultConfig
                 t.LessonTopics()
                     .Configure(x =>
                     {
-                        x.FallbackProvider<LabAutoNumberingNameProviderFactory>(LessonType.Lab);
-                        x.FallbackProvider<NoNameProvider>(LessonType.Prelegere);
-                        x.FallbackProvider<NoNameProvider>(LessonType.Curs);
+                        x.FallbackProvider(LessonType.Lab, new LabAutoNumberingNameProviderFactory());
+                        x.FallbackProvider(LessonType.Prelegere, new NoNameProvider());
+                        x.FallbackProvider(LessonType.Curs, new NoNameProvider());
                     });
                 t.Builder<RegistryLessonFilterConfig>()
                     .ConfigureValue(x =>
@@ -166,8 +167,8 @@ public static class DefaultConfig
                 t.LessonTopics()
                     .Configure(x =>
                     {
-                        x.FallbackProvider<NoNameProvider>(LessonType.Curs);
-                        x.FallbackProvider<NoNameProvider>(LessonType.Lab);
+                        x.FallbackProvider(LessonType.Curs, new NoNameProvider());
+                        x.FallbackProvider(LessonType.Lab, new NoNameProvider());
                     });
             });
 

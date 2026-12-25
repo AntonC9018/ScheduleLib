@@ -1,4 +1,4 @@
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.Layers;
 using ScheduleLib.Scraping.Common.Config;
 
 namespace ScheduleLib.Application.Config;

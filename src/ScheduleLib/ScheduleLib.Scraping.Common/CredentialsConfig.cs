@@ -1,4 +1,6 @@
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.BasicOperations;
+using Anton.Utilities.Layers;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -80,7 +82,7 @@ public static class CredentialsBuilderExtensions
         public void AddCredentialsResolver<T>(
             string serviceKey,
             Func<T, CredentialsSource> getter)
-            where T : class, ILayeredData
+            where T : class, ILayeredData<T>
         {
             services.AddScoped<CredentialsResolver<T>>(sp =>
             {
@@ -173,7 +175,7 @@ public sealed partial class CredentialsResolver : ICredentialsResolver
 
 [AutoConstructor]
 public sealed partial class CredentialsResolver<T>
-    where T : class, ILayeredData
+    where T : class, ILayeredData<T>
 {
     private readonly string _serviceKey;
     private readonly ICredentialsResolver _generalResolver;

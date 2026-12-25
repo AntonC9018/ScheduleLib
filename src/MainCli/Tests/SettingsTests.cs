@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Layers.Json;
+using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Application.Config;
@@ -422,7 +424,7 @@ public sealed class SettingsTests
         services.AddOnlineRegistry();
         using var provider = services.BuildServiceProvider();
         var json = provider.GetRequiredService<IOptionsMonitor<JsonSerializerOptions>>()
-            .Get(TreeSerializer.ServiceKey);
+            .Get(LayerSerializer.OptionsName);
         Assert.Null(json.PropertyNamingPolicy);
         Assert.Equal(
             expected: System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip,
@@ -435,7 +437,7 @@ public sealed class SettingsTests
                 googleCalendarConfig.CalendarName = "desktop";
             });
         using var output = new MemoryStream();
-        await provider.GetRequiredService<TreeSerializer>()
+        await provider.GetRequiredService<LayerSerializer>()
             .SerializeValues([tree.BaseNode], output);
         using var document = JsonDocument.Parse(output.ToArray());
         Assert.Equal(

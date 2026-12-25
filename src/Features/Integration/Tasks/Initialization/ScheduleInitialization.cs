@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Config;

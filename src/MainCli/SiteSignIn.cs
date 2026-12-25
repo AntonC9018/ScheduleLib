@@ -1,4 +1,4 @@
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Scraping.Common;
@@ -17,7 +17,7 @@ public sealed class RegistryAuthenticationException(string message, Exception? i
 internal sealed class SiteSignIn(string site, ILogger logger)
 {
     public Credentials FindCredentials<TConfig>(CredentialsResolver<TConfig> resolver)
-        where TConfig : class, ILayeredData
+        where TConfig : class, ILayeredData<TConfig>
     {
         var missing = $"{site} credentials are missing; configure the selected teacher's existing credential source.";
         Credentials? credentials;

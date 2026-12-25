@@ -1,5 +1,5 @@
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.Utilities.LayeredData;
+using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.Logging.Abstractions;
 using ScheduleLib.Application.Core;
 using ScheduleLib.OnlineRegistry;
