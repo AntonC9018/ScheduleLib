@@ -1,8 +1,5 @@
-using System.Text.Json;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
-using ScheduleLib.Builders;
-using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Cli;
 
@@ -103,13 +100,10 @@ internal static class CliRemoteFailure
                     CliExit.IoFailure,
                     [messages.Network]),
             LocalOperationBusyException => new(CliExit.Busy, [messages.Busy]),
-            JsonException
-                or ArgumentException
-                or DirectoryNotFoundException
-                or FileNotFoundException
-                or InvalidScheduleSourceException
-                or ScheduleBuildException
-                or LessonChangeConfigurationException => new(CliExit.InvalidConfiguration, [error.Message]),
+            ArgumentException => new(CliExit.InvalidConfiguration, [error.Message]),
+            _ when InvalidConfigurationFailure.Includes(error.GetType()) => new(
+                CliExit.InvalidConfiguration,
+                [error.Message]),
             PlatformNotSupportedException => new(CliExit.Unsupported, [error.Message]),
             Google.GoogleApiException => new(CliExit.IoFailure, [messages.Rejected]),
             UnauthorizedAccessException => new(ioExit, [messages.Access]),

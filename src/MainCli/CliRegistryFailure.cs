@@ -1,7 +1,4 @@
-using System.Text.Json;
 using ScheduleLib.Application.Core;
-using ScheduleLib.Builders;
-using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Cli;
 
@@ -108,12 +105,6 @@ internal static class CliRegistryFailure
         [typeof(OperationCanceledException)] = FailureRule.Fixed(CliExit.Cancelled, "Cancelled."),
         [typeof(RegistryAuthenticationException)] = FailureRule.FixedFromMessage(CliExit.AuthenticationRequired),
         [typeof(LocalOperationBusyException)] = FailureRule.FixedFromMessage(CliExit.Busy),
-        [typeof(JsonException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
-        [typeof(DirectoryNotFoundException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
-        [typeof(FileNotFoundException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
-        [typeof(InvalidScheduleSourceException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
-        [typeof(ScheduleBuildException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
-        [typeof(LessonChangeConfigurationException)] = FailureRule.FixedFromMessage(CliExit.InvalidConfiguration),
         [typeof(ArgumentException)] = FailureRule.FixedFromMessage(CliExit.InvalidArguments),
         [typeof(PlatformNotSupportedException)] = FailureRule.FixedFromMessage(CliExit.Unsupported),
     };
@@ -153,6 +144,11 @@ internal static class CliRegistryFailure
 
     private static FailureRule LookupRule(Type exceptionType, bool grades)
     {
+        if (InvalidConfigurationFailure.Includes(exceptionType))
+        {
+            return FailureRule.FixedFromMessage(CliExit.InvalidConfiguration);
+        }
+
         for (var current = exceptionType; current is not null; current = current.BaseType)
         {
             if (SharedRules.TryGetValue(current, out var sharedRule))
