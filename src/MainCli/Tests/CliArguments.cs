@@ -42,25 +42,35 @@ internal static class CliArguments
             switch (value)
             {
                 case null or false:
+                {
                     break;
+                }
                 case true:
+                {
                     yield return name;
                     break;
+                }
                 case string text:
+                {
                     yield return name;
                     yield return text;
                     break;
+                }
                 case IEnumerable values:
+                {
                     foreach (var item in values)
                     {
                         yield return name;
                         yield return Text(item);
                     }
                     break;
+                }
                 default:
+                {
                     yield return name;
                     yield return Text(value);
                     break;
+                }
             }
         }
     }

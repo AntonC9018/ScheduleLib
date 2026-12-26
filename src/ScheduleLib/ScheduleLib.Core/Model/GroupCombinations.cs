@@ -237,16 +237,24 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
                     switch (dimension)
                     {
                         case PartitionDimension.SubGroup:
+                        {
                             ObserveSubGroup(partitionKey.SubGroup, groupId);
                             break;
+                        }
                         case PartitionDimension.Specialization:
+                        {
                             specializations[groupId].Add(partitionKey.Specialization);
                             break;
+                        }
                         case PartitionDimension.Alternative:
+                        {
                             alternatives[groupId].Add(partitionKey.Alternative);
                             break;
+                        }
                         default:
+                        {
                             throw Unreachable();
+                        }
                     }
                 }
             }

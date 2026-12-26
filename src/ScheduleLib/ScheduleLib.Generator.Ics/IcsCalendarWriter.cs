@@ -143,23 +143,35 @@ public static class IcsCalendarWriter
             switch (c)
             {
                 case '\\':
+                {
                     sb.Append("\\\\");
                     break;
+                }
                 case ';':
+                {
                     sb.Append("\\;");
                     break;
+                }
                 case ',':
+                {
                     sb.Append("\\,");
                     break;
+                }
                 case '\r':
+                {
                     // \r\n collapses to one escaped newline; a lone \r is dropped.
                     break;
+                }
                 case '\n':
+                {
                     sb.Append("\\n");
                     break;
+                }
                 default:
+                {
                     sb.Append(c);
                     break;
+                }
             }
         }
         return sb.ToString();

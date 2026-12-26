@@ -128,28 +128,36 @@ public sealed partial class ThesisListParser(
             switch (targetThesisType)
             {
                 case ThesisType.An:
+                {
                     if (comparer.Contains(x: s.Name, y: "an"))
                     {
                         return true;
                     }
 
                     return false;
+                }
                 case ThesisType.Licenta:
+                {
                     if (comparer.Contains(x: s.Name, y: "licenta"))
                     {
                         return true;
                     }
 
                     return false;
+                }
                 case ThesisType.Master:
+                {
                     if (comparer.Contains(x: s.Name, y: "master"))
                     {
                         return true;
                     }
 
                     return false;
+                }
                 default:
+                {
                     throw Unreachable();
+                }
             }
         });
 

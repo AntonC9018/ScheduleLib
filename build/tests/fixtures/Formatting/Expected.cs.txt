@@ -39,6 +39,22 @@ internal static class Program
             3);
     }
 
+    private static string Name(int value)
+    {
+        switch (value)
+        {
+            case 0:
+            {
+                return "zero";
+            }
+            default:
+            {
+                value++;
+                return value.ToString();
+            }
+        }
+    }
+
     private static void Main()
     {
         // The literal and this comment must survive verbatim.
@@ -62,6 +78,8 @@ internal static class Program
             Step(4),
             Step(5)));
         Console.WriteLine(Forward());
+        Console.WriteLine(Name(0));
+        Console.WriteLine(Name(1));
         /* Keep this block comment and both literal tokens. */
         Console.WriteLine(string.Concat(
             "first-width-probe-abcdefghijklmnopqrstuvwxyz-0123456789",

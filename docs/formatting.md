@@ -23,7 +23,7 @@ build/format.sh --path src/MainCli
 - `--path` is repeatable, and a directory includes its descendants.
 - Prefer the project or path scope, so that formatting changes stay reviewable. A full-solution
   check is `build/format.sh --check`; a deliberate full-solution rewrite is `build/format.sh --yes`.
-- `--style` adds only CR0800–CR0806, RCS0042 and RCS1016. A passing `--style --check` doesn't mean
+- `--style` adds only CR0800–CR0807, RCS0042 and RCS1016. A passing `--style --check` doesn't mean
   that the build has no other findings.
 - Format once, after the edits and focused checks are done, with the smallest project that covers
   the changed files. A semantic check of one file takes about 20 seconds, and a whole target takes

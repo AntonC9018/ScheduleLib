@@ -851,11 +851,17 @@ public static class LessonRegularityHelper
         switch (r)
         {
             case LessonRegularity.OneTime:
+            {
                 return ref x.OneTime;
+            }
             case LessonRegularity.Weekly:
+            {
                 return ref x.Weekly;
+            }
             default:
+            {
                 throw Unreachable();
+            }
         }
     }
 }
