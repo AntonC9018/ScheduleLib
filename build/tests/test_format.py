@@ -81,7 +81,7 @@ class FormattingWriteTests(unittest.TestCase):
             self.assertEqual(commands[0][2], str(mirror / 'App.csproj'))
             self.assertEqual(commands[1][commands[1].index('--diagnostics') + 1:commands[1].index('--include')],
                              ['RCS0042', 'RCS1016', 'CR0800', 'CR0801', 'CR0802', 'CR0803',
-                              'CR0804', 'CR0805', 'CR0806'])
+                              'CR0804', 'CR0805', 'CR0806', 'CR0807'])
             self.assertEqual(commands[1][-1], 'Source.cs')
             self.assertEqual(commands[2][2], 'whitespace')
 

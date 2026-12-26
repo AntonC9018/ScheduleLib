@@ -46,6 +46,7 @@ def main():
         assert '\n            && second' in package_text, 'A3 leading Boolean'
         assert 'Multiline(int value)\n    {' in package_text, 'A12 block conversion'
         assert 'if (Both(true, true))\n        {' in package_text, 'Package braces coverage'
+        assert 'default:\n            {\n' in package_text, 'Package switch section braces coverage'
         assert '\n            2,\n        ];' not in package_text, 'Reassess package trailing-comma coverage'
         assert 'Sum(Step(3), Step(4), Step(5))' in package_text, 'Reassess package wrapping coverage'
         assert '0123456789", "second-width-probe' in package_text, 'Reassess package width wrapping'
@@ -63,6 +64,7 @@ def main():
         assert 'Keep(new Payload' in text
         assert '\n            A = Step(1),' in text
         assert 'if (Both(true, true))\n        {' in text, 'Braces'
+        assert 'default:\n            {\n' in text, 'Switch section braces'
         assert '\n            2,\n        ];' in text, 'Trailing comma'
         assert 'trace = trace * 10 + value;\n' in text, 'Statement layout'
         assert 'Sum(\n            Step(3),\n            Step(4),' in text, 'Chopped first argument'
