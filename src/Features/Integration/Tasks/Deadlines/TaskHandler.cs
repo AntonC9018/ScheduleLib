@@ -1,8 +1,8 @@
 using System.Text;
 using Anton.Utilities;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 using ClosedXML.Excel;
-using Anton.LayeredData.Retrieval;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Dates;
@@ -16,7 +16,7 @@ public sealed partial class GenerateDeadlinesExcelTaskHandler
     private readonly CurrentTeacherIdProvider _idProvider;
     private readonly Schedule _schedule;
     private readonly IOptions<StudyYearOptions> _studyYear;
-    private readonly DataProvider<DeadlinesExcelBuiltConfig> _deadlinesExcelConfigProvider;
+    private readonly DataProvider<BuiltDeadlinesExcelConfig> _deadlinesExcelConfigProvider;
     private readonly LabsMappingProvider _labsProvider;
 
     public readonly struct RunParams

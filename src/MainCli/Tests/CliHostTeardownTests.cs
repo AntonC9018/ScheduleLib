@@ -1,12 +1,12 @@
 using System.Text.Json;
-using Anton.LayeredData;
+using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.Layers;
 using CommandDotNet;
 using CommandDotNet.Execution;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
-using Anton.Utilities.DependencyInjection.ScopePlans;
 
 public sealed class CliHostTeardownTests
 {

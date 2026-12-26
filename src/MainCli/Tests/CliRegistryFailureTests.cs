@@ -1,3 +1,4 @@
+using Anton.Utilities.Building;
 using ScheduleLib.Cli;
 using ScheduleLib.OnlineRegistry;
 
@@ -33,6 +34,12 @@ public sealed class CliRegistryFailureTests
             grades: true);
         Assert.Equal(expected: CliExit.InvalidConfiguration, actual: fileMissing.ExitCode);
         Assert.Equal(expected: ["missing schedule"], actual: fileMissing.Errors);
+
+        var refusedSetting = CliRegistryFailure.Classify(
+            new RequiredValueMissingException(type: typeof(string), propertyName: "Length"),
+            attempted: true,
+            grades: true);
+        Assert.Equal(expected: CliExit.InvalidConfiguration, actual: refusedSetting.ExitCode);
 
         var argumentSubclass = CliRegistryFailure.Classify(
             new ArgumentNullException("param"),

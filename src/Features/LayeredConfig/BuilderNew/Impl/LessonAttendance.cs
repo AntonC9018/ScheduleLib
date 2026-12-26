@@ -1,6 +1,6 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Microsoft.Extensions.DependencyInjection;
+using Anton.Utilities.BasicOperations;
+using Anton.Utilities.Building;
+using Anton.Utilities.Layers;
 using OnlineRegistry.AttendanceExcel;
 using ScheduleLib.OnlineRegistry;
 
@@ -8,7 +8,7 @@ namespace ScheduleLib.Application.Config;
 
 public sealed class LessonAttendanceSource
 {
-    public string? FilePath { get; set; }
+    [Key] public string? FilePath { get; set; }
     public int? StudentNameColumn { get; set; }
     public Dictionary<string, string>? WorksheetNames { get; set; }
     public RepeatedCourseBehavior? RepeatedCourseBehavior { get; set; }
@@ -17,22 +17,11 @@ public sealed class LessonAttendanceSource
     public AttendanceDateMode? DateMode { get; set; }
 }
 
-public sealed class LessonAttendanceConfig : INodeData<LessonAttendanceConfig>
+[LayeredData]
+public sealed partial class LessonAttendanceConfig
 {
-    public static NodeDataKey<LessonAttendanceConfig> Key { get; } =
-        NodeDataKey.Registry.Register<LessonAttendanceConfig>();
-
-    // Need a way to allow to remove an item by key.
-    public List<LessonAttendanceSource> Sources { get; set; } = new();
-    public Attendance? MissingDaysFiller { get; set; }
-
-    public static void Register(IServiceCollection services)
-    {
-        services.SetImmutable<Dictionary<string, string>>();
-        services.AddKeyEqualityComparer((LessonAttendanceSource s) => s.FilePath);
-        services.RegisterBasicOperationsAndMergers<LessonAttendanceConfig>();
-        services.AddConfigProvider(Key);
-    }
+    public List<LessonAttendanceSource> Sources { get; set; } = [];
+    [Optional] public Attendance? MissingDaysFiller { get; set; }
 }
 
 public partial class Extensions

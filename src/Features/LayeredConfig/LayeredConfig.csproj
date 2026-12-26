@@ -5,10 +5,13 @@
 
     <ItemGroup>
         <ProjectReference Include="$(FeaturesPath)OnlineRegistry\OnlineRegistry.csproj" />
-        <ProjectReference Include="$(FeaturesPath)LayeredData\Anton.LayeredData.csproj" />
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Anton.Utilities.DependencyInjection.ScopePlans" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
+        <PackageReference Include="Anton.Utilities.Building" Version="$(AntonUtilitiesLayersVersion)" />
+        <PackageReference Include="Anton.Utilities.Layers.Json" Version="$(AntonUtilitiesLayersVersion)" />
+        <PackageReference Include="Anton.Utilities.ScopedConfigs" Version="$(AntonUtilitiesLayersVersion)" />
         <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" Version="$(MicrosoftPackagesVersion)" />
     </ItemGroup>
 

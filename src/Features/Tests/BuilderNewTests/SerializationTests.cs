@@ -1,12 +1,13 @@
+using Anton.Utilities;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Layers.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Anton.Utilities;
-using ScheduleLib.Application.Config;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Scraping.Common;
 using ScheduleLib.Scraping.Common.Config;
 
-namespace Anton.LayeredData.Tests;
+namespace BuilderNewTests;
 
 public sealed class SerializationTests
 {
@@ -14,16 +15,14 @@ public sealed class SerializationTests
     public async Task SerializationBackAndForthTest()
     {
         var services = new ServiceCollection();
-        services.AddLayeredData();
-        var serviceCollection = services;
+        services.AddOnlineRegistryLayeredData();
+        services.AddScrapingCommonLayeredData();
+        services.ConfigureNodeDataJsonSerialization(CommandProcessingConfigJsonConverter.Register);
         var descriptor = new ServiceDescriptor(
             serviceType: typeof(TreeBuilder),
             implementationType: typeof(TreeBuilder),
             ServiceLifetime.Transient);
-        serviceCollection.Replace(descriptor);
-        CredentialsSource.Register(services);
-        RegistryConfig.Register(services);
-        TeacherLayerConfig.Register(services);
+        services.Replace(descriptor);
         var sp = services.BuildServiceProvider();
         var t1 = sp.GetRequiredService<TreeBuilder>();
 
@@ -47,7 +46,7 @@ public sealed class SerializationTests
             .Enable()
             .SetValue(value);
 
-        var serializer = sp.GetRequiredService<TreeSerializer>();
+        var serializer = sp.GetRequiredService<LayerSerializer>();
         var output = new MemoryStream();
         await serializer.SerializeValues([t1a.Node], output);
 
@@ -66,14 +65,11 @@ public sealed class SerializationTests
                     expected: value,
                     actual: (RegistryConfig?) config.Value,
                     Comparer.Instance);
-                var treeBuilder = t2;
-                Layer layer2 = new("A");
-                var addNode = treeBuilder.AddNode(layer2);
-                return addNode;
+                return t2.AddNode(new Layer("A")).Node;
             });
 
         var child0 = t2.BaseNode.ChildNodes[0];
-        var config = child0.Get(RegistryConfig.Key).Value
+        var config = child0.Get<RegistryConfig>()!
             .GetValue();
         Assert.Equal(
             expected: value,

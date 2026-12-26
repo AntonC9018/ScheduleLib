@@ -4,11 +4,13 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using Anton.Utilities;
+using Anton.Utilities.BasicOperations;
+using Anton.Utilities.Building;
 using CsvHelper;
 using CsvHelper.Configuration;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;
-using Anton.Utilities;
 using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Application.Core.Topics;
@@ -143,11 +145,9 @@ public sealed class LessonTopicMap : ClassMap<LessonTopic>
     }
 }
 
-public interface ILessonNameProviderBase
-{
-}
-
-public interface ILessonNameProviderFactory : ILessonNameProviderBase
+[OpenHierarchy]
+[Immutable]
+public interface ILessonNameProviderFactory
 {
     public ILessonNameProvider Get(Language language);
 }
@@ -156,13 +156,17 @@ public sealed class NonLocalizedLessonNameProvider(
     ILessonNameProvider provider)
     : ILessonNameProviderFactory
 {
+    public ILessonNameProvider Provider { get; } = provider;
+
     public ILessonNameProvider Get(Language language)
     {
-        return provider;
+        return Provider;
     }
 }
 
-public interface ILessonNameProvider : ILessonNameProviderBase
+[OpenHierarchy]
+[Immutable]
+public interface ILessonNameProvider
 {
     public string? Get(int index);
 }
@@ -205,7 +209,7 @@ public sealed class LabAutoNumberingNameProviderFactory : ILessonNameProviderFac
 
 public sealed class LabAutoNumberingNameProvider : ILessonNameProvider
 {
-    private readonly Language _language;
+    public Language Language { get; }
 
     private static readonly LocalizedString _labs = new LocalizedStringBuilder()
         .Set(Language.Ru, "Лабораторная работа")
@@ -215,12 +219,12 @@ public sealed class LabAutoNumberingNameProvider : ILessonNameProvider
 
     public LabAutoNumberingNameProvider(Language language)
     {
-        _language = language;
+        Language = language;
     }
 
     public string Get(int index)
     {
-        return $"{_labs[_language]} {index + 1}";
+        return $"{_labs[Language]} {index + 1}";
     }
 }
 

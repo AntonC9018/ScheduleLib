@@ -1,5 +1,4 @@
-using Anton.LayeredData;
-using Microsoft.Extensions.DependencyInjection;
+using Anton.Utilities.BasicOperations;
 using ScheduleLib.Builders;
 using ScheduleLib.ScheduleDefaults;
 using Tests.ScheduleCommon;
@@ -148,10 +147,7 @@ public sealed class RegistryCourseNameTests
     [Fact]
     public void SuppliedAliasMapReplacesEarlierMapAndOmittedMapInherits()
     {
-        var services = new ServiceCollection();
-        RegistryConfig.Register(services);
-        using var provider = services.BuildServiceProvider();
-        var merger = provider.GetRequiredService<IMerger<RegistryConfig>>();
+        var merger = RegistryConfigOperations.Instance;
         var earlier =
             new RegistryConfig
             {

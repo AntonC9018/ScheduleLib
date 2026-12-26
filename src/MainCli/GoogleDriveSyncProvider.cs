@@ -13,7 +13,7 @@ public sealed class GoogleDriveConnector(GoogleApiHelper helper)
     public async Task<IDriveSyncProvider> Connect(BuiltGoogleDriveConfig config, CancellationToken token)
     {
         var credential = await helper.CredentialResolver.Resolve(
-            config.Credentials,
+            config.Credentials.Build(),
             [DriveService.Scope.DriveFile, DriveService.Scope.Drive],
             token);
         var initializer = helper.CreateServiceInitializer(credential);

@@ -1,19 +1,18 @@
 using System.Collections.Immutable;
-using System.Drawing;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Anton.LayeredData.TreeEnumeration;
+using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Layers.Json;
+using Anton.Utilities.ScopedConfigs;
+using Anton.Utilities.Trees;
 using CommandDotNet;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using ScheduleLib.Application.Config;
-using Anton.Utilities.DependencyInjection.ScopePlans;
 using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Parsing;
 
@@ -44,16 +43,14 @@ public sealed record SettingsValue(JsonNode? Value, IReadOnlyList<SettingsSource
 
 public sealed class ResolvedSettings : IMarkerDataHelper
 {
-    private readonly IServiceProvider _provider;
-    private readonly JsonSerializerOptions _json;
-    private readonly IReadOnlyDictionary<string, NodePath> _profilePaths;
-    private readonly NodePath _globalPath;
-    internal JsonSerializerOptions Json => _json;
-    internal IServiceProvider Services => _provider;
+    private readonly IServiceProvider _services;
+    private readonly IReadOnlyDictionary<string, NodePath<MutableNode>> _profilePaths;
+    private readonly NodePath<MutableNode> _globalPath;
+    internal SettingsSchema Schema { get; }
 
     public TreeBuilder Tree { get; }
 
-    public NodePath Path { get; }
+    public NodePath<MutableNode> Path { get; }
 
     public string? ProjectDirectory { get; }
 
@@ -65,19 +62,20 @@ public sealed class ResolvedSettings : IMarkerDataHelper
 
     internal ResolvedSettings(
         TreeBuilder tree,
-        NodePath path,
-        JsonSerializerOptions json,
+        IServiceProvider services,
+        NodePath<MutableNode> path,
+        SettingsSchema schema,
         string? projectDirectory,
         string? profile,
         IReadOnlyList<string> profiles,
         IReadOnlyList<SettingsSource> sources,
-        IReadOnlyDictionary<string, NodePath> profilePaths,
-        NodePath globalPath)
+        IReadOnlyDictionary<string, NodePath<MutableNode>> profilePaths,
+        NodePath<MutableNode> globalPath)
     {
-        _provider = tree.SingletonServiceProvider;
+        _services = services;
         Tree = tree;
         Path = path;
-        _json = json;
+        Schema = schema;
         ProjectDirectory = projectDirectory;
         Profile = profile;
         Profiles = profiles;
@@ -86,8 +84,10 @@ public sealed class ResolvedSettings : IMarkerDataHelper
         _globalPath = globalPath;
     }
 
-    public T? Get<T>(NodeDataKey<T> key) where T : class => Path.ConstructValue(key, _provider);
-    public T? GetGlobal<T>(NodeDataKey<T> key) where T : class => _globalPath.ConstructValue(key, _provider);
+    public T? Get<T>(NodeDataKey<T> key) where T : class, INodeData<T> => Path.ConstructValue(key, _services);
+
+    public T? GetGlobal<T>(NodeDataKey<T> key) where T : class, INodeData<T> =>
+        _globalPath.ConstructValue(key, _services);
 
     public static void AddScopeValues(IServiceCollection services)
     {
@@ -128,7 +128,7 @@ public sealed class ResolvedSettings : IMarkerDataHelper
 
     MarkerData IMarkerDataHelper.GetMarkerData(IServiceProvider sp) => new(sp.GetRequiredService<TeacherLayerConfig>());
 
-    NodePath? IMarkerDataHelper.GetCurrentPath(MarkerData data)
+    NodePath<MutableNode>? IMarkerDataHelper.GetCurrentPath(MarkerData data)
     {
         return data.Value is TeacherLayerConfig { TeacherName: { } name }
             ? _profilePaths.GetValueOrDefault(name.ToString())
@@ -138,20 +138,17 @@ public sealed class ResolvedSettings : IMarkerDataHelper
     public IReadOnlyDictionary<string, SettingsValue> Inspect()
     {
         var values = new SortedDictionary<string, SettingsValue>(StringComparer.Ordinal);
-        foreach (var key in Path.Path.SelectMany(x => x.ConfigKeys)
-                     .Distinct()
-                     .Where(x => x != TeacherLayerConfig.Key))
+        foreach (var config in ConfigsIn(Path))
         {
-            var type = NodeDataKey.Registry.GetTypeFromKey(key);
-            var value = typeof(ResolvedSettings).GetMethod(
-                    nameof(GetNode),
-                    BindingFlags.NonPublic | BindingFlags.Instance)!
-                .MakeGenericMethod(type)
-                .Invoke(this, [key]);
-            var settingsValue = new SettingsValue(
-                Value: (JsonNode?) value,
-                Sources: ContributingSources(key.Value));
-            values.Add(key.Value, settingsValue);
+            var value = config.Accept(new SettingsValueReader(Path, _services));
+            var node = JsonSerializer.SerializeToNode(
+                value,
+                config.Type,
+                Schema.Json);
+            var redacted = CliSettings.Redact(node);
+            var sources = ContributingSources(config.Key.Value);
+            var settingsValue = new SettingsValue(Value: redacted, Sources: sources);
+            values.Add(config.Key.Value, settingsValue);
         }
         return values;
     }
@@ -210,43 +207,36 @@ public sealed class ResolvedSettings : IMarkerDataHelper
             .ToArray();
     }
 
-    private JsonNode? GetNode<T>(NodeDataKey key) where T : class
+    private IEnumerable<NodeDataDescriptor> ConfigsIn(NodePath<MutableNode> path)
     {
-        var value = Get(new NodeDataKey<T>(key));
-        var node = JsonSerializer.SerializeToNode(value, _json);
-        return CliSettings.Redact(node);
+        return path.Nodes
+            .SelectMany(x => x.ConfigKeys)
+            .Distinct()
+            .Where(x => x != TeacherLayerConfig.Key)
+            .Select(Schema.Configs.Get);
     }
 
     public void Validate()
     {
         foreach (var path in _profilePaths.Values.Prepend(Path))
         {
-            foreach (var key in path.Path.SelectMany(x => x.ConfigKeys)
-                         .Distinct()
-                         .Where(x => x != TeacherLayerConfig.Key))
+            var reader = new SettingsValueReader(path, _services);
+            foreach (var config in ConfigsIn(path))
             {
                 try
                 {
-                    typeof(ResolvedSettings).GetMethod(
-                            nameof(ValidateBlock),
-                            BindingFlags.NonPublic | BindingFlags.Instance)!
-                        .MakeGenericMethod(NodeDataKey.Registry.GetTypeFromKey(key))
-                        .Invoke(this, [path, key]);
+                    if (config.Accept(reader) is LessonChangesConfig lessonChanges)
+                    {
+                        lessonChanges.Validate();
+                    }
                 }
-                catch (TargetInvocationException e) when (e.InnerException is { } error)
+                catch (Exception error)
                 {
-                    throw new SettingsBlockResolutionException(blockKey: key.Value, resolutionMessage: error.Message);
+                    throw new SettingsBlockResolutionException(
+                        blockKey: config.Key.Value,
+                        resolutionMessage: error.Message);
                 }
             }
-        }
-    }
-
-    private void ValidateBlock<T>(NodePath path, NodeDataKey key) where T : class
-    {
-        var value = path.ConstructValue(new NodeDataKey<T>(key), _provider);
-        if (value is LessonChangesConfig lessonChanges)
-        {
-            lessonChanges.Validate();
         }
     }
 
@@ -275,21 +265,6 @@ public static partial class CliSettings
 {
     public const string FileName = "schedulelib.json";
 
-    private static readonly HashSet<string> SupportedBlocks = new(StringComparer.Ordinal)
-    {
-        "GoogleCalendarConfig",
-        "GoogleDriveConfig",
-        "MoodleConfig",
-        "RegistryConfig",
-        "RegistryLessonFilterConfig",
-        "DeadlinesExcelConfig",
-        "LessonAttendanceConfig",
-        "LessonTopicsConfig",
-        "LessonChangesConfig",
-        "LabTasksDatabaseConfig",
-        "ScheduleDerivationConfig",
-    };
-
     public static string UserFile
     {
         get
@@ -305,6 +280,7 @@ public static partial class CliSettings
     internal static async Task<ResolvedSettings> Load(
         TreeBuilder tree,
         SettingsLocations locations,
+        IServiceProvider services,
         SettingsSelection selection,
         CancellationToken cancellationToken,
         SettingsReplacement? replacement = null)
@@ -312,10 +288,9 @@ public static partial class CliSettings
         var project = DiscoverProject(
             explicitProject: selection.ProjectPath,
             invocationDirectory: locations.InvocationDirectory);
-        var provider = tree.SingletonServiceProvider;
         var codeProfiles = tree.GetMarkerNodes()
             .ToDictionary(
-                keySelector: x => x.Config.TeacherName.ToString(),
+                keySelector: x => x.Config.RequireTeacherName().ToString(),
                 elementSelector: x => x.Builder.Node,
                 StringComparer.Ordinal);
         if (selection.Profile is { } teacher && !codeProfiles.ContainsKey(teacher))
@@ -325,19 +300,19 @@ public static partial class CliSettings
 
         var json =
             new JsonSerializerOptions(
-                provider.GetRequiredService<IOptionsMonitor<JsonSerializerOptions>>()
-                    .Get(TreeSerializer.ServiceKey))
+                services.GetRequiredService<IOptionsMonitor<JsonSerializerOptions>>()
+                    .Get(LayerSerializer.OptionsName))
             {
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-                NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
                 WriteIndented = true,
             };
-        json.Converters.Insert(0, new ConfigColorConverter());
         json.Converters.Insert(0, new JsonStringEnumConverter(allowIntegerValues: false));
+        json.TypeInfoResolver = json.TypeInfoResolver!.WithAddedModifier(WriteUnsetMembers);
+        var schema = new SettingsSchema(services.GetRequiredService<NodeDataKeyRegistry>(), json);
         var user = await ReadFile(
             locations.UserFile,
-            json,
+            schema,
             codeProfiles.Keys,
             cancellationToken,
             replacement);
@@ -345,7 +320,7 @@ public static partial class CliSettings
             ? null
             : await ReadFile(
                 Path.Combine(project, FileName),
-                json,
+                schema,
                 codeProfiles.Keys,
                 cancellationToken,
                 replacement);
@@ -370,7 +345,7 @@ public static partial class CliSettings
             local,
             "project settings",
             local?.Defaults);
-        var profilePaths = new Dictionary<string, NodePath>(StringComparer.Ordinal);
+        var profilePaths = new Dictionary<string, NodePath<MutableNode>>(StringComparer.Ordinal);
         var selectedPath = defaultsPath.ToImmutable();
         var selectedSources = defaultSources;
         foreach (var coded in codeProfiles)
@@ -414,12 +389,13 @@ public static partial class CliSettings
             AddCli(path, selectedSources);
             selectedPath = path.ToImmutable();
         }
-        var settingsPath = new NodePath(selectedPath);
-        var globalPath = new NodePath(defaultsPath.ToImmutable());
+        var settingsPath = new NodePath<MutableNode>(selectedPath);
+        var globalPath = new NodePath<MutableNode>(defaultsPath.ToImmutable());
         var resolved = new ResolvedSettings(
             tree,
+            services,
             path: settingsPath,
-            json,
+            schema,
             projectDirectory: project,
             profile: selection.Profile,
             codeProfiles.Keys.Order()
@@ -454,26 +430,18 @@ public static partial class CliSettings
             path.Add(node);
             foreach (var setting in values ?? new JsonObject())
             {
-                var key = new NodeDataKey(setting.Key);
-                var type = NodeDataKey.Registry.GetTypeFromKey(key);
-                var value = setting.Value?.Deserialize(type, json);
-                if (value is not null)
+                var config = schema.Configs.Get(new(setting.Key));
+                if (setting.Value?.Deserialize(config.Type, json) is { } value)
                 {
-                    SetValue(
-                        node,
-                        key,
-                        value);
+                    config.Accept(new SettingsValueWriter(node, value));
                 }
             }
             if (actions is not null)
             {
                 foreach (var action in actions.Cast<JsonObject>())
                 {
-                    AddOperation(
-                        node,
-                        action,
-                        provider,
-                        json);
+                    ReadOperation(action, schema)
+                        .AddTo(node);
                 }
             }
 
@@ -496,7 +464,7 @@ public static partial class CliSettings
             }
 
             var node = new MutableNode();
-            _ = new NodeBuilder(node, provider)
+            _ = new NodeBuilder(node)
                 .GoogleCalendar()
                 .ConfigureValue(x =>
                 {
@@ -507,6 +475,15 @@ public static partial class CliSettings
                 Name: "CLI arguments",
                 File: null,
                 ["GoogleCalendarConfig.calendarName"]));
+        }
+    }
+
+    // Saved configs leave out what they don't set, but inspecting a setting has to tell unset from unknown.
+    private static void WriteUnsetMembers(JsonTypeInfo type)
+    {
+        foreach (var property in type.Properties)
+        {
+            property.ShouldSerialize = null;
         }
     }
 
@@ -552,7 +529,7 @@ public static partial class CliSettings
 
     private static async Task<SettingsFile?> ReadFile(
         string path,
-        JsonSerializerOptions json,
+        SettingsSchema schema,
         IEnumerable<string> teachers,
         CancellationToken cancellationToken,
         SettingsReplacement? replacement)
@@ -562,7 +539,7 @@ public static partial class CliSettings
             return ReadEnvelope(
                 (JsonObject) candidate.Envelope.DeepClone(),
                 path,
-                json,
+                schema,
                 teachers);
         }
 
@@ -592,14 +569,14 @@ public static partial class CliSettings
         return ReadEnvelope(
             node,
             path,
-            json,
+            schema,
             teachers);
     }
 
     private static SettingsFile ReadEnvelope(
         JsonNode? node,
         string path,
-        JsonSerializerOptions json,
+        SettingsSchema schema,
         IEnumerable<string> teachers)
     {
         if (node is not JsonObject envelope)
@@ -616,12 +593,12 @@ public static partial class CliSettings
             throw new UnsupportedSettingsSchemaVersionException(path);
         }
 
-        if (!version.TryGetValue<int>(out var schema))
+        if (!version.TryGetValue<int>(out var schemaVersion))
         {
             throw new UnsupportedSettingsSchemaVersionException(path);
         }
 
-        if (schema != 1)
+        if (schemaVersion != 1)
         {
             throw new UnsupportedSettingsSchemaVersionException(path);
         }
@@ -649,7 +626,7 @@ public static partial class CliSettings
         var operations = ReadOperations(
             envelope["operations"],
             path,
-            json,
+            schema,
             teachers);
         return new(
             Path.GetFullPath(path),
@@ -680,9 +657,7 @@ public static partial class CliSettings
                     }
                 }
 
-                var key = new NodeDataKey(setting.Key);
-                var type = NodeDataKey.Registry.TryGetTypeFromKey(key);
-                if (type is null || !SupportedBlocks.Contains(setting.Key))
+                if (schema.FindBlock(setting.Key) is not { } config)
                 {
                     throw new UnsupportedSettingsBlockException(blockKey: setting.Key, settingsPath: path);
                 }
@@ -690,16 +665,15 @@ public static partial class CliSettings
                 RejectSecrets(setting.Value, path);
                 NormalizeInheritance(
                     setting.Value,
-                    type,
-                    json,
+                    config.Type,
+                    schema.Json,
                     path);
 
                 var settingsDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
                 ResolvePaths(setting.Value, settingsDirectory);
-                // Separate CLI options; the desktop serializer's format and options remain unchanged.
                 try
                 {
-                    _ = setting.Value?.Deserialize(type, json);
+                    _ = setting.Value?.Deserialize(config.Type, schema.Json);
                 }
                 catch (Exception e) when (e is JsonException
                                               or ArgumentException
@@ -715,26 +689,6 @@ public static partial class CliSettings
             }
             return values;
         }
-    }
-
-    private static void SetValue(
-        MutableNode node,
-        NodeDataKey key,
-        object value)
-    {
-        typeof(CliSettings)
-            .GetMethod(nameof(SetTypedValue), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(value.GetType())
-            .Invoke(null, [node, key, value]);
-    }
-
-    private static void SetTypedValue<T>(
-        MutableNode node,
-        NodeDataKey key,
-        object value) where T : class
-    {
-        var typed = node.GetOrAdd(new NodeDataKey<T>(key));
-        typed.SetValue((T) value);
     }
 
     private static void CheckDuplicates(JsonElement value, string file)
@@ -919,7 +873,7 @@ public static partial class CliSettings
         var keys = new List<string>();
         foreach (var config in node.Configs.Where(x => x.Key != TeacherLayerConfig.Key))
         {
-            var value = config.Container.GetValue();
+            var value = config.GetUntypedValue();
             if (value is null)
             {
                 keys.Add(config.Key.Value); // Includes code-defined block removals.
@@ -1281,66 +1235,5 @@ public static partial class CliSettings
             => SettingKey = settingKey;
 
         public string SettingKey { get; }
-    }
-}
-
-/// <summary>CLI-only color representation; desktop serialization is intentionally unchanged.</summary>
-internal sealed class ConfigColorConverter : JsonConverter<Color>
-{
-    public override Color Read(
-        ref Utf8JsonReader reader,
-        Type typeToConvert,
-        JsonSerializerOptions options)
-    {
-        if (reader.TokenType != JsonTokenType.String)
-        {
-            throw new JsonException("Color must be a known color name or #AARRGGBB.");
-        }
-
-        static bool TryParseHexArgb(string colorText, out uint argb)
-        {
-            if (colorText.Length != 9)
-            {
-                argb = 0;
-                return false;
-            }
-            if (colorText[0] != '#')
-            {
-                argb = 0;
-                return false;
-            }
-            if (uint.TryParse(
-                    colorText.AsSpan(1),
-                    System.Globalization.NumberStyles.HexNumber,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out argb))
-            {
-                return true;
-            }
-            return false;
-        }
-
-        var value = reader.GetString()!;
-        if (TryParseHexArgb(value, out var argb))
-        {
-            return Color.FromArgb(unchecked((int) argb));
-        }
-
-        var color = Color.FromName(value);
-        if (!color.IsKnownColor)
-        {
-            throw new JsonException("Color must be a known color name or #AARRGGBB.");
-        }
-
-        return color;
-    }
-
-    public override void Write(
-        Utf8JsonWriter writer,
-        Color value,
-        JsonSerializerOptions options)
-    {
-        var colorText = value.IsKnownColor ? value.Name : $"#{unchecked((uint) value.ToArgb()):X8}";
-        writer.WriteStringValue(colorText);
     }
 }

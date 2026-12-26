@@ -1,5 +1,5 @@
-using Anton.LayeredData.Retrieval;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.ScopedConfigs;
 using CommandDotNet;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
@@ -165,7 +165,7 @@ public sealed class TeacherCalendarSync(
     public async Task Run(RemoteRun<CalendarSyncResult> sync, CancellationToken cancellationToken)
     {
         var config = calendarConfig.Get() ?? throw new CalendarConfigurationMissingException();
-        if (TeacherProfileScheduleLookup.Find(lookup, teacher.TeacherName) is null)
+        if (TeacherProfileScheduleLookup.Find(lookup, teacher.RequireTeacherName()) is null)
         {
             throw new ProfileAbsentFromScheduleException(settings.Profile);
         }

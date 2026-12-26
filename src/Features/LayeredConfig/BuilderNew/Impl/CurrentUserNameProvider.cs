@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 
 namespace ScheduleLib.Application.Config;
@@ -11,9 +11,9 @@ public sealed partial class CurrentUserNameProvider
 
     public string Get()
     {
-        var teacher = _configProvider.Get(TeacherLayerConfig.Key);
+        var teacher = _configProvider.Get<TeacherLayerConfig>();
         Debug.Assert(teacher != null);
         // Could cache this
-        return teacher.TeacherName.ToString();
+        return teacher.RequireTeacherName().ToString();
     }
 }

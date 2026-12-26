@@ -23,12 +23,14 @@
         <ProjectReference Include="$(FeaturesPath)OnlineRegistry\OnlineRegistry.csproj" />
         <ProjectReference Include="$(FeaturesPath)ConvertDocToDocxLibrary\ConvertDocToDocxLibrary.csproj" />
         <ProjectReference Include="$(FeaturesPath)MoodleInterop\MoodleInterop.csproj" />
-        <ProjectReference Include="$(FeaturesPath)LayeredData\Anton.LayeredData.csproj" />
         <ProjectReference Include="$(FeaturesPath)LayeredConfig\LayeredConfig.csproj" />
     </ItemGroup>
 
     <ItemGroup>
         <PackageReference Include="Anton.Utilities.DependencyInjection.ScopePlans" Version="$(AntonUtilitiesDependencyInjectionVersion)" />
+        <PackageReference Include="Anton.Utilities.Building" Version="$(AntonUtilitiesLayersVersion)" />
+        <PackageReference Include="Anton.Utilities.Layers.Json" Version="$(AntonUtilitiesLayersVersion)" />
+        <PackageReference Include="Anton.Utilities.ScopedConfigs" Version="$(AntonUtilitiesLayersVersion)" />
     </ItemGroup>
 
     <ItemGroup>

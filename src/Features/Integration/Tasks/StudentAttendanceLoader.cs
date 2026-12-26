@@ -1,4 +1,4 @@
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using OnlineRegistry.AttendanceExcel;

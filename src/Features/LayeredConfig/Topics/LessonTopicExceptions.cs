@@ -6,3 +6,9 @@ public sealed class NoLessonNameProviderForLessonTypeException(LessonType lesson
     public LessonType LessonType { get; } = lessonType;
     public string Courses { get; } = courses;
 }
+
+public sealed class FallbackLessonNameProviderMissingException(LessonType lessonType)
+    : InvalidOperationException($"The fallback for lesson type {lessonType} has no name provider.")
+{
+    public LessonType LessonType { get; } = lessonType;
+}

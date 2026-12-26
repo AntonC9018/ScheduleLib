@@ -403,6 +403,32 @@ public sealed class TeacherExportTests
         }
     }
 
+    [Fact]
+    public async Task ARefusedSettingIsReportedAsInvalidConfiguration()
+    {
+        using var files = new Fixture();
+        const string settings = """
+                                {"schemaVersion":1,"profiles":{"Curmanschii Anton":{"DeadlinesExcelConfig":{"lessonDelayLimit":-1}}}}
+                                """;
+        string settingsFile = Path.Combine(files.Path, "schedulelib.json");
+        await File.WriteAllTextAsync(path: settingsFile, contents: settings);
+
+        var result = await Capture(() => files.Export.LabDeadlines(
+            files.Source,
+            files.Output,
+            new()
+            {
+                Json = true,
+            },
+            files.Settings));
+
+        Assert.Equal(expected: CliExit.InvalidConfiguration, actual: result.Exit);
+        var errors = result.Json.GetProperty("errors");
+        var error = Assert.Single(errors.EnumerateArray());
+        Assert.Contains(expectedSubstring: "LessonDelayLimit", actualString: error.GetString());
+        Assert.False(Directory.Exists(files.Output.Directory));
+    }
+
     [Theory]
     [InlineData(-2, false)]
     [InlineData(-2, true)]

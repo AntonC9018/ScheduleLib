@@ -101,17 +101,6 @@ public sealed class RegistryRosterFallbackTests
         }
     }
 
-    private static BuiltRegistryConfig DefaultConfig()
-    {
-        return new BuiltRegistryConfig
-        {
-            Credentials = null!,
-            ExtraLessonInstanceAction = ExtraLessonInstanceAction.LeaveAlone,
-            EquationCommandsDerivation = null!,
-            CommandProcessingConfig = default,
-        };
-    }
-
     private static GroupLink SingleGroupLink(
         GroupId group,
         string uri,
@@ -197,7 +186,7 @@ public sealed class RegistryRosterFallbackTests
 
         var fallback = RegistryRosterFallback.Create(
             f.Schedule,
-            DefaultConfig(),
+            TestRegistryConfig.Build(),
             f.Course,
             destinations,
             routed,
@@ -264,7 +253,7 @@ public sealed class RegistryRosterFallbackTests
             emptyBoundColumns: true);
         var fallbackEmpty = RegistryRosterFallback.Create(
             f.Schedule,
-            DefaultConfig(),
+            TestRegistryConfig.Build(),
             f.Course,
             destinations,
             routed,
@@ -278,7 +267,7 @@ public sealed class RegistryRosterFallbackTests
             ["Straggler One"]);
         var fallback = RegistryRosterFallback.Create(
             f.Schedule,
-            DefaultConfig(),
+            TestRegistryConfig.Build(),
             f.Course,
             destinations,
             routed,
@@ -333,7 +322,7 @@ public sealed class RegistryRosterFallbackTests
 
         var fallback = RegistryRosterFallback.Create(
             f.Schedule,
-            DefaultConfig(),
+            TestRegistryConfig.Build(),
             f.Course,
             destinations,
             routed,
@@ -447,7 +436,7 @@ public sealed class RegistryRosterFallbackTests
 
         var fallback = RegistryRosterFallback.Create(
             f.Schedule,
-            DefaultConfig(),
+            TestRegistryConfig.Build(),
             f.Course,
             destinations,
             routed,
@@ -489,7 +478,7 @@ public sealed class RegistryRosterFallbackTests
 
         var fallback = RegistryRosterFallback.Create(
             f.Schedule,
-            DefaultConfig(),
+            TestRegistryConfig.Build(),
             f.Course,
             destinations,
             routed,

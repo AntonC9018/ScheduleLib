@@ -1,5 +1,5 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.Building;
+using Anton.Utilities.Layers;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.OnlineRegistry;
@@ -150,16 +150,8 @@ public sealed partial class CurrentTeacherLessonFilter : ILessonFilter
     }
 }
 
-public sealed class RegistryLessonFilterConfig : INodeData<RegistryLessonFilterConfig>
+[LayeredData]
+public sealed partial class RegistryLessonFilterConfig
 {
-    public static NodeDataKey<RegistryLessonFilterConfig> Key { get; } =
-        NodeDataKey.Registry.Register<RegistryLessonFilterConfig>();
-
-    public AttendanceMode? SkipAttendance { get; set; }
-
-    public static void Register(IServiceCollection services)
-    {
-        services.RegisterBasicOperationsAndMergers<RegistryLessonFilterConfig>();
-        services.AddConfigProvider(Key);
-    }
+    [Optional] public AttendanceMode? SkipAttendance { get; set; }
 }

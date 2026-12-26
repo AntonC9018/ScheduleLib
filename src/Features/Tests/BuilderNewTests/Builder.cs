@@ -1,10 +1,11 @@
-using Anton.LayeredData;
-using ScheduleLib.Application.Core.Topics;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Trees;
+using OnlineRegistry.AttendanceExcel;
 using OnlineRegistry.OnlineRegistry.Impl;
 using ScheduleLib;
-using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Application.Config;
-using OnlineRegistry.AttendanceExcel;
+using ScheduleLib.Application.Core.Topics;
+using ScheduleLib.OnlineRegistry;
 using ScheduleLib.Scraping.Common.Config;
 
 public static class TestBuilderHelper
@@ -68,7 +69,7 @@ public static class TestBuilderHelper
                     .Configure(topics =>
                     {
                         topics.Manifest();
-                        topics.FallbackProvider<NoNameProvider>(LessonType.Lab);
+                        topics.FallbackProvider(LessonType.Lab, new NoNameProvider());
                         t.LessonTopics()
                             .Manifest(m => m.Path("path.xlsx"));
                     });

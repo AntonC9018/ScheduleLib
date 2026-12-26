@@ -3,9 +3,7 @@ using System.Text.Json;
 using FmiWebsiteInterop.Api;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
-using ScheduleLib.Builders;
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using ScheduleLib.OnlineRegistry;
 
 namespace ScheduleLib.Cli;
 
@@ -361,12 +359,7 @@ public sealed class CliCommandContext : IDisposable
             ArgumentException => CliExit.InvalidArguments,
             LocalOperationBusyException => CliExit.Busy,
             PlatformNotSupportedException => CliExit.Unsupported,
-            JsonException
-                or DirectoryNotFoundException
-                or FileNotFoundException
-                or InvalidScheduleSourceException
-                or ScheduleBuildException
-                or LessonChangeConfigurationException => CliExit.InvalidConfiguration,
+            _ when InvalidConfigurationFailure.Includes(error.GetType()) => CliExit.InvalidConfiguration,
             HttpRequestException or IOException or UnauthorizedAccessException => ioExit,
             _ => unexpectedExit,
         };

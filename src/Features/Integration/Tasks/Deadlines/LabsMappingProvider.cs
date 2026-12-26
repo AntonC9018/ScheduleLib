@@ -1,5 +1,5 @@
 using System.Runtime.InteropServices;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 using Microsoft.Extensions.Logging;
 using ScheduleLib.Application.Config;

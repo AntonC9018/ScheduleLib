@@ -1,30 +1,12 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Attributes;
-using Anton.LayeredData.Retrieval;
-using Microsoft.Extensions.DependencyInjection;
+using Anton.Utilities.BasicOperations;
+using Anton.Utilities.Layers;
 
 namespace ScheduleLib.Application.Config;
 
-public sealed class LabTasksDatabaseConfig : INodeData<LabTasksDatabaseConfig>
+[LayeredData]
+public sealed partial class LabTasksDatabaseConfig
 {
-    public static NodeDataKey<LabTasksDatabaseConfig> Key { get; } =
-        NodeDataKey.Registry.Register<LabTasksDatabaseConfig>();
-
-    public List<LabTasksSource> Sources { get; set; } = new();
-
-    [RegisterMethod]
-    public static void Register(IServiceCollection services)
-    {
-        var hierarchy = services.AddOpenHierarchy<LabTasksSource>();
-        hierarchy.AddKeyEqualityComparer(source => source.Key);
-        hierarchy.AddDerived<ManualLabTaskSource>();
-        services.RegisterBasicOperationsAndMergers<ManualLabTaskSource>();
-
-        services.AddKeyEqualityComparer((LabTask t) => t.Name);
-
-        services.RegisterBasicOperationsAndMergers<LabTasksDatabaseConfig>();
-        services.AddConfigProvider(Key);
-    }
+    public List<LabTasksSource> Sources { get; set; } = [];
 }
 
 public readonly record struct Option(Language? Language, string? Type = null)
@@ -34,6 +16,7 @@ public readonly record struct Option(Language? Language, string? Type = null)
 
 public readonly record struct SetKey(string CourseName, Option Option);
 
+[OpenHierarchy]
 public abstract class LabTasksSource
 {
     [Key] public SetKey Key { get; set; }

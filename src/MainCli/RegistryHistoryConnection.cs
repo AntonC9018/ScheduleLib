@@ -1,5 +1,5 @@
-using Anton.LayeredData.Retrieval;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.Logging.Abstractions;
 using ScheduleLib.Application.Core;
 using ScheduleLib.OnlineRegistry;
@@ -51,7 +51,7 @@ internal sealed class RegistryHistoryConnector(
         var context = await RegistryScraping.CreateHistoryContext(
             credentials,
             cancellationToken,
-            registryConfig.Get()?.HttpCallDelay ?? BuiltRegistryConfig.DefaultHttpCallDelay);
+            registryConfig.Get()?.HttpCallDelay ?? RegistryConfig.DefaultHttpCallDelay);
         resources.AddDisposable(context);
         return new(context.HttpClient);
     }

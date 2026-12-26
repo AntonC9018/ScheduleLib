@@ -1,8 +1,9 @@
-using Anton.Utilities.DependencyInjection.ScopePlans;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
-using Anton.LayeredData;
+using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.Layers;
+using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Application.Config;
@@ -2111,7 +2112,7 @@ public sealed class RegistryLabDestinationTests
             Assert.Equal(
                 expected: ExtraLessonInstanceAction.Delete,
                 actual: _scope.Services
-                    .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
+                    .GetRequiredService<DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .ExtraLessonInstanceAction);
         }
@@ -2144,7 +2145,7 @@ public sealed class RegistryLabDestinationTests
                     ]);
             Assert.Single(
                 _scope.Services
-                    .GetRequiredService<Anton.LayeredData.Retrieval.DataProvider<BuiltRegistryConfig>>()
+                    .GetRequiredService<DataProvider<BuiltRegistryConfig>>()
                     .Get()!
                     .Assessments);
         }

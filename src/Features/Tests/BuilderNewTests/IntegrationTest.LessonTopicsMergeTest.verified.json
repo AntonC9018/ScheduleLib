@@ -14,7 +14,10 @@
       {
         "LessonType": "Lab",
         "Provider": {
-          "$type": "NonLocalizedLessonNameProvider"
+          "$type": "NonLocalizedLessonNameProvider",
+          "Provider": {
+            "$type": "NoNameProvider"
+          }
         }
       }
     ]

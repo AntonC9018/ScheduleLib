@@ -1,9 +1,5 @@
-using Anton.Utilities.DependencyInjection.ScopePlans;
-using ScheduleLib.Parsing;
 using System.Text;
-using Anton.LayeredData;
-using Anton.LayeredData.Options;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.DependencyInjection.ScopePlans;
 using FmiWebsiteInterop.Api;
 using FmiWebsiteInterop.Theses;
 using Microsoft.Extensions.Configuration;
@@ -17,6 +13,7 @@ using ScheduleLib.Core.Services;
 using ScheduleLib.Dates;
 using ScheduleLib.Generation;
 using ScheduleLib.OnlineRegistry;
+using ScheduleLib.Parsing;
 using ScheduleLib.Parsing.CourseName;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.Parsing.Lesson;
@@ -53,24 +50,10 @@ public static class Registration
 
         public void AddConfigsServices()
         {
-            CredentialsSource.Register(services);
-
-            services.AddMarkerServices();
-            services.AddSingleton<DataMappingRegistry>();
-            services.AddSingleton<TreeBuilder>();
-
-            LessonTopicsConfig.Register(services);
-            MoodleConfig.Register(services);
-
-            GoogleCredentialsConfig.Register(services);
-            GoogleDriveConfig.Register(services);
-            GoogleCalendarConfig.Register(services);
-
-            LessonAttendanceConfig.Register(services);
-            DeadlinesExcelConfig.Register(services);
-            LabTasksDatabaseConfig.Register(services);
-            RegistryLessonFilterConfig.Register(services);
-            ScheduleDerivationConfig.Register(services);
+            services.AddTeacherLayerConfigs();
+            services.AddScrapingCommonLayeredData();
+            services.AddIntegrationLayeredData();
+            services.AddDerived<ScheduleDerivationOptions, CodeScheduleDerivationFactory>();
 
             services.AddScoped<ICredentialsResolver, CredentialsResolver>();
             services.AddDynamicConfigurationBinders();

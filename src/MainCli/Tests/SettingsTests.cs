@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Anton.Utilities.Building;
 using Anton.Utilities.DependencyInjection.ScopePlans;
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Layers.Json;
+using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using ScheduleLib;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Application.Core;
 using ScheduleLib.Cli;
@@ -112,7 +115,7 @@ public sealed class SettingsTests
         await using var scope = await files.OpenScope<TeacherLayerConfig>(teacher);
         Assert.Equal(
             expected: teacher,
-            actual: scope.Handler.TeacherName.ToString());
+            actual: scope.Handler.RequireTeacherName().ToString());
     }
 
     [Fact]
@@ -184,7 +187,7 @@ public sealed class SettingsTests
             actual: actual2);
         await using var scope = await files.OpenScope<DataProvider>(TestProfiles.Owner);
         string expected8 = "project-profile";
-        var get5 = scope.Handler.Get(GoogleCalendarConfig.Key);
+        var get5 = scope.Handler.Get<GoogleCalendarConfig>();
         string? actual7 = get5!.CalendarName;
         Assert.Equal(
             expected: expected8,
@@ -195,14 +198,15 @@ public sealed class SettingsTests
                 .Get()!.CalendarName);
         Assert.Equal(
             expected: TestProfiles.Owner,
-            actual: scope.Services.GetRequiredService<TeacherLayerConfig>().TeacherName
+            actual: scope.Services.GetRequiredService<TeacherLayerConfig>()
+                .RequireTeacherName()
                 .ToString());
         // Selecting another teacher uses that teacher's path, rather than reusing the first teacher's settings.
         await using var other = await files.OpenScope<DataProvider>(TestProfiles.OtherTeacher);
 
-        Assert.Null(other.Handler.Get(GoogleDriveConfig.Key));
+        Assert.Null(other.Handler.Get<GoogleDriveConfig>());
         string expected9 = "project";
-        var get6 = other.Handler.Get(GoogleCalendarConfig.Key);
+        var get6 = other.Handler.Get<GoogleCalendarConfig>();
         string? actual8 = get6!.CalendarName;
         Assert.Equal(
             expected: expected9,
@@ -231,7 +235,7 @@ public sealed class SettingsTests
         Assert.Equal(expected: expected2, actual: actual2);
         int expected3 = 8;
         var get2 = settings.Get(DeadlinesExcelConfig.Key);
-        int actual3 = get2!.LessonDelayLimit;
+        int? actual3 = get2!.LessonDelayLimit;
         Assert.Equal(expected: expected3, actual: actual3);
         System.Drawing.Color? expected4 = System.Drawing.Color.Blue;
         var get3 = settings.Get(DeadlinesExcelConfig.Key);
@@ -337,6 +341,44 @@ public sealed class SettingsTests
     }
 
     [Fact]
+    public async Task ItemRemovalNeedsOnlyTheKey()
+    {
+        using var files = new SettingsFixture();
+        var selection = new SettingsArguments
+        {
+            Profile = TestProfiles.Owner,
+        };
+        var before = await files.Load(selection);
+        Assert.Contains(LessonType.Lab, FallbackTypes(before));
+
+        await files.Project(
+            """{"schemaVersion":1,"operations":{"profiles":{"Curmanschii Anton":[{"operation":"remove","key":"LessonTopicsConfig.fallbackProviders","item":{"lessonType":"Lab"}}]}}}""");
+        var after = await files.Load(selection);
+        Assert.DoesNotContain(LessonType.Lab, FallbackTypes(after));
+
+        static IEnumerable<LessonType> FallbackTypes(ResolvedSettings settings)
+        {
+            return settings.Get(LessonTopicsConfig.Key)!.FallbackProviders
+                .Select(x => x.LessonType);
+        }
+    }
+
+    [Fact]
+    public async Task ANegativeLessonDelayLimitIsRefused()
+    {
+        using var files = new SettingsFixture();
+        await files.Project(
+            """{"schemaVersion":1,"profiles":{"Curmanschii Anton":{"DeadlinesExcelConfig":{"lessonDelayLimit":-1}}}}""");
+        await using var scope = await files.OpenScope<DataProvider<BuiltDeadlinesExcelConfig>>(TestProfiles.Owner);
+
+        var exception = Assert.Throws<InvalidValuesException>(() => scope.Handler.Get());
+
+        Assert.Contains(
+            expectedSubstring: nameof(DeadlinesExcelConfig.LessonDelayLimit),
+            actualString: exception.Message);
+    }
+
+    [Fact]
     public async Task CodeProfileSettingsOverrideProjectDefaults()
     {
         using var files = new SettingsFixture();
@@ -414,7 +456,7 @@ public sealed class SettingsTests
     }
 
     [Fact]
-    public async Task DesktopSerializerContractRemainsUnchanged()
+    public async Task TheLayerSerializerKeepsItsOwnOptions()
     {
         using var files = new SettingsFixture();
         var settings = await files.Load(new());
@@ -423,7 +465,7 @@ public sealed class SettingsTests
         services.AddOnlineRegistry();
         using var provider = services.BuildServiceProvider();
         var json = provider.GetRequiredService<IOptionsMonitor<JsonSerializerOptions>>()
-            .Get(TreeSerializer.ServiceKey);
+            .Get(LayerSerializer.OptionsName);
         Assert.Null(json.PropertyNamingPolicy);
         Assert.Equal(
             expected: System.Text.Json.Serialization.JsonUnmappedMemberHandling.Skip,
@@ -433,14 +475,14 @@ public sealed class SettingsTests
             .ConfigureValue(x =>
             {
                 var googleCalendarConfig = x;
-                googleCalendarConfig.CalendarName = "desktop";
+                googleCalendarConfig.CalendarName = "lessons";
             });
         using var output = new MemoryStream();
-        await provider.GetRequiredService<TreeSerializer>()
+        await provider.GetRequiredService<LayerSerializer>()
             .SerializeValues([tree.BaseNode], output);
         using var document = JsonDocument.Parse(output.ToArray());
         Assert.Equal(
-            expected: "desktop",
+            expected: "lessons",
             actual: document.RootElement[0].GetProperty("GoogleCalendarConfig")
                 .GetProperty("CalendarName")
                 .GetString());

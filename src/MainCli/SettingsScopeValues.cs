@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using ScheduleLib.Application.Config;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.Layers;
+using Anton.Utilities.ScopedConfigs;
+using ScheduleLib.Application.Config;
 
 namespace ScheduleLib.Cli;
 
@@ -39,7 +39,7 @@ public sealed record SettingsLocations(string InvocationDirectory, string UserFi
 internal readonly record struct SettingsReplacement(string Path, JsonObject Envelope);
 
 // The host populates the tree once, before the command is created; each load only overlays its own nodes.
-public sealed class SettingsLoader(TreeBuilder tree, SettingsLocations locations)
+public sealed class SettingsLoader(TreeBuilder tree, SettingsLocations locations, IServiceProvider services)
 {
     public SettingsLocations Locations { get; } = locations;
 
@@ -59,6 +59,7 @@ public sealed class SettingsLoader(TreeBuilder tree, SettingsLocations locations
         return CliSettings.Load(
             tree,
             Locations,
+            services,
             selection,
             cancellationToken,
             replacement);

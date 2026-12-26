@@ -1,5 +1,5 @@
-using Anton.LayeredData.Retrieval;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.ScopedConfigs;
 using ClosedXML.Excel;
 using CommandDotNet;
 using ScheduleLib.Application.Config;
@@ -34,7 +34,7 @@ public sealed class ExportLabDeadlinesCommand(ScopeForkFactory<ExportLabDeadline
 /// <summary>Checks the teacher's settings, and loads the schedule only when they allow the export.</summary>
 public sealed class ExportLabDeadlinesWorkflow(
     ResolvedSettings settings,
-    DataProvider<DeadlinesExcelBuiltConfig> deadlinesConfig,
+    DataProvider<BuiltDeadlinesExcelConfig> deadlinesConfig,
     ScopeForkFactory<LabDeadlinesWorkbook> workbooks)
     : IExportWorkflow<TeacherExportResult>
 {
@@ -111,7 +111,7 @@ public sealed class LabDeadlinesWorkbook(
     private FilteredSchedule SelectLabs()
     {
         var profile = settings.Profile;
-        if (TeacherProfileScheduleLookup.Find(lookup, teacherConfig.TeacherName) is not { } teacherId)
+        if (TeacherProfileScheduleLookup.Find(lookup, teacherConfig.RequireTeacherName()) is not { } teacherId)
         {
             throw new ProfileAbsentFromScheduleException(profile);
         }

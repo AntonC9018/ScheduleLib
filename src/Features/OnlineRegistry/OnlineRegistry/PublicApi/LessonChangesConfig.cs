@@ -1,7 +1,6 @@
 using System.Globalization;
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Microsoft.Extensions.DependencyInjection;
+using Anton.Utilities.BasicOperations;
+using Anton.Utilities.Layers;
 
 namespace ScheduleLib.OnlineRegistry;
 
@@ -76,7 +75,10 @@ public sealed class LessonChangeRule
     public required LessonChangeKind Kind { get; set; }
     public required LessonChangeSelector Match { get; set; }
     public LessonChangeTarget? To { get; set; }
-    public bool MatchMultiple { get; set; }
+    public bool? MatchMultiple { get; set; }
+
+    [Key]
+    internal LessonChangeRuleKey MergeKey() => LessonChangeRuleKey.FromRule(this);
 }
 
 internal readonly record struct LessonChangeRuleKey(
@@ -127,7 +129,7 @@ internal readonly record struct LessonChangeRuleKey(
             MatchTime: rule.Match?.Time,
             ToDate: rule.To?.Date,
             ToTime: rule.To?.Time,
-            MatchMultiple: rule.MatchMultiple);
+            MatchMultiple: rule.MatchMultiple is true);
     }
 }
 
@@ -139,11 +141,9 @@ public enum LessonChangeAssessmentConflictReason
 }
 
 /// <summary>Per-teacher manual schedule adjustments (skip, reschedule, extra).</summary>
-public sealed class LessonChangesConfig : INodeData<LessonChangesConfig>
+[LayeredData]
+public sealed partial class LessonChangesConfig
 {
-    public static NodeDataKey<LessonChangesConfig> Key { get; } =
-        NodeDataKey.Registry.Register<LessonChangesConfig>();
-
     public List<LessonChangeRule> Changes { get; set; } = [];
 
     public void Validate()
@@ -180,7 +180,7 @@ public sealed class LessonChangesConfig : INodeData<LessonChangesConfig>
                             throw new MissingLessonChangeTargetException(ruleIndex, rule.Kind, rule.Id);
                         }
 
-                        if (rule.MatchMultiple && rule.To.Time is { } targetTime)
+                        if (rule.MatchMultiple is true && rule.To.Time is { } targetTime)
                         {
                             throw new InvalidBulkLessonChangeTimeException(
                                 ruleIndex,
@@ -197,13 +197,6 @@ public sealed class LessonChangesConfig : INodeData<LessonChangesConfig>
                     }
             }
         }
-    }
-
-    public static void Register(IServiceCollection services)
-    {
-        services.RegisterBasicOperationsAndMergers<LessonChangesConfig>();
-        services.AddKeyEqualityComparer((LessonChangeRule rule) => LessonChangeRuleKey.FromRule(rule));
-        services.AddConfigProvider(Key);
     }
 }
 

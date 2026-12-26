@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.Building;
+using Anton.Utilities.ScopedConfigs;
 using AutoConstructor.Attributes;
 using Google;
 using Google.Apis.Calendar.v3;

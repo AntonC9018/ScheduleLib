@@ -122,10 +122,6 @@ teacher's code settings → user teacher overlay → project teacher overlay →
 explicit CLI values. Code-defined remove/update actions are retained and still
 run through the existing layer engine.
 
-The desktop `TreeSerializer` still reads/writes its original array format,
-PascalCase members, `$LayerName`, and registered converters. CLI schema handling
-uses cloned serializer options and does not modify desktop persistence.
-
 ## Scoped writes
 
 `config set KEY VALUE --scope user|project` replaces a local override with a
@@ -200,8 +196,7 @@ Each scope/profile applies its values followed by its actions through the existi
 layer update mechanism. Higher layers can supply values again. The optional
 `reset` operation on a whole block uses its registered reset behavior; it is
 available through direct JSON editing. Unknown operation names, action members,
-blocks, collection members and profile identities fail validation. Desktop
-serialized tree files retain their existing format and serializer options.
+blocks, collection members and profile identities fail validation.
 
 Null values continue to inherit, and ordinary empty lists retain the engine's
 keyed merge behavior. `unset KEY` removes that scope/profile's local value and

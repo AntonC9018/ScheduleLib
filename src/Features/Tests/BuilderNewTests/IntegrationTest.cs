@@ -1,14 +1,14 @@
+using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.Layers;
+using Anton.Utilities.ScopedConfigs;
 using Argon;
 using AutoConstructor.Attributes;
-using ScheduleLib.Application.Core;
-using Anton.LayeredData;
-using ScheduleLib.Application.Config;
-using Anton.LayeredData.Retrieval;
-using ScheduleLib.Application.Core.Helper;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleFromDoc.Tests;
 using ScheduleLib;
-using Anton.Utilities.DependencyInjection.ScopePlans;
+using ScheduleLib.Application.Config;
+using ScheduleLib.Application.Core;
+using ScheduleLib.Application.Core.Helper;
 using ScheduleLib.Dates;
 using ScheduleLib.Parsing;
 using ScheduleLib.Parsing.CourseName;
@@ -25,12 +25,12 @@ public sealed class IntegrationTest
         var list = new List<LessonTopicsConfig?>();
         foreach (var marker in fixture.ConfigBuilder
                      .GetAllMarkers()
-                     .OrderBy(x => x.TeacherName.ToString()))
+                     .OrderBy(x => x.RequireTeacherName().ToString()))
         {
             await using var scope = await fixture.ServiceProvider.OpenScopeAsync<DataProvider>(
                 inputs => inputs.Add(marker),
                 CancellationToken.None);
-            var config = scope.Handler.Get(LessonTopicsConfig.Key);
+            var config = scope.Handler.Get<LessonTopicsConfig>();
             list.Add(config);
         }
 

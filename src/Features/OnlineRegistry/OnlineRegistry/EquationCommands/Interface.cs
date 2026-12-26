@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Anton.Utilities.BasicOperations;
 
 namespace ScheduleLib.OnlineRegistry;
 
@@ -38,6 +39,8 @@ public readonly record struct LessonInstance : IDateTime
     public required LessonType RegistryLessonType { get; init; }
 }
 
+[OpenHierarchy]
+[Immutable]
 public interface IEquationCommandsDerivation
 {
     IEnumerable<LessonEquationCommand> DeriveCommands(GetLessonEquationCommandsParams p);

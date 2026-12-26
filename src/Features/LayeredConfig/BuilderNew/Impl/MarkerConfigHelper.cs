@@ -1,11 +1,13 @@
 using System.Diagnostics;
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Anton.LayeredData.TreeEnumeration;
-using Anton.LayeredData.TreeEnumeration.Infrastructure;
 using Anton.Utilities;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Layers.Json;
+using Anton.Utilities.ScopedConfigs;
+using Anton.Utilities.Trees;
 using Microsoft.Extensions.DependencyInjection;
+using ScheduleLib.Application.Core;
+using ScheduleLib.JsonConverters;
 
 namespace ScheduleLib.Application.Config;
 
@@ -13,11 +15,15 @@ public static class MarkerConfigExtension
 {
     public readonly record struct MarkerNode(TeacherLayerConfig Config, NodeBuilder Builder);
 
-    public static void AddMarkerServices(this IServiceCollection services)
+    public static void AddTeacherLayerConfigs(this IServiceCollection services)
     {
         MarkerDataHelper.Register(services);
-        services.AddLayeredData();
-        TeacherLayerConfig.Register(services);
+        services.AddLayeredConfigLayeredData();
+        services.ConfigureNodeDataJsonSerialization(options =>
+        {
+            options.Converters.Add(new NameJsonConverter());
+            options.Converters.Add(new ConfigColorConverter());
+        });
     }
 
     private readonly record struct NodeDeletion(MutableNode Parent, MutableNode Node);
@@ -29,14 +35,13 @@ public static class MarkerConfigExtension
             // NOTE:
             // We assume that a TeacherLayerConfig exists on ALL levels of the layers.
             // But we only consider the last such layers.
-            MarkerNode ProjectValue(DfsEnumerationContext x)
+            MarkerNode ProjectValue(DfsEnumerationContext<MutableNode> x)
             {
-                var config = x.Node.Get(TeacherLayerConfig.Key);
-                if (!config.Exists)
+                if (x.Node.Get<TeacherLayerConfig>() is not { } config)
                 {
                     return default;
                 }
-                var value = config.Value.GetValue();
+                var value = config.GetValue();
                 if (value == null)
                 {
                     throw new TeacherLayerConfigMissingException();
@@ -57,13 +62,13 @@ public static class MarkerConfigExtension
         {
             var deletionList = b.BaseNode
                 .Dfs(x => x.AddParent())
-                .SkipLayers(1)
-                .SelectWithState(DfsVisitationState.BeforeProcess)
+                .SkipNodes(1)
+                .WithState(DfsVisitationState.BeforeProcess)
                 .Where(x => pred(x.Node))
                 .Select(c =>
                 {
                     c.Controller.Action = DfsAction.PreventRecursionOnce;
-                    var parent = c.Get(ParentContext.Key).Parent;
+                    var parent = c.Get(ParentContext<MutableNode>.Key).Parent;
                     Debug.Assert(parent != null);
                     return new NodeDeletion(Parent: parent, Node: c.Node);
                 })
@@ -109,35 +114,23 @@ public sealed class MarkerDataHelper : MarkerDataHelperBase<TeacherLayerConfig>
         return config;
     }
 
-    public override NodePath? GetCurrentPath(TeacherLayerConfig config)
+    public override NodePath<MutableNode>? GetCurrentPath(TeacherLayerConfig config)
     {
         var c = _builder.BaseNode
             .Dfs()
-            .AddLayerPath()
+            .AddPath()
             .Process()
             .Where(x => x.Node.IsLeaf())
-            .Where(x =>
-            {
-                var c = x.Node.Get(TeacherLayerConfig.Key);
-                if (!c.Exists)
-                {
-                    return false;
-                }
-
-                if (CheckEquality(existing: c.Value.GetValue(), @scoped: config))
-                {
-                    return true;
-                }
-
-                return false;
-            })
+            .Where(x => CheckEquality(
+                existing: x.Node.Get<TeacherLayerConfig>()?.GetValue(),
+                scoped: config))
             .FirstOrDefault();
-        if (c.IsNull)
+        if (c.Node is null)
         {
             return null;
         }
-        var ret = c.Get(LayerPathContext.Key)
-            .Path();
+        var ret = c.Get(NodePathContext<MutableNode>.Key)
+            .ToPath();
         return ret;
 
         static bool CheckEquality(TeacherLayerConfig? existing, TeacherLayerConfig scoped)
@@ -147,7 +140,7 @@ public sealed class MarkerDataHelper : MarkerDataHelperBase<TeacherLayerConfig>
                 return false;
             }
 
-            if (existing.TeacherName.Equals(scoped.TeacherName))
+            if (existing.RequireTeacherName().Equals(scoped.RequireTeacherName()))
             {
                 return true;
             }

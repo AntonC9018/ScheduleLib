@@ -1,54 +1,20 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
-using Microsoft.Extensions.DependencyInjection;
+using Anton.Utilities.Building;
+using Anton.Utilities.Layers;
 
 namespace ScheduleLib.Application.Config;
 
-public sealed class GoogleCalendarConfig : INodeData<GoogleCalendarConfig>
+[LayeredData]
+public sealed partial class GoogleCalendarConfig
 {
-    public static NodeDataKey<GoogleCalendarConfig> Key { get; } =
-        NodeDataKey.Registry.Register<GoogleCalendarConfig>();
-
     public GoogleCredentialsConfig? Credentials { get; set; }
-    public string? CalendarName { get; set; }
+    [Default("Lessons")] public string? CalendarName { get; set; }
 
-    public static void Register(IServiceCollection services)
+    [Validate]
+    internal static void Validate(BuiltGoogleCalendarConfig config)
     {
-        services.RegisterBasicOperationsAndMergers<GoogleCalendarConfig>();
-        services.AddConfigProvider(Key);
-        services.AddConfigProvider(BuiltGoogleCalendarConfig.Key);
-        services.AddMapper<GoogleCalendarConfigMapper>();
-    }
-}
-
-public sealed class BuiltGoogleCalendarConfig
-{
-    public static NodeDataKey<BuiltGoogleCalendarConfig> Key { get; set; } = new(GoogleCalendarConfig.Key.Value);
-    public required GoogleCredentialsConfig Credentials { get; set; }
-    public required string CalendarName { get; set; }
-}
-
-public sealed class GoogleCalendarConfigMapper : IDataMapper<GoogleCalendarConfig, BuiltGoogleCalendarConfig>
-{
-    public BuiltGoogleCalendarConfig Map(GoogleCalendarConfig input)
-    {
-        if (input.Credentials is not { } credentials)
-        {
-            throw new GoogleCalendarCredentialsMissingException();
-        }
-        if (input.CalendarName is not { } calendarName)
-        {
-            calendarName = "Lessons";
-        }
-        else if (calendarName == "primary")
+        if (config.CalendarName == "primary")
         {
             throw new PrimaryGoogleCalendarNotAllowedException();
         }
-
-        return new()
-        {
-            Credentials = credentials,
-            CalendarName = calendarName,
-        };
     }
 }

@@ -1,17 +1,18 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using Anton.Utilities.BasicOperations;
 
 namespace ScheduleLib.OnlineRegistry;
 
 public sealed class RegistryAssessmentRule
 {
-    public required string Course { get; set; }
-    public required string Group { get; set; }
-    public required LessonType LessonType { get; set; }
-    public string? SubGroup { get; set; }
-    public string? Specialization { get; set; }
-    public string? Alternative { get; set; }
+    [Key] public required string Course { get; set; }
+    [Key] public required string Group { get; set; }
+    [Key] public required LessonType LessonType { get; set; }
+    [Key] public string? SubGroup { get; set; }
+    [Key] public string? Specialization { get; set; }
+    [Key] public string? Alternative { get; set; }
     public List<DateOnly> Dates { get; set; } = [];
 }
 

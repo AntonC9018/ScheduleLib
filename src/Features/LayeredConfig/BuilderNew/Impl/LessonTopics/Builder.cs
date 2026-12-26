@@ -1,5 +1,4 @@
-using Anton.LayeredData;
-using Microsoft.Extensions.DependencyInjection;
+using Anton.Utilities.Layers;
 using ScheduleLib.Application.Core.Topics;
 
 namespace ScheduleLib.Application.Config;
@@ -24,16 +23,17 @@ public partial class Extensions
             ILessonNameProviderFactory provider)
         {
             var sources = builder.Value().FallbackProviders;
-            var x = sources.Find(x => x.LessonType == lessonType);
-            if (x == null)
+            var existing = sources.Find(x => x.LessonType == lessonType);
+            if (existing is not null)
             {
-                x = new LessonNameProviderConfig
-                {
-                    LessonType = lessonType,
-                };
-                sources.Add(x);
+                existing.Provider = provider;
+                return;
             }
-            x.Provider = provider;
+            sources.Add(new()
+            {
+                LessonType = lessonType,
+                Provider = provider,
+            });
         }
 
         public void FallbackProvider(
@@ -42,29 +42,6 @@ public partial class Extensions
         {
             var p = new NonLocalizedLessonNameProvider(provider);
             builder.FallbackProvider(lessonType, p);
-        }
-
-        public void FallbackProvider<T>(
-            LessonType lessonType)
-            where T : ILessonNameProviderBase
-        {
-            if (typeof(T).IsAssignableTo(typeof(ILessonNameProvider)))
-            {
-                var ret = (ILessonNameProvider) ActivatorUtilities.GetServiceOrCreateInstance<T>(
-                    builder.SingletonServiceProvider);
-                builder.FallbackProvider(lessonType, ret);
-            }
-            else if (typeof(T).IsAssignableTo(typeof(ILessonNameProviderFactory)))
-            {
-                var ret =
-                    (ILessonNameProviderFactory) ActivatorUtilities.GetServiceOrCreateInstance<T>(
-                        builder.SingletonServiceProvider);
-                builder.FallbackProvider(lessonType, ret);
-            }
-            else
-            {
-                throw new DirectLessonNameProviderBaseInheritanceException(typeof(ILessonNameProviderBase));
-            }
         }
     }
 }

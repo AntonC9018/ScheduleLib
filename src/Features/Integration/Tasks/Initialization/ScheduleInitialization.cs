@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using AutoConstructor.Attributes;
-using Anton.LayeredData.Retrieval;
-using Microsoft.Extensions.DependencyInjection;
 using Anton.Utilities.DependencyInjection.ScopePlans;
+using Anton.Utilities.ScopedConfigs;
+using AutoConstructor.Attributes;
+using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib.Application.Config;
 using ScheduleLib.Builders;
 using ScheduleLib.Parsing;
@@ -19,7 +19,7 @@ public sealed partial class CurrentTeacherIdProvider
     {
         var teacherConfig = _configProvider.Get();
         Debug.Assert(teacherConfig != null);
-        var teacherName = teacherConfig.TeacherName;
+        var teacherName = teacherConfig.RequireTeacherName();
         return TeacherProfileScheduleLookup.Find(_lookup, teacherName)
             ?? throw new SelectedTeacherAbsentFromScheduleException(teacherName);
     }

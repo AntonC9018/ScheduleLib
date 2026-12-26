@@ -1,101 +1,54 @@
-using Anton.LayeredData;
-using Anton.LayeredData.Retrieval;
+using Anton.Utilities.Building;
+using Anton.Utilities.Layers;
+using Anton.Utilities.Layers.Json;
+using Anton.Utilities.ScopedConfigs;
 using Microsoft.Extensions.DependencyInjection;
 using OnlineRegistry.AttendanceExcel;
-using OnlineRegistry.OnlineRegistry.Impl;
-using ScheduleLib.OnlineRegistry.Impl;
 using ScheduleLib.Scraping.Common.Config;
 
 namespace ScheduleLib.OnlineRegistry;
 
-public sealed class RegistryConfig :
-    INodeData<RegistryConfig>,
-    ICredentialsHolder
+[LayeredData]
+public sealed partial class RegistryConfig : ICredentialsHolder
 {
-    public static NodeDataKey<RegistryConfig> Key { get; } = NodeDataKey.Registry.Register<RegistryConfig>();
-    public CredentialsSource? Credentials { get; set; }
-    public ExtraLessonInstanceAction? ExtraLessonInstanceAction { get; set; }
-    public IEquationCommandsDerivation? EquationCommandsDerivation { get; set; }
-    public CommandProcessingConfig? CommandProcessingConfig { get; set; }
-    public List<RegistryGroupMatchRule> GroupMatchRules { get; set; } = [];
-    public List<RegistryLabMergeRule> LabMerges { get; set; } = [];
-    public List<RegistryAssessmentRule> Assessments { get; set; } = [];
-    public TimeSpan? HttpCallDelay { get; set; }
-    public Dictionary<string, string>? CourseNames { get; set; }
-    public Dictionary<string, string>? StudentNames { get; set; }
-    public int? CourseNameMaxDistance { get; set; }
-    public AttendanceMode? SkipAttendance { get; set; }
-
-    public static void Register(IServiceCollection services)
-    {
-        services.SetImmutable<List<DateOnly>>();
-        services.SetImmutable<Dictionary<string, string>>();
-        services.RegisterBasicOperationsAndMergers<RegistryConfig>();
-        services.AddKeyEqualityComparer((RegistryGroupMatchRule rule) => (rule.Faculty, rule.SubGroup));
-        services.AddKeyEqualityComparer((RegistryLabMergeRule rule) => (rule.Course, rule.Group));
-        services.AddKeyEqualityComparer((RegistryAssessmentRule rule) => (rule.Course, rule.Group,
-            Type: rule.LessonType, rule.SubGroup, rule.Specialization, rule.Alternative));
-        services.AddConfigProvider(Key);
-        services.AddConfigProvider(BuiltRegistryConfig.Key);
-        services.AddMapper<RegistryConfigMapper>();
-        services.ConfigureNodeDataJsonSerialization(
-            CommandProcessingConfigJsonConverter.Register);
-    }
-}
-
-public sealed class BuiltRegistryConfig
-{
-    public static NodeDataKey<BuiltRegistryConfig> Key => new(RegistryConfig.Key.Value);
-
     /// <summary>Minimum spacing between registry HTTP requests. Zero disables throttling for experiments.</summary>
     public static readonly TimeSpan DefaultHttpCallDelay = TimeSpan.FromSeconds(0.5);
 
-    public required CredentialsSource Credentials { get; set; }
-    public required ExtraLessonInstanceAction ExtraLessonInstanceAction { get; set; }
-    public required IEquationCommandsDerivation EquationCommandsDerivation { get; set; }
-    public required CommandProcessingConfig CommandProcessingConfig { get; set; }
-    public IReadOnlyList<RegistryGroupMatchRule> GroupMatchRules { get; set; } = [];
-    public IReadOnlyList<RegistryLabMergeRule> LabMerges { get; set; } = [];
-    public IReadOnlyList<RegistryAssessmentRule> Assessments { get; set; } = [];
-    public TimeSpan HttpCallDelay { get; set; } = DefaultHttpCallDelay;
-    public IReadOnlyDictionary<string, string> CourseNames { get; set; } = new Dictionary<string, string>();
-    public IReadOnlyDictionary<string, string> StudentNames { get; set; } = new Dictionary<string, string>();
-    public int CourseNameMaxDistance { get; set; } = 2;
-    public AttendanceMode? SkipAttendance { get; set; }
-}
+    public CredentialsSource? Credentials { get; set; }
 
-public sealed class RegistryConfigMapper : IDataMapper<RegistryConfig, BuiltRegistryConfig>
-{
-    public BuiltRegistryConfig Map(RegistryConfig input)
+    [Default(OnlineRegistry.ExtraLessonInstanceAction.LeaveAlone)]
+    public ExtraLessonInstanceAction? ExtraLessonInstanceAction { get; set; }
+
+    public IEquationCommandsDerivation? EquationCommandsDerivation { get; set; }
+
+    [DefaultMethod(nameof(DefaultCommandProcessing))]
+    public CommandProcessingConfig? CommandProcessingConfig { get; set; }
+
+    public List<RegistryGroupMatchRule> GroupMatchRules { get; set; } = [];
+    public List<RegistryLabMergeRule> LabMerges { get; set; } = [];
+    public List<RegistryAssessmentRule> Assessments { get; set; } = [];
+    [DefaultMethod(nameof(DefaultDelay))] public TimeSpan? HttpCallDelay { get; set; }
+    [DefaultMethod(nameof(NoNames))] public Dictionary<string, string>? CourseNames { get; set; }
+    [DefaultMethod(nameof(NoNames))] public Dictionary<string, string>? StudentNames { get; set; }
+    [Default(2)] public int? CourseNameMaxDistance { get; set; }
+    [Optional] public AttendanceMode? SkipAttendance { get; set; }
+
+    internal static CommandProcessingConfig DefaultCommandProcessing() => OnlineRegistry.CommandProcessingConfig.DryRun;
+    internal static TimeSpan DefaultDelay() => DefaultHttpCallDelay;
+    internal static Dictionary<string, string> NoNames() => [];
+
+    [Validate]
+    internal static void Validate(BuiltRegistryConfig config)
     {
-        var delay = input.HttpCallDelay ?? BuiltRegistryConfig.DefaultHttpCallDelay;
-        if (delay < TimeSpan.Zero)
+        if (config.HttpCallDelay < TimeSpan.Zero)
         {
-            throw new InvalidRegistryHttpCallDelayException(delay);
+            throw new InvalidRegistryHttpCallDelayException(config.HttpCallDelay);
         }
 
-        if (input.CourseNameMaxDistance is < 0)
+        if (config.CourseNameMaxDistance < 0)
         {
-            throw new InvalidCourseNameMaxDistanceException(input.CourseNameMaxDistance.Value);
+            throw new InvalidCourseNameMaxDistanceException(config.CourseNameMaxDistance);
         }
-
-        return new()
-        {
-            GroupMatchRules = input.GroupMatchRules,
-            LabMerges = input.LabMerges,
-            Assessments = input.Assessments,
-            ExtraLessonInstanceAction = input.ExtraLessonInstanceAction ?? ExtraLessonInstanceAction.LeaveAlone,
-            CommandProcessingConfig = input.CommandProcessingConfig ?? CommandProcessingConfig.DryRun,
-            Credentials = input.Credentials ?? throw new MissingRegistryCredentialsConfigException(),
-            EquationCommandsDerivation =
-                input.EquationCommandsDerivation
-                ?? throw new MissingRegistryCommandDerivationConfigException(),
-            HttpCallDelay = delay,
-            CourseNames = input.CourseNames ?? new Dictionary<string, string>(),
-            StudentNames = input.StudentNames ?? new Dictionary<string, string>(),
-            CourseNameMaxDistance = input.CourseNameMaxDistance ?? 2,
-            SkipAttendance = input.SkipAttendance,
-        };
     }
 }
 
@@ -105,16 +58,9 @@ public static class ConfigExtensions
     {
         public void AddOnlineRegistry()
         {
-            RegistryConfig.Register(services);
-            LessonChangesConfig.Register(services);
+            services.AddOnlineRegistryLayeredData();
+            services.ConfigureNodeDataJsonSerialization(CommandProcessingConfigJsonConverter.Register);
 
-            {
-                var h = services.AddOpenHierarchy<IEquationCommandsDerivation>();
-                h.AddDerived<AnyDayDerivation>()
-                    .SetImmutable();
-                h.AddDerived<SameDayDerivation>()
-                    .SetImmutable();
-            }
             // TODO: This should function as a provider then? doing work in DI is not good.
             services.AddScoped<IRegistryErrorHandler>(sp =>
             {
