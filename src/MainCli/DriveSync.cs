@@ -359,7 +359,9 @@ public static class DriveSync
                             break;
                         }
                     default:
+                    {
                         throw new UnknownDriveActionException(action.GetType());
+                    }
                 }
 
                 AddOutcome(new DriveOutcome(

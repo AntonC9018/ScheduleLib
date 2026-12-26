@@ -71,15 +71,25 @@ public static class AttendanceHelper
         switch (value)
         {
             case "a" or "np":
+            {
                 return Attendance.NotPresent;
+            }
             case "am":
+            {
                 return Attendance.MotivatedAbsent;
+            }
             case "":
+            {
                 return Attendance.Present;
+            }
             case "na":
+            {
                 return Attendance.NotApplicable;
+            }
             default:
+            {
                 return Attendance.Grade;
+            }
         }
     }
 
