@@ -116,19 +116,24 @@ public sealed class AutomaticLabSubGroupMergeTests
         switch (scenario)
         {
             case "missing":
+            {
                 fixture.Add(
                     null,
                     fixture.Latest,
                     DayOfWeek.Friday,
                     type: LessonType.Curs);
                 break;
+            }
             case "new-label":
+            {
                 fixture.Add(
                     "III",
                     fixture.Latest,
                     DayOfWeek.Friday);
                 break;
+            }
             case "partial":
+            {
                 fixture.Add(
                     "III",
                     fixture.Older,
@@ -142,7 +147,9 @@ public sealed class AutomaticLabSubGroupMergeTests
                     fixture.Latest,
                     DayOfWeek.Wednesday);
                 break;
+            }
             case "mixed":
+            {
                 fixture.Add(
                     "I",
                     fixture.Latest,
@@ -152,28 +159,37 @@ public sealed class AutomaticLabSubGroupMergeTests
                     fixture.Latest,
                     DayOfWeek.Friday);
                 break;
+            }
             case "overlap":
+            {
                 fixture.Older.Model.EndExclusive = fixture.Latest.Model.Start.AddDays(1);
                 fixture.Add(
                     "I",
                     fixture.Latest,
                     DayOfWeek.Monday);
                 break;
+            }
             case "gap":
+            {
                 fixture.Older.Model.EndExclusive = fixture.Latest.Model.Start.AddDays(-1);
                 fixture.Add(
                     "I",
                     fixture.Latest,
                     DayOfWeek.Monday);
                 break;
+            }
             case "undated":
+            {
                 fixture.Add(
                     "I",
                     PeriodId.Unspecified,
                     DayOfWeek.Friday);
                 break;
+            }
             case "single-period":
+            {
                 break;
+            }
         }
         var raw = fixture.Build();
         var merged = LabSubGroupMerges.Project(raw, true);

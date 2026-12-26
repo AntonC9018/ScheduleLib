@@ -32,3 +32,9 @@ separate, with distinct names or a narrow suppression that states the reason.
   `bool IsReady() { if (!a) { return false; } if (b < c) { return false; } return true; }`.
 - After code fixes, rename each `TODO_` placeholder after its domain meaning.
 - Give debug assertions a meaningful message.
+
+## Comments
+
+Write none by default, neither `///` nor `//`; try a better name, a unit in the name or a stricter
+type first. Comment only what the code can't show: a reason, a source, or a constraint, such as
+call order or a value's range or reference point.

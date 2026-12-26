@@ -195,6 +195,7 @@ public static partial class ScheduleBuilderHelper
                 switch (lesson)
                 {
                     case WeeklyLessonBuilderModel w:
+                    {
                         var weeklySlot = s.WeeklyLessons.New();
                         weeklySlot.Value = new()
                         {
@@ -208,7 +209,9 @@ public static partial class ScheduleBuilderHelper
                             },
                         };
                         break;
+                    }
                     case OneTimeLessonBuilderModel o:
+                    {
                         var oneTimeSlot = s.OneTimeLessons.New();
                         oneTimeSlot.Value = new()
                         {
@@ -222,9 +225,12 @@ public static partial class ScheduleBuilderHelper
                             },
                         };
                         break;
+                    }
                     default:
+                    {
                         Debug.Assert(false, "All lesson model kinds are covered above.");
                         throw new UnknownLessonModelKindException(lesson.GetType());
+                    }
                 }
             }
 

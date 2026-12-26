@@ -329,37 +329,39 @@ public static class DriveSync
                 switch (action)
                 {
                     case DriveDeleteAction delete:
-                        {
-                            attempted = true;
-                            await provider.Delete(delete.RemoteFileId, token);
-                            resultFileId = delete.RemoteFileId;
-                            break;
-                        }
+                    {
+                        attempted = true;
+                        await provider.Delete(delete.RemoteFileId, token);
+                        resultFileId = delete.RemoteFileId;
+                        break;
+                    }
                     case DriveCreateAction create:
-                        {
-                            await using var input = File.OpenRead(create.SourcePath);
-                            token.ThrowIfCancellationRequested();
-                            attempted = true;
-                            resultFileId = await provider.Create(
-                                folderId: folder.Id,
-                                name: create.Name,
-                                input,
-                                token);
-                            break;
-                        }
+                    {
+                        await using var input = File.OpenRead(create.SourcePath);
+                        token.ThrowIfCancellationRequested();
+                        attempted = true;
+                        resultFileId = await provider.Create(
+                            folderId: folder.Id,
+                            name: create.Name,
+                            input,
+                            token);
+                        break;
+                    }
                     case DriveUpdateAction update:
-                        {
-                            await using var input = File.OpenRead(update.SourcePath);
-                            token.ThrowIfCancellationRequested();
-                            attempted = true;
-                            resultFileId = await provider.Update(
-                                update.RemoteFileId,
-                                input,
-                                token);
-                            break;
-                        }
+                    {
+                        await using var input = File.OpenRead(update.SourcePath);
+                        token.ThrowIfCancellationRequested();
+                        attempted = true;
+                        resultFileId = await provider.Update(
+                            update.RemoteFileId,
+                            input,
+                            token);
+                        break;
+                    }
                     default:
+                    {
                         throw new UnknownDriveActionException(action.GetType());
+                    }
                 }
 
                 AddOutcome(new DriveOutcome(

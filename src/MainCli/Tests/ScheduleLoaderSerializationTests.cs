@@ -45,20 +45,28 @@ public sealed class ScheduleLoaderSerializationTests
         switch (change)
         {
             case "source":
+            {
                 component.Source = "source v2";
                 break;
+            }
             case "configuration":
+            {
                 loader.ConfigurationIdentity = "configuration v2";
                 break;
+            }
             case "empty-hash":
+            {
                 await ScheduleSerializer.Serialize()
                     .Input(Schedule.Empty)
                     .Output(CalculateSchedulePath(temp))
                     .ExecuteAsync();
                 break;
+            }
             case "corrupt-json":
+            {
                 await File.WriteAllTextAsync(path: CalculateSchedulePath(temp), contents: "{corrupt");
                 break;
+            }
             case "teacher-without-contacts":
             {
                 var teacher = Teacher();
@@ -73,8 +81,10 @@ public sealed class ScheduleLoaderSerializationTests
                 break;
             }
             case "null-teacher-row":
+            {
                 await ReplaceCachedRows(path: CalculateSchedulePath(temp), table: "Teachers", row: null);
                 break;
+            }
             case "lesson-without-course":
             {
                 var lesson = LessonWithoutCourse();
