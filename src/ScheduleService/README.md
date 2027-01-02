@@ -37,11 +37,15 @@ Without Docker: `dotnet run --project src/ScheduleService`.
 
 ## The web page
 
-`/` shows the timetable of a group or a teacher, in Romanian: one day with what is on now marked,
-the whole timetable, or the exams. Students leave out the optional subjects they don't take. The
-choice is in the address, so it can be bookmarked and shared, and the browser remembers it. A chosen
-day is only in the address, so the next visit opens the current one. The page follows the time while
-it is open, and also has the address for calendar applications.
+`/` shows the timetable of a group or a teacher, in Romanian: a list of all days that opens at
+today, one day, the whole timetable, or the exams. What is on now is marked. Students leave out the
+optional subjects they don't take. The choice is in the address, so it can be bookmarked and shared,
+and the browser remembers it. A chosen day is only in the address, so the next visit opens the
+current one. The page follows the time while it is open.
+
+**Adaugă în calendar** gives the steps for subscribing on an iPhone, Android, a Mac, or in Google
+Calendar or Outlook. They open `webcal:` addresses, which some applications try over plain HTTP
+first, so the reverse proxy has to redirect HTTP to HTTPS.
 
 It is plain HTML, CSS and JavaScript in [wwwroot](wwwroot) that uses only the public API.
 
@@ -59,6 +63,7 @@ All answers are public. `/openapi/v1.json` describes them in full.
 | `lessons/now` | What is on at this moment |
 | `lessons/today`, `lessons/tomorrow` | What is on that day |
 | `lessons/on/tuesday`, `lessons/on/2026-09-15` | The next Tuesday, today included, or a date |
+| `lessons/dates` | Every date of the semester that has lessons or exams, with their `lessonIds` |
 | `calendar.ics` | The whole semester with the exams, for a calendar application to subscribe to |
 
 Each from `lessons` on takes these filters, and `calendar.ics` needs a group or a teacher:
@@ -80,7 +85,8 @@ part-time groups and exams have a date each. An exam has no `end`, because only 
 published, and lasts three hours in calendars.
 
 A lesson keeps its `id` when it moves to another time, room or teacher, so a calendar application
-changes the event it already has.
+changes the event it already has. The calendar asks applications to look again as often as the
+website is checked, but some decide that for themselves.
 
 Days take the week's parity, holidays and the semester's dates into account, and say so in `status`
 and `weekParity`. Times are those of Chișinău.

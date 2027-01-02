@@ -26,8 +26,65 @@ body {
     font: 1rem/1.45 system-ui, sans-serif;
 }
 
+/* The header stays while the days scroll below it. */
+body.list {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding-bottom: 0;
+}
+
+.list #content {
+    position: relative;
+    flex: 1;
+    min-height: 16rem;
+    margin-top: 0.75rem;
+    overflow-y: auto;
+}
+
+.list section h2 {
+    position: sticky;
+    top: 0;
+    margin: 0;
+    padding: 0.75rem 0 0.5rem;
+    background: var(--background);
+}
+
+.past .lesson {
+    opacity: 0.65;
+}
+
+#to-today {
+    position: sticky;
+    bottom: 0.75rem;
+    display: block;
+    margin: 0.75rem auto;
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+#to-today.needless {
+    visibility: hidden;
+}
+
+.title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+summary {
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
 h1 {
-    margin: 0 0 0.75rem;
+    margin: 0;
     font-size: 1.4rem;
 }
 
@@ -79,13 +136,15 @@ label {
     font-size: 0.85rem;
 }
 
-label select {
+label select,
+label input {
     width: 100%;
     color: var(--text);
     font-size: 1rem;
 }
 
 nav,
+#targets,
 #days {
     display: flex;
     flex-wrap: wrap;
@@ -93,7 +152,9 @@ nav,
     margin-top: 1rem;
 }
 
-nav [aria-pressed="true"] {
+nav [aria-pressed="true"],
+#targets [aria-pressed="true"],
+.action {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
@@ -151,6 +212,48 @@ nav [aria-pressed="true"] {
 .details {
     font-size: 0.92rem;
     overflow-wrap: anywhere;
+}
+
+dialog {
+    width: min(34rem, calc(100vw - 2rem));
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: var(--background);
+    color: var(--text);
+}
+
+dialog::backdrop {
+    background: rgb(0 0 0 / 50%);
+}
+
+dialog h2 {
+    margin-top: 0;
+}
+
+dialog label {
+    margin: 1rem 0 0.5rem;
+}
+
+dialog form {
+    display: block;
+    margin-top: 1rem;
+    text-align: right;
+}
+
+.action {
+    display: inline-block;
+    padding: 0.6rem 1rem;
+    border-radius: 0.5rem;
+    text-decoration: none;
+}
+
+#steps {
+    padding-left: 1.4rem;
+}
+
+#steps li {
+    margin-bottom: 0.4rem;
 }
 
 footer {

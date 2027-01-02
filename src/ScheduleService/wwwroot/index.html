@@ -12,30 +12,37 @@
 </head>
 <body>
     <header>
-        <h1>Orarul FMI</h1>
-        <form id="who" autocomplete="off">
-            <label>
-                Grupa
-                <select id="group">
-                    <option value="">alege</option>
-                </select>
-            </label>
-            <label>
-                sau profesorul
-                <select id="teacher">
-                    <option value="">alege</option>
-                </select>
-            </label>
-            <div id="choices"></div>
-        </form>
+        <div class="title">
+            <h1>Orarul FMI</h1>
+            <button type="button" id="subscribe" hidden>Adaugă în calendar</button>
+        </div>
+        <details id="who" open>
+            <summary id="chosen">Alege grupa sau profesorul</summary>
+            <form autocomplete="off">
+                <label>
+                    Grupa
+                    <select id="group">
+                        <option value="">alege</option>
+                    </select>
+                </label>
+                <label>
+                    sau profesorul
+                    <select id="teacher">
+                        <option value="">alege</option>
+                    </select>
+                </label>
+                <div id="choices"></div>
+            </form>
+        </details>
         <nav aria-label="Ce se afișează">
+            <button type="button" data-view="list">Listă</button>
             <button type="button" data-view="day">Pe zi</button>
             <button type="button" data-view="all">Tot orarul</button>
             <button type="button" data-view="exams">Examene</button>
         </nav>
     </header>
 
-    <main>
+    <main id="content">
         <div id="days" hidden>
             <button type="button" id="previous" aria-label="Ziua precedentă">←</button>
             <input type="date" id="date" aria-label="Data">
@@ -44,15 +51,29 @@
         </div>
         <p id="message" role="status"></p>
         <div id="lessons"></div>
+        <button type="button" id="to-today" hidden>Azi</button>
+
+        <footer>
+            <p id="status"></p>
+            <p><a href="openapi/v1.json">API</a> · <a href="https://fmi.usm.md/orar/">Orarul oficial</a></p>
+        </footer>
     </main>
 
-    <footer>
-        <p id="calendar" hidden>
-            <a id="subscribe">Adaugă în calendar</a>
-            <button type="button" id="copy">Copiază linkul calendarului</button>
-        </p>
-        <p id="status"></p>
-        <p><a href="openapi/v1.json">API</a> · <a href="https://fmi.usm.md/orar/">Orarul oficial</a></p>
-    </footer>
+    <dialog id="calendar" aria-labelledby="calendar-title">
+        <h2 id="calendar-title">Orarul în calendarul tău</h2>
+        <p>Te abonezi o dată, iar schimbările din orar apar singure. Unde îl vrei?</p>
+        <div id="targets"></div>
+        <ol id="steps"></ol>
+        <a id="open-calendar" class="action" rel="noopener"></a>
+        <label>
+            Linkul calendarului
+            <input id="calendar-url" readonly>
+        </label>
+        <button type="button" id="copy">Copiază linkul</button>
+        <p id="refresh" class="details"></p>
+        <form method="dialog">
+            <button>Închide</button>
+        </form>
+    </dialog>
 </body>
 </html>

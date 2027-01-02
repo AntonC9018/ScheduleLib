@@ -12,7 +12,7 @@ export function loadState() {
         group: parameters.get("group") ?? "",
         teacher: parameters.get("teacher") ?? "",
         options: parameters.getAll("option"),
-        view: ["day", "all", "exams"].includes(view) ? view : "day",
+        view: ["list", "day", "all", "exams"].includes(view) ? view : "list",
         date: isDate(date) ? date : null,
     };
 }

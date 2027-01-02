@@ -1,5 +1,13 @@
 import { createUrl, loadState, saveState } from "./state.js";
-import { describeStatus, nameOption, renderDay, renderExams, renderTimetable } from "./lessons.js";
+import {
+    describeStatus,
+    nameOption,
+    renderDates,
+    renderDay,
+    renderExams,
+    renderTimetable,
+} from "./lessons.js";
+import { openSubscription } from "./subscription.js";
 
 const byId = id => document.getElementById(id);
 const views = [...document.querySelectorAll("nav button")];
@@ -8,6 +16,8 @@ const state = loadState();
 const refreshInterval = 60_000;
 let groups = [];
 let lastRequest = 0;
+let todaySection = null;
+const todayVisibility = new IntersectionObserver(offerToday, { root: byId("content") });
 
 async function ask(path) {
     const response = await fetch(path);
@@ -56,6 +66,10 @@ function createChoice(choice) {
 
 async function readView() {
     switch (state.view) {
+        case "list": {
+            const answer = await ask(createUrl("api/v1/lessons/dates", state));
+            return renderDates(answer, state);
+        }
         case "exams": {
             const answer = await ask(createUrl("api/v1/exams", state));
             return renderExams(answer.lessons, state);
@@ -87,22 +101,22 @@ async function update() {
     for (const button of views) {
         button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
     }
-    const isChosen = state.group !== "" || state.teacher !== "";
-    byId("days").hidden = !isChosen || state.view !== "day";
-    byId("calendar").hidden = !isChosen;
-    if (!isChosen) {
+    // The list scrolls by itself, so that the choice stays in reach on a long way from today.
+    document.body.classList.toggle("list", isShown("list"));
+    byId("to-today").hidden = !isShown("list");
+    byId("days").hidden = !isShown("day");
+    byId("subscribe").hidden = !isChosen();
+    byId("chosen").textContent = describeChoice();
+    if (!isChosen()) {
         show({ message: "Alege grupa sau profesorul." });
         return;
     }
-
-    const calendar = new URL(createUrl("api/v1/calendar.ics", state), document.baseURI).href;
-    byId("copy").dataset.url = calendar;
-    byId("subscribe").href = calendar.replace(/^https?:/, "webcal:");
 
     try {
         const view = await readView();
         if (request === lastRequest) {
             show(view);
+            scrollToToday();
         }
     } catch (error) {
         if (request === lastRequest) {
@@ -111,9 +125,26 @@ async function update() {
     }
 }
 
+function isChosen() {
+    return state.group !== "" || state.teacher !== "";
+}
+
+function isShown(view) {
+    return isChosen() && state.view === view;
+}
+
+function describeChoice() {
+    if (!isChosen()) {
+        return "Alege grupa sau profesorul";
+    }
+    return [state.group, state.teacher, ...state.options.map(nameOption)].filter(Boolean)
+        .join(" · ");
+}
+
 /** What is going on now, and which day is today, change while the page is open. */
 async function followTime() {
-    if (document.hidden || byId("days").hidden) {
+    const changesWithTime = isShown("list") || isShown("day");
+    if (document.hidden || !changesWithTime) {
         return;
     }
     const request = lastRequest;
@@ -127,12 +158,29 @@ async function followTime() {
     }
 }
 
-function show({ message, sections = [], date = null }) {
+function show({ message, sections = [], today = null, date = null }) {
     byId("message").textContent = message;
     byId("lessons").replaceChildren(...sections);
+    todayVisibility.disconnect();
+    todaySection = today;
+    if (today !== null) {
+        todayVisibility.observe(today);
+    }
     if (date !== null) {
         byId("date").value = date;
     }
+}
+
+function scrollToToday() {
+    if (todaySection !== null) {
+        byId("content").scrollTop = todaySection.offsetTop;
+    }
+}
+
+function offerToday([entry]) {
+    const isAbove = entry.boundingClientRect.top < entry.rootBounds.top;
+    byId("to-today").classList.toggle("needless", entry.isIntersecting);
+    byId("to-today").textContent = isAbove ? "↑ Azi" : "↓ Azi";
 }
 
 function moveDate(days) {
@@ -179,20 +227,12 @@ function listen() {
         state.date = event.target.value || null;
         update();
     });
-    byId("copy").addEventListener("click", copyCalendarLink);
+    byId("to-today").addEventListener("click", scrollToToday);
+    byId("subscribe").addEventListener("click", () => {
+        openSubscription(new URL(createUrl("api/v1/calendar.ics", state), document.baseURI).href);
+    });
     document.addEventListener("visibilitychange", followTime);
     setInterval(followTime, refreshInterval);
-}
-
-async function copyCalendarLink() {
-    const { url } = byId("copy").dataset;
-    try {
-        await navigator.clipboard.writeText(url);
-        byId("copy").textContent = "Copiat";
-    } catch {
-        // Browsers let only pages with HTTPS copy.
-        window.prompt("Linkul calendarului:", url);
-    }
 }
 
 async function start() {
@@ -214,6 +254,7 @@ async function start() {
     }
     byId("group").value = state.group;
     byId("teacher").value = state.teacher;
+    byId("who").open = !isChosen();
     renderChoices();
     await update();
 }

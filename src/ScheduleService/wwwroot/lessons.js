@@ -31,20 +31,56 @@ const emptyDays = {
     outsideSemester: "Ziua nu este în perioada de studii.",
 };
 
+/** All days with lessons, and today even without them, because the list opens there. */
+export function renderDates(answer, state) {
+    if (answer.dates.length === 0) {
+        return { message: "Nu sunt lecții." };
+    }
+    const lessons = new Map(answer.lessons.map(lesson => [lesson.id, lesson]));
+    const days = answer.dates.map(day => ({
+        ...day,
+        lessons: day.lessonIds.map(id => lessons.get(id)),
+    }));
+    const today = currentMoment().date;
+    if (!days.some(day => day.date === today)) {
+        days.push({ date: today, weekParity: null, lessons: [] });
+        days.sort((left, right) => left.date.localeCompare(right.date));
+    }
+
+    const sections = days.map(day => createDateSection(day, today, state));
+    return {
+        message: "",
+        sections,
+        today: sections[days.findIndex(day => day.date === today)],
+    };
+}
+
+function createDateSection(day, today, state) {
+    const isToday = day.date === today;
+    const title = joinKnown([
+        isToday ? "Azi" : "",
+        describeDate(day.date, { year: undefined }),
+        parityNames[day.weekParity],
+    ], ", ");
+    const section = createSection(title, day.lessons, state, isNowOn(day.date));
+    if (day.lessons.length === 0) {
+        section.append(createElement("p", "details", "Nu sunt lecții."));
+    }
+    section.classList.toggle("past", day.date < today);
+    return section;
+}
+
 export function renderDay(answer, state) {
-    const title = [describeDate(answer.date), parityNames[answer.weekParity]].filter(Boolean)
-        .join(", ");
+    const title = joinKnown([describeDate(answer.date), parityNames[answer.weekParity]], ", ");
     if (answer.lessons.length === 0) {
         return {
             message: `${title}. ${emptyDays[answer.status]}`,
             sections: [],
         };
     }
-    const now = currentMoment();
-    const isNow = lesson => answer.date === now.date && isDuring(lesson, now.time);
     return {
         message: "",
-        sections: [createSection(title, answer.lessons, state, isNow)],
+        sections: [createSection(title, answer.lessons, state, isNowOn(answer.date))],
     };
 }
 
@@ -72,13 +108,14 @@ export function nameOption(option) {
     return option === "nuîncepători" ? "neîncepători" : option;
 }
 
-function describeDate(date) {
+function describeDate(date, format = {}) {
     const text = new Date(`${date}T00:00:00Z`).toLocaleDateString("ro", {
         timeZone: "UTC",
         weekday: "long",
         day: "numeric",
         month: "long",
         year: "numeric",
+        ...format,
     });
     return text[0].toUpperCase() + text.slice(1);
 }
@@ -169,6 +206,11 @@ function currentMoment() {
     const [date, time] = new Date().toLocaleString("sv", { timeZone })
         .split(" ");
     return { date, time };
+}
+
+function isNowOn(date) {
+    const now = currentMoment();
+    return lesson => date === now.date && isDuring(lesson, now.time);
 }
 
 function isDuring(lesson, time) {
