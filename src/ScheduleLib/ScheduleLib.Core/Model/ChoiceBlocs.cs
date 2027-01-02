@@ -53,8 +53,8 @@ public readonly record struct LessonChoice(ChoiceBloc Bloc, Alternative Option)
 public static class ChoiceBlocHelper
 {
     /// <summary>
-    /// A lesson alternative that names an option wins over the course, so teaching sections of one
-    /// course can be options of their own.
+    /// The alternative is tried first because teaching sections of one course can be options of their
+    /// own.
     /// </summary>
     public static LessonChoice? FindChoice(
         this ImmutableArray<ChoiceBloc> blocs,
@@ -99,11 +99,6 @@ public static class ChoiceBlocHelper
         return group.ChoiceBlocs.FindChoice(lesson.Course, lesson.Alternative);
     }
 
-    /// <summary>
-    /// A declared option already tells which students attend, so the specialization of its lessons
-    /// says nothing more about the group. It stays on the lesson as the label that the online
-    /// registry uses.
-    /// </summary>
     public static Specialization GivenChoice(this Specialization specialization, LessonChoice? choice)
     {
         if (choice is { IsDeclared: true })

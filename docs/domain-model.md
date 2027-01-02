@@ -30,9 +30,11 @@ Group
 
 ### Lesson targeting
 
-A lesson has at most one `SubGroup`, one `Specialization`, and one `Alternative`. These values form its Group partition.
+A lesson has at most one `SubGroup`, one `Specialization`, and one `Alternative`. These values are
+what the schedule source says about the lesson, and they form its Group partition. In a Group with
+declared [choice blocs](#choice-blocs), who attends also depends on the lesson's option.
 
-Examples:
+Examples in a Group without declared blocs:
 
 | SubGroup | Specialization | Alternative | Meaning |
 |---|---|---|---|
@@ -44,6 +46,10 @@ Examples:
 | I | GA2D | All | Numeric subgroup I within GA2D |
 | All | All | A1 | Elective alternative A1 |
 | I | CV | A1 | Numeric subgroup I within CV taking alternative A1 |
+
+If the Group declares A1 as an option, the last lesson targets numeric subgroup I of everyone who
+takes A1, whatever their specialization. If the Group declares the course of the first lesson as an
+option of an open bloc, only the students who take that option attend.
 
 Two subgroup annotations on one lesson are invalid. For example, `începători-I` is invalid because both values occupy the subgroup part of the lesson split. A generated student schedule may still select both `începători` and `I`; it combines the separate lessons for those values.
 
