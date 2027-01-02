@@ -35,6 +35,10 @@ public sealed partial class GenerateIcsCalendarsTaskHandler
         public Action<string>? ReportOmission { get; init; }
     }
 
+    private readonly record struct GroupCalendars(
+        Accessor<Group, GroupId> Group,
+        ImmutableArray<NamedGroupCombination> Combinations);
+
     public void Run(RunParams p)
     {
         RunAsync(p)
@@ -48,7 +52,11 @@ public sealed partial class GenerateIcsCalendarsTaskHandler
         var semester = _studyYearOptions.Value.Semester;
         var partitionInfoByGroup = _schedule.GetGroupPartitionInfo(_specializationRegistry);
 
-        foreach (var g in _schedule.EnumerateGroups())
+        // Every name is known to be unique before the first file is written.
+        var groupCalendars = _schedule.EnumerateGroups()
+            .Select(NameCalendars)
+            .ToArray();
+        foreach (var (g, combinations) in groupCalendars)
         {
             var calendarName = GroupCalendarName(g.Item, semester);
 
@@ -61,12 +69,13 @@ public sealed partial class GenerateIcsCalendarsTaskHandler
                     OneOfGroupIds = [g.Id],
                 });
 
-            foreach (var (combination, fileName) in partitionInfoByGroup[g.Id].NameCombinations(groupName))
+            foreach (var (combination, fileName) in combinations)
             {
+                var filter = combination.ToGroupFilter(g.Id);
                 await WriteGroupCalendar(
                     fileName: $"{fileName}.ics",
                     calendarName: calendarName,
-                    combination.ToGroupFilter(g.Id));
+                    filter);
             }
         }
 
@@ -91,6 +100,12 @@ public sealed partial class GenerateIcsCalendarsTaskHandler
                 });
         }
         return;
+
+        GroupCalendars NameCalendars(Accessor<Group, GroupId> g)
+        {
+            var combinations = partitionInfoByGroup[g.Id].NameCombinations(g.Item.Name);
+            return new(g, combinations);
+        }
 
         async Task WriteGroupCalendar(
             string fileName,
