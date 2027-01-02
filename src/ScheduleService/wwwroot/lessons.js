@@ -1,0 +1,186 @@
+const timeZone = "Europe/Chisinau";
+
+const dayNames = {
+    monday: "Luni",
+    tuesday: "Marți",
+    wednesday: "Miercuri",
+    thursday: "Joi",
+    friday: "Vineri",
+    saturday: "Sâmbătă",
+    sunday: "Duminică",
+};
+
+const typeNames = {
+    lab: "laborator",
+    seminar: "seminar",
+    curs: "curs",
+    prelegere: "curs",
+    exam: "examen",
+    consultation: "consultație",
+};
+
+const parityNames = {
+    oddWeek: "săptămâna impară",
+    evenWeek: "săptămâna pară",
+};
+
+const emptyDays = {
+    teaching: "Nu sunt lecții în această zi.",
+    examSession: "Nu sunt examene în această zi.",
+    holiday: "Zi liberă.",
+    outsideSemester: "Ziua nu este în perioada de studii.",
+};
+
+export function renderDay(answer, state) {
+    const title = [describeDate(answer.date), parityNames[answer.weekParity]].filter(Boolean)
+        .join(", ");
+    if (answer.lessons.length === 0) {
+        return {
+            message: `${title}. ${emptyDays[answer.status]}`,
+            sections: [],
+        };
+    }
+    const now = currentMoment();
+    const isNow = lesson => answer.date === now.date && isDuring(lesson, now.time);
+    return {
+        message: "",
+        sections: [createSection(title, answer.lessons, state, isNow)],
+    };
+}
+
+/** Day groups have the same lessons each week, and part-time groups have a date for each one. */
+export function renderTimetable(lessons, state) {
+    const weekly = Object.keys(dayNames).map(day => ({
+        title: dayNames[day],
+        lessons: lessons.filter(lesson => lesson.date === null && lesson.day === day),
+    }));
+    const dated = groupByDate(lessons.filter(lesson => lesson.date !== null));
+    return {
+        message: lessons.length === 0 ? "Nu sunt lecții." : "",
+        sections: createSections([...weekly, ...dated], state),
+    };
+}
+
+export function renderExams(exams, state) {
+    return {
+        message: exams.length === 0 ? "Nu sunt examene publicate." : "",
+        sections: createSections(groupByDate(exams), state),
+    };
+}
+
+export function nameOption(option) {
+    return option === "nuîncepători" ? "neîncepători" : option;
+}
+
+function describeDate(date) {
+    const text = new Date(`${date}T00:00:00Z`).toLocaleDateString("ro", {
+        timeZone: "UTC",
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+    });
+    return text[0].toUpperCase() + text.slice(1);
+}
+
+export function describeStatus(status) {
+    const changed = new Date(status.changedAt).toLocaleString("ro", {
+        timeZone,
+        dateStyle: "long",
+        timeStyle: "short",
+    });
+    const problems = status.problems.length === 0
+        ? ""
+        : " O parte din orarul oficial nu a putut fi citită, așa că verifică și acolo.";
+    return `Ultima modificare a orarului: ${changed}.${problems}`;
+}
+
+function groupByDate(lessons) {
+    const dates = Map.groupBy(lessons, lesson => lesson.date);
+    return [...dates].map(([date, lessonsOfDate]) => ({
+        title: describeDate(date),
+        lessons: lessonsOfDate,
+    }));
+}
+
+function createSections(groups, state) {
+    return groups.filter(group => group.lessons.length > 0)
+        .map(group => createSection(group.title, group.lessons, state));
+}
+
+function createSection(title, lessons, state, isHighlighted = () => false) {
+    const list = createElement("ul", "lessons");
+    list.append(...lessons.map(lesson => createLesson(lesson, state, isHighlighted(lesson))));
+    const section = createElement("section");
+    section.append(createElement("h2", "", title), list);
+    return section;
+}
+
+function createLesson(lesson, state, isHighlighted) {
+    const time = createElement("div", "time", shortTime(lesson.start));
+    if (lesson.end !== null) {
+        time.append(createElement("small", "", shortTime(lesson.end)));
+    }
+
+    const type = typeNames[lesson.type];
+    const kind = [type, parityNames[lesson.parity], ...describeAttendance(lesson, state)];
+    const place = [lesson.room, lesson.teachers.join(", ")];
+    const text = createElement("div");
+    text.append(
+        createElement("div", "course", lesson.course),
+        createElement("div", "details", joinKnown(kind)),
+        createElement("div", "details", joinKnown(place)));
+
+    const item = createElement("li", isHighlighted ? "lesson now" : "lesson");
+    item.append(time, text);
+    return item;
+}
+
+/** A group wants to know which part of it attends, and a teacher which groups do. */
+function describeAttendance(lesson, state) {
+    const parts = state.group === ""
+        ? lesson.attendance.map(part => joinKnown([part.group, describeOptions(part, lesson)], " "))
+        : lesson.attendance.filter(part => part.group === state.group)
+            .map(part => describeOptions(part, lesson));
+    return [[...new Set(parts)].filter(Boolean).join(", ")];
+}
+
+function describeOptions(part, lesson) {
+    return part.options.map(({ choice, option }) => {
+        // An optional subject is already the name of the lesson.
+        return option === lesson.course
+            ? choice
+            : `${choice}: ${nameOption(option)}`;
+    })
+        .join(", ");
+}
+
+function joinKnown(parts, separator = " · ") {
+    return parts.filter(Boolean)
+        .join(separator);
+}
+
+function shortTime(time) {
+    return time.slice(0, 5);
+}
+
+function currentMoment() {
+    // Sweden writes dates the way the API does.
+    const [date, time] = new Date().toLocaleString("sv", { timeZone })
+        .split(" ");
+    return { date, time };
+}
+
+function isDuring(lesson, time) {
+    if (lesson.end === null) {
+        return false;
+    }
+    return lesson.start <= time && time < lesson.end;
+}
+
+function createElement(name, className = "", text = "") {
+    const element = document.createElement(name);
+    element.className = className;
+    element.textContent = text;
+    return element;
+}

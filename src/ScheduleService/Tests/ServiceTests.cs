@@ -48,6 +48,23 @@ public sealed class ServiceTests : IDisposable
         Assert.Contains(group.Choices, choice => choice.Options.Contains("Securitatea rețelelor"));
     }
 
+    [Theory]
+    [InlineData("/", "text/html")]
+    [InlineData("/style.css", "text/css")]
+    [InlineData("/app.js", "text/javascript")]
+    [InlineData("/state.js", "text/javascript")]
+    [InlineData("/lessons.js", "text/javascript")]
+    public async Task ServesTheWebPage(string path, string contentType)
+    {
+        await using var service = await StartAsync();
+
+        using var response = await service.Client.GetAsync(path);
+
+        Assert.Equal(expected: HttpStatusCode.OK, actual: response.StatusCode);
+        Assert.Equal(expected: contentType, actual: response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoCache);
+    }
+
     [Fact]
     public async Task OptionsLeaveOutTheOtherOptionalSubjects()
     {

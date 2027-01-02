@@ -96,6 +96,7 @@ internal static class ServiceSetup
         app.UseTrustedProxies(options.TrustedProxies);
         app.UseExceptionHandler();
         app.UseStatusCodePages();
+        app.UseWebPage();
         app.UseCors();
         app.UseRateLimiter();
 
@@ -116,6 +117,20 @@ internal static class ServiceSetup
             .AddEndpointFilter(AllowShortCachingAsync)
             .MapTimetable();
         api.MapWebhooks();
+    }
+
+    private static void UseWebPage(this WebApplication app)
+    {
+        app.UseDefaultFiles();
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            // Browsers ask whether a file has changed, so that all files are of the same version.
+            OnPrepareResponse = context =>
+            {
+                var headers = context.Context.Response.Headers;
+                headers.CacheControl = "no-cache";
+            },
+        });
     }
 
     private static async ValueTask<object?> AllowShortCachingAsync(
