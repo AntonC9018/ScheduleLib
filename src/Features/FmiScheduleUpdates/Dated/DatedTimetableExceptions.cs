@@ -4,7 +4,7 @@ namespace FmiScheduleUpdates;
 public abstract class DatedTimetableException(string message) : FormatException(message);
 
 public sealed class PartTimeSheetWithoutGroupsException()
-    : DatedTimetableException("The workbook has no row of groups.");
+    : DatedTimetableException("The sheet has no row of groups.");
 
 public sealed class DatedRowWithoutDayException()
     : DatedTimetableException("There is a lesson in a row without a day.");

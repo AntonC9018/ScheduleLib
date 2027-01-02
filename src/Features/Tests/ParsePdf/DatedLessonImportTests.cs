@@ -48,6 +48,21 @@ public sealed class DatedLessonImportTests
     }
 
     [Fact]
+    public void ASheetWithoutGroupsDoesNotHideTheOthers()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = Algebra;
+            var notes = sheet.Workbook.AddWorksheet("note", position: 1);
+            notes.Cell("A1").Value = "Orarul poate fi modificat";
+        });
+
+        Assert.Single(imported.Lessons);
+        var unread = Assert.Single(imported.Unread);
+        Assert.Equal(expected: "the sheet 'note'", actual: unread.Place);
+    }
+
+    [Fact]
     public void ALessonCanHaveATimeOfItsOwn()
     {
         var imported = Import(sheet =>

@@ -25,13 +25,29 @@ internal sealed partial class PartTimeSheetReader(DayLabel days, UnreadEntries u
         [
             .. workbook.Worksheets
                 .Where(sheet => sheet.Visibility == XLWorksheetVisibility.Visible)
-                .SelectMany(reader.ReadSheet),
+                .SelectMany(sheet => reader.ReadSheet(sheet)),
         ];
     }
 
     private readonly record struct GroupColumn(int Number, string Name);
 
-    private IEnumerable<DatedCell> ReadSheet(IXLWorksheet sheet)
+    private ImmutableArray<DatedCell> ReadSheet(IXLWorksheet sheet)
+    {
+        try
+        {
+            return [.. ReadLessons(sheet)];
+        }
+        catch (PartTimeSheetWithoutGroupsException e)
+        {
+            unread.Add(
+                place: $"the sheet '{sheet.Name}'",
+                text: "",
+                reason: e);
+            return [];
+        }
+    }
+
+    private IEnumerable<DatedCell> ReadLessons(IXLWorksheet sheet)
     {
         var header = sheet.RowsUsed()
             .FirstOrDefault(row => FindGroups(row).Any());
