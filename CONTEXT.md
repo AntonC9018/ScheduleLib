@@ -17,7 +17,7 @@ A named study-track partition within a Group, separate from its subgroups.
 _Avoid_: Specialty, specialization subgroup
 
 **Choice bloc**:
-A choice package defined by one curriculum-plan version for one program, attendance mode, and semester. A student selects exactly one of its curriculum options; the selected option then becomes compulsory for that student. Its ordinal is local to that semester and plan.
+A choice package defined by one curriculum-plan version for one program, attendance mode, and semester. A student selects exactly one of its curriculum options, or declines the bloc when it is optional; the selected option then becomes compulsory for that student. Its ordinal is local to that semester and plan.
 _Avoid_: Specialization, parallel set, year-wide bloc
 
 **Curriculum option**:
