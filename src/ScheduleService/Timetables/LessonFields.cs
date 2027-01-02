@@ -8,14 +8,18 @@ internal static class LessonFields
     private sealed record Field(string Name, Func<TimetableLesson, string> Read);
 
     private const string Attendance = "attendance";
+    private const string Slot = "slot";
+    private const string Start = "start";
+    private const string End = "end";
+    private static readonly ImmutableArray<string> TimeOfDay = [Slot, Start, End];
 
     private static readonly ImmutableArray<Field> Fields =
     [
         new("date", lesson => $"{lesson.Date:O}"),
         new("day", lesson => $"{lesson.Day}"),
-        new("slot", lesson => $"{lesson.Slot}"),
-        new("start", lesson => $"{lesson.Start:O}"),
-        new("end", lesson => $"{lesson.End:O}"),
+        new(Slot, lesson => $"{lesson.Slot}"),
+        new(Start, lesson => $"{lesson.Start:O}"),
+        new(End, lesson => $"{lesson.End:O}"),
         new("parity", lesson => $"{lesson.Parity}"),
         new("course", lesson => lesson.Course),
         new("type", lesson => $"{lesson.Type}"),
@@ -28,6 +32,18 @@ internal static class LessonFields
     {
         return Fields.Where(field => field.Read(before) != field.Read(after))
             .Select(field => field.Name);
+    }
+
+    /// <summary>
+    /// How many things changed for the students. Another slot changes the start and the end too, but
+    /// it is one change.
+    /// </summary>
+    public static int CountChanges(TimetableLesson before, TimetableLesson after)
+    {
+        return Differences(before: before, after: after)
+            .Select(name => TimeOfDay.Contains(name) ? Start : name)
+            .Distinct()
+            .Count();
     }
 
     public static string Describe(TimetableLesson lesson)

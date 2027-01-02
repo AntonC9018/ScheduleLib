@@ -4,24 +4,38 @@ using Microsoft.Extensions.Options;
 namespace ScheduleService.Updates;
 
 /// <summary>How the last checks of the website went.</summary>
+/// <param name="LastCheckedAt">Null before the first check.</param>
+/// <param name="LastSucceededAt">Null before the first success.</param>
+/// <param name="Problems">What the last successful check couldn't get or read.</param>
+public sealed record RefreshSummary(
+    DateTimeOffset? LastCheckedAt,
+    DateTimeOffset? LastSucceededAt,
+    ImmutableArray<string> Problems);
+
+/// <summary>Requests read the summary while the refresh service replaces it.</summary>
 public sealed class RefreshStatus
 {
-    public DateTimeOffset? LastCheckedAt { get; private set; }
-    public DateTimeOffset? LastSucceededAt { get; private set; }
+    private volatile RefreshSummary _current = new(
+        LastCheckedAt: null,
+        LastSucceededAt: null,
+        Problems: []);
 
-    /// <summary>What the last successful check couldn't get or read.</summary>
-    public ImmutableArray<string> Problems { get; private set; } = [];
+    public RefreshSummary Current => _current;
 
     public void RecordSuccess(DateTimeOffset at, ImmutableArray<string> problems)
     {
-        Problems = problems;
-        LastCheckedAt = at;
-        LastSucceededAt = at;
+        _current = new(
+            LastCheckedAt: at,
+            LastSucceededAt: at,
+            problems);
     }
 
     public void RecordFailure(DateTimeOffset at)
     {
-        LastCheckedAt = at;
+        _current = _current with
+        {
+            LastCheckedAt = at,
+        };
     }
 }
 

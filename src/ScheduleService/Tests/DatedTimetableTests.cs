@@ -25,11 +25,12 @@ public sealed class DatedTimetableTests : IDisposable
         var day = await service.GetAsync<DayAnswer>("/api/v1/lessons/on/2026-10-26?group=IAFR2602");
 
         Assert.Empty(status.Problems);
+        Assert.Null(day.WeekParity);
         var subgroups = Assert.Single(group.Choices);
         Assert.Equal(expected: "I, II", actual: string.Join(", ", subgroups.Options));
         var first = day.Lessons[0];
         Assert.Equal(expected: "HTML si CSS. de progr.", actual: first.Course);
-        Assert.Equal(expected: new(15, 0), actual: first.Start);
+        Assert.Equal(expected: new(hour: 15, minute: 0), actual: first.Start);
         Assert.Equal(expected: "J. Isac", actual: Assert.Single(first.Teachers));
         Assert.Equal(expected: "122/4", actual: first.Room);
         Assert.Equal(
@@ -81,7 +82,7 @@ public sealed class DatedTimetableTests : IDisposable
 
         var courses = week.Lessons.SelectMany(CoursesOfGroups)
             .ToHashSet();
-        var unknown = exams.Lessons.Where(exam => exam.Date >= new DateOnly(2026, 12, 15))
+        var unknown = exams.Lessons.Where(exam => exam.Date >= new DateOnly(year: 2026, month: 12, day: 15))
             .SelectMany(CoursesOfGroups)
             .Where(course => !course.Group.Contains("FR", StringComparison.Ordinal))
             .Where(course => !courses.Contains(course));
@@ -141,6 +142,12 @@ public sealed class DatedTimetableTests : IDisposable
             lessonCount = status.LessonCount;
         }
 
+        var unusedCopy = Path.Combine(
+            _data.Path,
+            path2: "sources",
+            path3: "of an older file");
+        await File.WriteAllTextAsync(path: unusedCopy, contents: "");
+
         var website = CreateWebsite();
         website.DatedContent = "<html>Sign in</html>"u8.ToArray();
         await using var restarted = new RunningService(_data.Path, website);
@@ -148,9 +155,10 @@ public sealed class DatedTimetableTests : IDisposable
         await restarted.WaitForCheckAsync();
 
         var later = await restarted.GetAsync<StatusAnswer>("/api/v1/status");
-        Assert.All(later.Problems, problem => Assert.EndsWith("the last copy is used.", problem));
+        Assert.All(later.Problems, problem => Assert.EndsWith(expectedEndString: "the last copy is used.", actualString: problem));
         Assert.Equal(expected: 4, actual: later.Problems.Length);
         Assert.Equal(expected: lessonCount, actual: later.LessonCount);
+        Assert.False(File.Exists(unusedCopy));
     }
 
     [Theory]
@@ -161,7 +169,8 @@ public sealed class DatedTimetableTests : IDisposable
     {
         await using var service = await StartAsync();
         var expected = new List<string>();
-        for (var date = new DateOnly(2026, 9, 1); date < new DateOnly(2027, 2, 1); date = date.AddDays(1))
+        var end = new DateOnly(year: 2027, month: 2, day: 1);
+        for (var date = new DateOnly(year: 2026, month: 9, day: 1); date < end; date = date.AddDays(1))
         {
             var day = await service.GetAsync<DayAnswer>($"/api/v1/lessons/on/{date:yyyy-MM-dd}?{selection}");
             if (!day.Lessons.IsEmpty)

@@ -52,28 +52,17 @@ public sealed record DaySchedule
         DateOnly date,
         AcademicCalendar calendar)
     {
-        bool isInTeachingPeriod = Includes(selection.TeachingPeriods);
-        var weekly = selection.FindWeekly(date.DayOfWeek)
-            .Where(lesson => Includes(selection.TeachingPeriodsOf(lesson)))
-            .Where(lesson => calendar.HasLesson(lesson.Lesson, date));
-        return new()
+        bool Includes(ImmutableArray<SemesterDateRange> periods)
         {
-            Date = date,
-            Status = FindStatus(),
-            WeekParity = isInTeachingPeriod
-                ? calendar.FindParity(date)
-                : null,
-            Lessons =
-            [
-                .. weekly.Concat(selection.FindDated(date))
-                    .OrderBy(lesson => lesson.Lesson.Start),
-            ],
-        };
+            return periods.Any(period => period.Contains(date));
+        }
+
+        bool IsTaught(IndexedLesson lesson) => Includes(selection.TeachingPeriodsOf(lesson));
 
         DayStatus FindStatus()
         {
             bool isHoliday = calendar.IsHoliday(date);
-            if (isInTeachingPeriod && !isHoliday)
+            if (Includes(selection.TeachingPeriods) && !isHoliday)
             {
                 return DayStatus.Teaching;
             }
@@ -90,9 +79,24 @@ public sealed record DaySchedule
             return DayStatus.OutsideSemester;
         }
 
-        bool Includes(ImmutableArray<SemesterDateRange> periods)
+        // Lessons with their own dates don't follow the parity of the week.
+        bool followsParity = selection.FindWeekly(day: null)
+            .Any(IsTaught);
+        var weekly = selection.FindWeekly(date.DayOfWeek)
+            .Where(IsTaught)
+            .Where(lesson => calendar.HasLesson(lesson.Lesson, date));
+        return new()
         {
-            return periods.Any(period => period.Contains(date));
-        }
+            Date = date,
+            Status = FindStatus(),
+            WeekParity = followsParity
+                ? calendar.FindParity(date)
+                : null,
+            Lessons =
+            [
+                .. weekly.Concat(selection.FindDated(date))
+                    .OrderBy(lesson => lesson.Lesson.Start),
+            ],
+        };
     }
 }

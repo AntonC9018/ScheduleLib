@@ -1,15 +1,12 @@
-using System.Collections.Immutable;
 using Microsoft.Extensions.Options;
 using ScheduleService.Timetables;
 
 namespace ScheduleService.Updates;
 
-/// <param name="Sources">The files that the timetable was read from.</param>
 /// <param name="Version">The version of the timetable.</param>
 /// <param name="ChangedAt">When the service first saw this version.</param>
 /// <param name="Timetable">The lessons.</param>
 public sealed record StoredTimetable(
-    ImmutableArray<SourceFile> Sources,
     string Version,
     DateTimeOffset ChangedAt,
     Timetable Timetable);

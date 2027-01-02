@@ -51,6 +51,7 @@ public sealed record GroupChoice(string Name, ImmutableArray<string> Options);
 public sealed record TimetableLesson
 {
     private static readonly TimeSpan UsualExamDuration = TimeSpan.FromHours(3);
+    private static readonly TimeOnly LastMinute = new(hour: 23, minute: 59);
 
     /// <summary>Stays the same when a new version of the timetable changes the lesson.</summary>
     public required string Id { get; init; }
@@ -82,7 +83,22 @@ public sealed record TimetableLesson
 
     /// <summary>For when something has to be assumed about an end that the timetable doesn't say.</summary>
     [JsonIgnore]
-    public TimeOnly LikelyEnd => End ?? Start.Add(UsualExamDuration);
+    public TimeOnly LikelyEnd
+    {
+        get
+        {
+            if (End is { } end)
+            {
+                return end;
+            }
+            var likely = Start.Add(UsualExamDuration, out int daysLater);
+            if (daysLater > 0)
+            {
+                return LastMinute;
+            }
+            return likely;
+        }
+    }
 
     [JsonIgnore]
     public bool IsExam => Type == LessonType.Exam;

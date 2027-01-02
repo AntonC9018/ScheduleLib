@@ -78,7 +78,8 @@ public sealed partial class SourceFiles(
             .ToList();
         var datedSources = new List<DatedSource>();
         var problems = new List<string>();
-        foreach (var requested in FindDated(selection))
+        RequestedFile[] allRequested = [.. FindDated(selection)];
+        foreach (var requested in allRequested)
         {
             var content = await DownloadOrReuseAsync(
                 requested,
@@ -94,6 +95,7 @@ public sealed partial class SourceFiles(
                 requested.Kind,
                 content));
         }
+        DeleteOtherCopies(allRequested);
         return new()
         {
             Selection = selection,
@@ -138,6 +140,19 @@ public sealed partial class SourceFiles(
         List<string> problems,
         CancellationToken cancellationToken)
     {
+        bool IsDownloadFailure(Exception e)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return false;
+            }
+            if (e is not (HttpRequestException or TaskCanceledException or UnexpectedFmiFileException))
+            {
+                return false;
+            }
+            return true;
+        }
+
         var copy = FindCopyPath(requested.Url);
         try
         {
@@ -160,18 +175,20 @@ public sealed partial class SourceFiles(
         }
         problems.Add($"{requested.Name}: can't be downloaded, so the last copy is used.");
         return await File.ReadAllBytesAsync(copy, cancellationToken);
+    }
 
-        bool IsDownloadFailure(Exception e)
+    private void DeleteOtherCopies(RequestedFile[] requested)
+    {
+        if (!Directory.Exists(_directory))
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return false;
-            }
-            if (e is not (HttpRequestException or TaskCanceledException or UnexpectedFmiFileException))
-            {
-                return false;
-            }
-            return true;
+            return;
+        }
+        var used = requested.Select(file => FindCopyPath(file.Url))
+            .ToHashSet();
+        foreach (var path in Directory.EnumerateFiles(_directory)
+                     .Where(path => !used.Contains(path)))
+        {
+            File.Delete(path);
         }
     }
 
@@ -181,7 +198,7 @@ public sealed partial class SourceFiles(
         {
             DatedSourceKind.PartTimeLessons => website.DownloadWorkbookAsync(requested.Url, cancellationToken),
             DatedSourceKind.Exams => website.DownloadPdfAsync(requested.Url, cancellationToken),
-            _ => throw new ArgumentOutOfRangeException(nameof(requested)),
+            _ => throw new UnsupportedDatedSourceKindException(requested.Kind),
         };
     }
 

@@ -89,18 +89,12 @@ public sealed partial class TimetableRefresher(
             imported,
             sources.Selection.Term,
             sources.Selection.Periods);
-        await ApplyAsync(
-            sources,
-            timetable,
-            cancellationToken);
+        await ApplyAsync(timetable, cancellationToken);
         var unread = imported.Unread.Select(entry => $"{entry.Source}, {entry.Place}: {entry.Reason}");
         return new(sources, [.. unread]);
     }
 
-    private async Task ApplyAsync(
-        TimetableSources sources,
-        Timetable timetable,
-        CancellationToken cancellationToken)
+    private async Task ApplyAsync(Timetable timetable, CancellationToken cancellationToken)
     {
         var previous = current.TryGet();
         if (previous is not null)
@@ -113,7 +107,6 @@ public sealed partial class TimetableRefresher(
             ? time.GetUtcNow()
             : previous!.ChangedAt;
         var updated = new StoredTimetable(
-            sources.Files,
             version,
             changedAt,
             timetable);

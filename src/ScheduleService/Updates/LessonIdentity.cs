@@ -6,7 +6,7 @@ namespace ScheduleService.Updates;
 /// <summary>
 /// Recognizes the lessons of one version of a timetable in the next, so they keep their ids. A
 /// lesson that moved to another time, room or teacher is the same lesson. Where a lesson stands
-/// in the timetable doesn't matter.
+/// in the timetable doesn't matter. A weekly lesson never becomes one with a date.
 /// </summary>
 public static class LessonIdentity
 {
@@ -21,7 +21,7 @@ public static class LessonIdentity
         var matching = new Matching(before: before.Lessons, after: after.Lessons);
         matching.PairUnchanged();
         matching.Pair(SameStudents);
-        matching.Pair(lesson => $"{lesson.Course}|{lesson.Type}");
+        matching.Pair(lesson => $"{IsWeekly(lesson)}|{lesson.Course}|{lesson.Type}");
         matching.Pair(lesson => $"{lesson.Course}|{lesson.Date}|{lesson.Day}|{lesson.Start}");
 
         var newIds = new LessonIds(after.Term, taken: before.Lessons.Select(lesson => lesson.Id));
@@ -45,8 +45,11 @@ public static class LessonIdentity
 
     private static string SameStudents(TimetableLesson lesson)
     {
-        return $"{lesson.Course}|{lesson.Type}|{LessonFields.DescribeAttendance(lesson)}";
+        var attendance = LessonFields.DescribeAttendance(lesson);
+        return $"{IsWeekly(lesson)}|{lesson.Course}|{lesson.Type}|{attendance}";
     }
+
+    private static bool IsWeekly(TimetableLesson lesson) => lesson.Date is null;
 
     private sealed class Matching(
         ImmutableArray<TimetableLesson> before,
@@ -64,10 +67,23 @@ public static class LessonIdentity
                 .ToDictionary(
                     keySelector: same => same.Key,
                     elementSelector: same => new Queue<TimetableLesson>(same));
+
+            TimetableLesson? TryTakeEarlier(TimetableLesson lesson)
+            {
+                if (!earlier.TryGetValue(LessonFields.Describe(lesson), out var same))
+                {
+                    return null;
+                }
+                if (!same.TryDequeue(out var unchanged))
+                {
+                    return null;
+                }
+                return unchanged;
+            }
+
             foreach (var lesson in after)
             {
-                if (earlier.TryGetValue(LessonFields.Describe(lesson), out var same)
-                    && same.TryDequeue(out var unchanged))
+                if (TryTakeEarlier(lesson) is { } unchanged)
                 {
                     Pair(before: unchanged, after: lesson);
                 }
@@ -76,7 +92,7 @@ public static class LessonIdentity
 
         /// <summary>
         /// Lessons compete only with those that have the same key, which are few. The pairs with the
-        /// fewest differences win, and among them the ones that are closest in time.
+        /// fewest changes win, and among them the ones that are closest in time.
         /// </summary>
         public void Pair(Func<TimetableLesson, string> key)
         {
@@ -86,7 +102,7 @@ public static class LessonIdentity
                     innerKeySelector: key,
                     CreateCandidate)
                 .Where(pair => LessonFields.ShareGroup(before: pair.Before, after: pair.After))
-                .OrderBy(pair => pair.Differences)
+                .OrderBy(pair => pair.Changes)
                 .ThenBy(pair => pair.Distance)
                 .ThenBy(pair => LessonFields.Describe(pair.Before), StringComparer.Ordinal)
                 .ThenBy(pair => LessonFields.Describe(pair.After), StringComparer.Ordinal)
@@ -110,14 +126,13 @@ public static class LessonIdentity
 
         private static Candidate CreateCandidate(TimetableLesson before, TimetableLesson after)
         {
-            int differences = LessonFields.Differences(before: before, after: after)
-                .Count();
+            int changes = LessonFields.CountChanges(before: before, after: after);
             var timeBefore = TimeOf(before);
             var timeAfter = TimeOf(after);
             return new(
                 Before: before,
                 After: after,
-                differences,
+                changes,
                 Distance: (timeBefore - timeAfter).Duration());
         }
 
@@ -131,6 +146,6 @@ public static class LessonIdentity
     private readonly record struct Candidate(
         TimetableLesson Before,
         TimetableLesson After,
-        int Differences,
+        int Changes,
         TimeSpan Distance);
 }
