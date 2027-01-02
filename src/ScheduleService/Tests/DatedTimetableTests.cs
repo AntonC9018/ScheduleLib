@@ -43,7 +43,10 @@ public sealed class DatedTimetableTests : IDisposable
         await using var service = await StartAsync();
 
         var all = await service.GetAsync<LessonsAnswer>("/api/v1/exams?group=DJ2603");
-        var romanian = await service.GetAsync<LessonsAnswer>("/api/v1/exams?group=DJ2603&option=ro");
+        var beginner = await service.GetAsync<LessonsAnswer>(
+            "/api/v1/exams?group=DJ2603&option=ro&option=începători");
+        var advanced = await service.GetAsync<LessonsAnswer>(
+            "/api/v1/exams?group=DJ2603&option=ro&option=nuîncepători");
 
         Assert.All(all.Lessons, exam => Assert.Equal(expected: LessonType.Exam, actual: exam.Type));
         Assert.Equal(
@@ -56,14 +59,15 @@ public sealed class DatedTimetableTests : IDisposable
                 "12-27 08:00 Proiectarea jocurilor video",
                 "12-30 08:00 Fundamentele programării",
             ],
-            actual: romanian.Lessons.Where(exam => !IsForBeginners(exam))
-                .Select(exam => $"{exam.Date:MM-dd} {exam.Start:HH:mm} {exam.Course}"));
-        Assert.Contains(all.Lessons, exam => !romanian.Lessons.Contains(exam, SameId.Instance));
+            actual: Describe(advanced));
+        Assert.Equal(
+            expected: ["12-15 08:00 Limba straina", .. Describe(advanced).Skip(1)],
+            actual: Describe(beginner));
+        Assert.Contains(all.Lessons, exam => !advanced.Lessons.Contains(exam, SameId.Instance));
 
-        static bool IsForBeginners(TimetableLesson exam)
+        static IEnumerable<string> Describe(LessonsAnswer exams)
         {
-            return exam.Attendance.Any(attendance =>
-                attendance.Options.Any(option => option.Option == SpecialSubGroups.Beginners.Value));
+            return exams.Lessons.Select(exam => $"{exam.Date:MM-dd} {exam.Start:HH:mm} {exam.Course}");
         }
     }
 
@@ -101,10 +105,15 @@ public sealed class DatedTimetableTests : IDisposable
         var status = await service.GetAsync<StatusAnswer>("/api/v1/status");
         var week = await service.GetAsync<LessonsAnswer>("/api/v1/lessons?group=I2401");
         var exams = await service.GetAsync<LessonsAnswer>("/api/v1/exams?group=I2401");
+        var examsOfStudent = await service.GetAsync<LessonsAnswer>(
+            "/api/v1/exams?group=I2401&option=Dezvoltarea aplicațiilor mobile");
 
         Assert.Empty(status.Problems);
         Assert.Empty(week.Lessons);
         Assert.NotEmpty(exams.Lessons);
+        Assert.Equal(
+            expected: exams.Lessons.Select(exam => exam.Id),
+            actual: examsOfStudent.Lessons.Select(exam => exam.Id));
     }
 
     [Fact]

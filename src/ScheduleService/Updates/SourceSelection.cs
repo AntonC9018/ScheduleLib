@@ -79,19 +79,6 @@ public sealed record SourceSelection
     public static SourceSelection Select(FmiSchedulePage page, DateOnly today)
     {
         var selected = SelectTerm(page, today);
-        return new()
-        {
-            Term = selected.Term,
-            PeriodStart = selected.Start,
-            Lessons = [.. page.Lessons.Where(link => IsInSelectedTerm(link.TeachingDates))],
-            LessonsOfOtherSemester =
-            [
-                .. page.Lessons.Where(link => !IsInSelectedTerm(link.TeachingDates))
-                    .Where(link => IsInSelectedYear(link.TeachingDates)),
-            ],
-            PartTimeLessons = [.. page.PartTimeLessons.Where(link => IsInSelectedYear(link.Dates))],
-            Exams = [.. page.Exams.Where(link => IsInSelectedYear(link.Dates))],
-        };
 
         bool IsInSelectedTerm(FmiDateRange? dates)
         {
@@ -118,6 +105,20 @@ public sealed record SourceSelection
             }
             return true;
         }
+
+        return new()
+        {
+            Term = selected.Term,
+            PeriodStart = selected.Start,
+            Lessons = [.. page.Lessons.Where(link => IsInSelectedTerm(link.TeachingDates))],
+            LessonsOfOtherSemester =
+            [
+                .. page.Lessons.Where(link => !IsInSelectedTerm(link.TeachingDates))
+                    .Where(link => IsInSelectedYear(link.TeachingDates)),
+            ],
+            PartTimeLessons = [.. page.PartTimeLessons.Where(link => IsInSelectedYear(link.Dates))],
+            Exams = [.. page.Exams.Where(link => IsInSelectedYear(link.Dates))],
+        };
     }
 
     private static PublishedTerm SelectTerm(FmiSchedulePage page, DateOnly today)
@@ -125,7 +126,7 @@ public sealed record SourceSelection
         var examDates = page.Exams.Select(link => link.Dates)
             .OfType<FmiDateRange>()
             .ToLookup(
-                keySelector: dates => Term.Of(dates.Start),
+                keySelector: dates => Term.OfExams(dates.Start),
                 elementSelector: dates => dates);
         var terms = page.Lessons.Select(link => link.TeachingDates)
             .OfType<FmiDateRange>()

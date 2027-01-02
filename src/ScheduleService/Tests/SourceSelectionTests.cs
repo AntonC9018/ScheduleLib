@@ -1,3 +1,4 @@
+using System.Globalization;
 using FmiWebsiteInterop;
 using ScheduleLib.Dates;
 using ScheduleService.Timetables;
@@ -155,6 +156,24 @@ public sealed class SourceSelectionTests
 
         Assert.Equal(expected: new Term(2026, Semester.Sem1), actual: duringExams.Term);
         Assert.Equal(expected: new Term(2026, Semester.Sem2), actual: afterExams.Term);
+    }
+
+    [Theory]
+    [InlineData("2027-01-04")]
+    [InlineData("2027-02-08")]
+    public void ExamsAfterTheNewYearBelongToTheAutumnSemester(string start)
+    {
+        var examStart = DateOnly.Parse(start, CultureInfo.InvariantCulture);
+        var page = new FmiSchedulePage
+        {
+            Lessons = CreatePage(Autumn, Autumn, Spring).Lessons,
+            PartTimeLessons = [],
+            Exams = [CreateTimetable("exams.pdf", new(examStart, examStart.AddDays(20)))],
+        };
+
+        var selection = SourceSelection.Select(page, examStart.AddDays(10));
+
+        Assert.Equal(expected: new Term(2026, Semester.Sem1), actual: selection.Term);
     }
 
     [Fact]

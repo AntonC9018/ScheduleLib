@@ -14,6 +14,26 @@ public sealed class UnknownTeacherException(string teacher)
     public string Teacher { get; } = teacher;
 }
 
+public sealed class AmbiguousGroupException : RequestException
+{
+    public AmbiguousGroupException(string group, IEnumerable<string> candidates)
+        : this(group, [.. candidates])
+    {
+    }
+
+    private AmbiguousGroupException(string group, ImmutableArray<string> candidates)
+        : base(
+            $"Several groups match '{group}': {string.Join(", ", candidates)}.",
+            StatusCodes.Status400BadRequest)
+    {
+        Group = group;
+        Candidates = candidates;
+    }
+
+    public string Group { get; }
+    public ImmutableArray<string> Candidates { get; }
+}
+
 public sealed class AmbiguousTeacherException : RequestException
 {
     public AmbiguousTeacherException(string teacher, IEnumerable<string> candidates)

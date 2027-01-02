@@ -62,7 +62,9 @@ public sealed class TimetableProjection
         var weekly = CreateWeeklyLessons();
         var dated = new DatedLessonProjection(_schedule, TeacherNames);
         var datedLessons = dated.CreateLessons(_datedLessons);
+        var exams = dated.CreateExams(_datedLessons, weekly);
         var observed = weekly.Concat(datedLessons)
+            .Concat(exams)
             .SelectMany(lesson => lesson.Attendance)
             .ToLookup(
                 keySelector: attendance => attendance.Group,
@@ -73,10 +75,6 @@ public sealed class TimetableProjection
                 .Select(group => CreateGroup(group.Id, observed[group.Item.Name]))
                 .OrderBy(group => group.Name, StringComparer.Ordinal),
         ];
-        var exams = dated.CreateExams(
-            _datedLessons,
-            groups,
-            weekly);
         return new()
         {
             Term = _term,
@@ -169,8 +167,7 @@ public sealed class TimetableProjection
         var options = ImmutableArray.CreateBuilder<SelectedOption>();
         if (lesson.SubGroup != SubGroup.All)
         {
-            var choiceName = SubGroupChoice.NameFor(lesson.SubGroup);
-            options.Add(new(Choice: choiceName, Option: lesson.SubGroup.Value!));
+            options.Add(SubGroupChoice.Select(lesson.SubGroup));
         }
 
         var partition = _partitions[groupId];
@@ -218,13 +215,13 @@ public sealed class TimetableProjection
             Choices = [.. partitions, .. blocs],
         };
 
-        static StudentChoice CreateOpenChoice(OpenChoice open)
+        static GroupChoice CreateOpenChoice(OpenChoice open)
         {
             var options = open.Options.Select(option => option.Value!);
             return new(open.Name, [.. options]);
         }
 
-        static StudentChoice CreatePartition(IGrouping<string, string> choice)
+        static GroupChoice CreatePartition(IGrouping<string, string> choice)
         {
             var options = SubGroupChoice.OptionsOf(choice: choice.Key, observed: choice);
             return new(choice.Key, options);
@@ -316,7 +313,12 @@ internal static class SubGroupChoice
     private const string Proficiency = "Nivel";
     private const string Other = "Altă subgrupă";
 
-    public static string NameFor(SubGroup subGroup)
+    public static SelectedOption Select(SubGroup subGroup)
+    {
+        return new(Choice: NameFor(subGroup), Option: subGroup.Value!);
+    }
+
+    private static string NameFor(SubGroup subGroup)
     {
         if (NumberHelper.FromRoman(subGroup.Value) is not null)
         {

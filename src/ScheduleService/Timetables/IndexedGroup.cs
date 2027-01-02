@@ -11,6 +11,7 @@ public sealed class IndexedGroup
 {
     private const int MaxOptions = 64;
     private readonly Dictionary<SelectedOption, OptionBit> _bits = new();
+    private readonly ILookup<string, OptionBit> _bitsByKey;
 
     public IndexedGroup(TimetableGroup group, IEnumerable<IndexedLesson> lessons)
     {
@@ -29,11 +30,24 @@ public sealed class IndexedGroup
                 _bits.Add(option, bit);
             }
         }
-        Lessons = new(lessons.Select(Index), lesson => lesson.Lesson.Lesson);
+        _bitsByKey = _bits.ToLookup(
+            keySelector: pair => LookupKey.Of(pair.Key.Option),
+            elementSelector: pair => pair.Value);
+
+        var indexed = lessons.Select(Index)
+            .ToArray();
+        Lessons = new(indexed, lesson => lesson.Lesson.Lesson);
+        HasTeaching = indexed.Any(lesson => !lesson.Lesson.Lesson.IsExam);
     }
 
     public TimetableGroup Group { get; }
     public LessonSchedule<GroupLesson> Lessons { get; }
+
+    /// <summary>
+    /// False between the semesters, when only the exams of the group are published. The timetable
+    /// doesn't say then which options its students have.
+    /// </summary>
+    public bool HasTeaching { get; }
 
     /// <summary>Whether the group has weekly lessons that can't be put on dates.</summary>
     public bool LacksTeachingDates => Group.TeachingPeriods.IsEmpty && !Lessons.Weekly.Week.IsEmpty;
@@ -52,7 +66,9 @@ public sealed class IndexedGroup
 
     /// <param name="options">
     /// Options of any choices. An option that several choices have counts for each of them, and
-    /// several options of one choice include the lessons of all of them.
+    /// several options of one choice include the lessons of all of them. While the group has no
+    /// teaching, the options that it doesn't have are left out, so that the address which a student
+    /// saved in the semester works for its exams too.
     /// </param>
     public GroupSelection Select(IReadOnlyCollection<string> options)
     {
@@ -60,14 +76,11 @@ public sealed class IndexedGroup
         foreach (var option in options)
         {
             var key = LookupKey.Of(option);
-            var matches = _bits.Where(pair => LookupKey.Of(pair.Key.Option) == key)
-                .Select(pair => pair.Value)
-                .ToArray();
-            if (matches.Length == 0)
+            if (HasTeaching && !_bitsByKey.Contains(key))
             {
                 throw new UnknownOptionException(option, Group);
             }
-            foreach (var match in matches)
+            foreach (var match in _bitsByKey[key])
             {
                 selected[match.Choice] |= match.Bit;
             }
@@ -118,7 +131,7 @@ public sealed class GroupSelection
         {
             return Group.Group.Choices.SelectMany(FindSelected);
 
-            IEnumerable<string> FindSelected(StudentChoice choice, int choiceIndex)
+            IEnumerable<string> FindSelected(GroupChoice choice, int choiceIndex)
             {
                 var selected = _selected[choiceIndex];
                 return choice.Options.Where((_, optionIndex) => (selected & IndexedGroup.MaskOf(optionIndex)) != 0);

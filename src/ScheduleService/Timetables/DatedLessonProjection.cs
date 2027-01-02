@@ -17,14 +17,12 @@ internal sealed class DatedLessonProjection(
     }
 
     /// <param name="lessons">All lessons with dates.</param>
-    /// <param name="groups">The groups with the choices that their lessons show.</param>
-    /// <param name="weekly">Their weekly lessons, which say what the options of a course are.</param>
+    /// <param name="weekly">The weekly lessons, which say what the options of a course are.</param>
     public ImmutableArray<TimetableLesson> CreateExams(
         ImmutableArray<DatedLesson> lessons,
-        ImmutableArray<TimetableGroup> groups,
         ImmutableArray<TimetableLesson> weekly)
     {
-        var examAttendance = new ExamAttendance(groups, weekly);
+        var examAttendance = new ExamAttendance(weekly);
         return Create(
             lessons.Where(lesson => lesson.Type == LessonType.Exam),
             (course, attendance) => examAttendance.Of(course, CreateAttendance(attendance)));
@@ -83,29 +81,21 @@ internal sealed class DatedLessonProjection(
 
     private LessonAttendance CreateAttendance(DatedAttendance attendance)
     {
-        var group = schedule.Get(attendance.Group).Name;
-        if (attendance.SubGroup == SubGroup.All)
-        {
-            return new(group, Options: []);
-        }
-        var choice = SubGroupChoice.NameFor(attendance.SubGroup);
-        var option = new SelectedOption(Choice: choice, Option: attendance.SubGroup.Value!);
-        return new(group, [option]);
+        SubGroup[] stated = [attendance.SubGroup, attendance.Language];
+        var options = stated.Where(subGroup => subGroup != SubGroup.All)
+            .Select(SubGroupChoice.Select);
+        var group = schedule.Get(attendance.Group);
+        return new(group.Name, [.. options]);
     }
 }
 
 /// <summary>Finds which students of a group have an exam.</summary>
 internal sealed class ExamAttendance
 {
-    private readonly ImmutableHashSet<GroupChoice> _choices;
     private readonly ILookup<GroupCourse, LessonAttendance> _lessons;
 
-    public ExamAttendance(ImmutableArray<TimetableGroup> groups, ImmutableArray<TimetableLesson> weekly)
+    public ExamAttendance(ImmutableArray<TimetableLesson> weekly)
     {
-        var choices = groups.SelectMany(
-            collectionSelector: group => group.Choices,
-            resultSelector: (group, choice) => new GroupChoice(Group: group.Name, Choice: choice.Name));
-        _choices = [.. choices];
         _lessons = weekly
             .SelectMany(
                 collectionSelector: lesson => lesson.Attendance,
@@ -115,20 +105,16 @@ internal sealed class ExamAttendance
                 elementSelector: pair => pair.Attendance);
     }
 
-    private readonly record struct GroupChoice(string Group, string Choice);
-
     private readonly record struct GroupCourse(string Group, string Course);
 
     /// <param name="course">The course of the exam.</param>
     /// <param name="stated">What the exam timetable says about a group.</param>
     public IEnumerable<LessonAttendance> Of(string course, LessonAttendance stated)
     {
-        // A student couldn't say that they have an option which no lesson of the group mentions.
-        var options = stated.Options
-            .Where(option => _choices.Contains(new(Group: stated.Group, Choice: option.Choice)))
-            .ToImmutableArray();
         return FindOptionsOf(course: course, group: stated.Group)
-            .Select(optionsOfCourse => new LessonAttendance(stated.Group, [.. options, .. optionsOfCourse]));
+            .Select(optionsOfCourse => new LessonAttendance(
+                stated.Group,
+                [.. stated.Options, .. optionsOfCourse]));
     }
 
     /// <summary>
@@ -143,6 +129,16 @@ internal sealed class ExamAttendance
             return [[]];
         }
 
+        static bool HasOptionOf(LessonAttendance part, string choice)
+        {
+            return part.Options.Any(option => option.Choice == choice);
+        }
+
+        bool EveryoneHasOptionOf(string choice)
+        {
+            return attendance.All(part => HasOptionOf(part, choice));
+        }
+
         var choices = attendance.SelectMany(part => part.Options)
             .Select(option => option.Choice)
             .Where(choice => !SubGroupChoice.IsSplit(choice))
@@ -150,16 +146,6 @@ internal sealed class ExamAttendance
             .ToHashSet();
         return attendance.Select(FindSharedOptions)
             .DistinctBy(options => string.Join('|', options));
-
-        bool EveryoneHasOptionOf(string choice)
-        {
-            return attendance.All(part => HasOptionOf(part, choice));
-        }
-
-        static bool HasOptionOf(LessonAttendance part, string choice)
-        {
-            return part.Options.Any(option => option.Choice == choice);
-        }
 
         ImmutableArray<SelectedOption> FindSharedOptions(LessonAttendance part)
         {

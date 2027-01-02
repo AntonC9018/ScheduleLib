@@ -35,14 +35,14 @@ public sealed record TimetableGroup
     /// <summary>Empty when the website has no exam dates for the group.</summary>
     public required ImmutableArray<SemesterDateRange> ExamPeriods { get; init; }
 
-    public required ImmutableArray<StudentChoice> Choices { get; init; }
+    public required ImmutableArray<GroupChoice> Choices { get; init; }
 }
 
 /// <summary>
 /// Something that students of a group decide on or are assigned to, such as an optional subject or a
-/// subgroup. A student has one of the options.
+/// subgroup. A student has at most one of the options.
 /// </summary>
-public sealed record StudentChoice(string Name, ImmutableArray<string> Options);
+public sealed record GroupChoice(string Name, ImmutableArray<string> Options);
 
 /// <summary>
 /// Everything that happens in one place at one time. Parts of it that the schedule tells apart only

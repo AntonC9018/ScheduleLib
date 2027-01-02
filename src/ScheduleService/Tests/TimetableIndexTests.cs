@@ -137,6 +137,33 @@ public sealed class TimetableIndexTests
     }
 
     [Fact]
+    public void NamesThatDifferOnlyInSpellingAreToldApart()
+    {
+        var timetable = ImportedFixture.FirstProjection;
+        var group = timetable.Groups[0] with
+        {
+            Name = "I2402",
+        };
+        var namesake = group with
+        {
+            Name = "I-2402",
+        };
+        var index = new TimetableIndex(timetable with
+        {
+            Groups = [group, namesake],
+            Teachers = ["A. Râșcanu", "A. Rașcanu"],
+            Lessons = [],
+        });
+
+        Assert.Equal(expected: "I-2402", actual: index.Group("I-2402").Group.Name);
+        Assert.Equal(expected: "A. Rașcanu", actual: index.Teacher("A. Rașcanu").Name);
+        var groups = Assert.Throws<AmbiguousGroupException>(() => index.Group("i 2402"));
+        Assert.Equal<string>(expected: ["I2402", "I-2402"], actual: groups.Candidates);
+        var teachers = Assert.Throws<AmbiguousTeacherException>(() => index.Teacher("a rascanu"));
+        Assert.Equal<string>(expected: ["A. Râșcanu", "A. Rașcanu"], actual: teachers.Candidates);
+    }
+
+    [Fact]
     public void UnknownNamesAreRejected()
     {
         Assert.Throws<UnknownGroupException>(() => _index.Group("nobody"));
