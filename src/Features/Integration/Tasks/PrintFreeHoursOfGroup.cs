@@ -20,8 +20,8 @@ public enum FreeHoursOccupancyMode
     /// alternative. A slot is free only when the group has no lesson in it at all.</summary>
     EveryLessonOccupies,
 
-    /// <summary>Lessons that target the whole group - <see cref="GroupPartitionKey.All"/>,
-    /// meaning subgroup, specialization and alternative are all unset - occupy their slot,
+    /// <summary>Lessons that target the whole group - subgroup and specialization are unset, and the
+    /// lesson isn't of an optional subject that only some students take - occupy their slot,
     /// plus lessons that carry the legacy <c>opțional</c> subgroup marker without a
     /// specialization, regardless of alternative. Other partitioned lessons do not occupy
     /// anything, so their slots are reported free.</summary>
@@ -70,6 +70,7 @@ public sealed partial class PrintFreeHoursOfGroupTaskHandler
         CancellationToken cancellationToken)
     {
         var sections = new List<FreeHoursSection>();
+        var openChoices = OpenChoices.Build(_schedule);
         foreach (var parity in new[]
                  {
                      Parity.EvenWeek,
@@ -89,6 +90,7 @@ public sealed partial class PrintFreeHoursOfGroupTaskHandler
                         group,
                         parity,
                         mode,
+                        openChoices,
                         lessons,
                         cancellationToken));
                 }
@@ -102,6 +104,7 @@ public sealed partial class PrintFreeHoursOfGroupTaskHandler
         string group,
         Parity parity,
         FreeHoursOccupancyMode mode,
+        OpenChoices openChoices,
         IEnumerable<WeeklyLessonAccessor> lessonSource,
         CancellationToken cancellationToken)
     {
@@ -111,6 +114,28 @@ public sealed partial class PrintFreeHoursOfGroupTaskHandler
             .Where(x => x.Item.Name == group)
             .Select(x => new GroupId(x.Index))
             .Single();
+
+        bool TargetsWholeGroup(WeeklyLessonAccessor x)
+        {
+            if (openChoices.SpecializationOf(groupId, x.Lesson) != Specialization.All)
+            {
+                return false;
+            }
+            if (x.Lesson.SubGroup == SpecialSubGroups.Optional)
+            {
+                return true;
+            }
+            if (x.Lesson.SubGroup != SubGroup.All)
+            {
+                return false;
+            }
+            if (openChoices.IsOptional(groupId, x.Lesson))
+            {
+                return false;
+            }
+            return true;
+        }
+
         var lessons = lessonSource
             .Where(x => x.Lesson.Groups.Contains(groupId) && x.Date.Parity.IsMatch(parity))
             .Where(x =>
@@ -120,18 +145,10 @@ public sealed partial class PrintFreeHoursOfGroupTaskHandler
                 {
                     return true;
                 }
-                var partition = x.Lesson.GroupPartitionKey;
-                if (partition == GroupPartitionKey.All)
+                if (TargetsWholeGroup(x))
                 {
                     return true;
                 }
-
-                if (partition.SubGroup == SpecialSubGroups.Optional
-                    && partition.Specialization == Specialization.All)
-                {
-                    return true;
-                }
-
                 return false;
             });
 

@@ -122,6 +122,20 @@ public static class ChoiceBlocHelper
 public readonly record struct OpenChoice(ChoiceBloc Bloc, ImmutableArray<Alternative> Options)
 {
     public string Name => Bloc.Name;
+
+    /// <summary>
+    /// Includes declared options that no lesson of the group has, because a student of such an
+    /// option attends none of the bloc's other lessons.
+    /// </summary>
+    public IEnumerable<Alternative> SelectableValues
+    {
+        get
+        {
+            return Bloc.Options
+                .Select(option => option.Value)
+                .Union(Options);
+        }
+    }
 }
 
 /// <summary>
@@ -189,13 +203,33 @@ public sealed class OpenChoices
             {
                 continue;
             }
-            if (!open.Options.Any(selected.Contains))
+            if (!open.SelectableValues.Any(selected.Contains))
             {
                 return true;
             }
-            return selected.Contains(choice.Option);
+            if (selected.Contains(choice.Option))
+            {
+                return true;
+            }
+            return false;
         }
         return true;
+    }
+
+    /// <summary>A lesson of an option that only some of the group's students take.</summary>
+    public bool IsOptional(GroupId groupId, in LessonData lesson)
+    {
+        if (_schedule.Get(groupId)
+            .FindChoice(lesson) is not { } choice)
+        {
+            return false;
+        }
+        if (Of(groupId)
+            .Any(open => open.Bloc == choice.Bloc))
+        {
+            return true;
+        }
+        return false;
     }
 
     public Specialization SpecializationOf(GroupId groupId, in LessonData lesson)
@@ -207,6 +241,11 @@ public sealed class OpenChoices
 
     private static ImmutableArray<OpenChoice> FindOpen(Group group, HashSet<LessonChoice> observed)
     {
+        Debug.Assert(
+            !group.ChoiceBlocs
+                .Where(bloc => bloc.IsOptional)
+                .Any(IsDeclinedByALesson),
+            "No lesson carries the declined value.");
         return
         [
             .. group.ChoiceBlocs
@@ -214,6 +253,15 @@ public sealed class OpenChoices
                 .Select(bloc => new OpenChoice(bloc, SelectableOptions(bloc)))
                 .Where(open => open.Options.Length >= 2),
         ];
+
+        bool IsDeclinedByALesson(ChoiceBloc bloc)
+        {
+            if (observed.Any(choice => choice.Option == bloc.Declined))
+            {
+                return true;
+            }
+            return false;
+        }
 
         ImmutableArray<Alternative> SelectableOptions(ChoiceBloc bloc)
         {
@@ -225,7 +273,6 @@ public sealed class OpenChoices
             {
                 return options;
             }
-            Debug.Assert(!options.Contains(bloc.Declined), "No lesson carries the declined value.");
             return options.Add(bloc.Declined);
         }
     }
@@ -241,7 +288,17 @@ public readonly struct ChoiceVector : IEquatable<ChoiceVector>
         _options = options;
     }
 
-    public ImmutableArray<Alternative> Options => _options.IsDefault ? [] : _options;
+    public ImmutableArray<Alternative> Options
+    {
+        get
+        {
+            if (_options.IsDefault)
+            {
+                return [];
+            }
+            return _options;
+        }
+    }
 
     public ChoiceVector Add(Alternative option) => new(Options.Add(option));
 

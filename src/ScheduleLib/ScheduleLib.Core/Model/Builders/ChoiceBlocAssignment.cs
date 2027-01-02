@@ -42,7 +42,8 @@ public static partial class ScheduleBuilderHelper
         IEnumerable<string> FullNamesOf(CurriculumOptionDeclaration option)
         {
             return FindCourses(option.CourseNames)
-                .Select(course => s.Courses.Ref(course.Id).Names[0]);
+                .Select(course => s.Courses.Ref(course.Id).Names[0])
+                .Distinct(StringComparer.Ordinal);
         }
 
         ImmutableArray<CourseId> FindCourses(ImmutableArray<string> names)
@@ -58,15 +59,19 @@ public static partial class ScheduleBuilderHelper
     private static ILookup<string, CourseId> CourseIdsByName(ScheduleBuilder s)
     {
         return s.Courses.List
-            .SelectMany((course, index) => course.Names.Select(name => (Name: name, Id: new CourseId(index))))
+            .SelectMany(NamesOfCourse)
             .ToLookup(
                 keySelector: entry => entry.Name,
                 elementSelector: entry => entry.Id,
                 StringComparer.Ordinal);
+
+        static IEnumerable<(string Name, CourseId Id)> NamesOfCourse(Course course, int index)
+        {
+            var id = new CourseId(index);
+            return course.Names.Select(name => (Name: name, Id: id));
+        }
     }
 
-    /// <param name="groupName">The group that the declarations cover.</param>
-    /// <param name="declarations">All declarations of the group.</param>
     /// <param name="fullNamesOf">
     /// One name for each course of an option, because two options can name the same course differently.
     /// </param>
@@ -77,10 +82,10 @@ public static partial class ScheduleBuilderHelper
     {
         var options = declarations.SelectMany(bloc => bloc.Options)
             .ToArray();
-        EnsureUnique("bloc", declarations.Select(bloc => bloc.Name));
-        EnsureUnique("option", declarations.SelectMany(SelectableValues));
-        EnsureUnique("course", options.SelectMany(option => option.CourseNames));
-        EnsureUnique("course", options.SelectMany(fullNamesOf));
+        EnsureUnique(ChoiceBlocAmbiguityKind.Bloc, declarations.Select(bloc => bloc.Name));
+        EnsureUnique(ChoiceBlocAmbiguityKind.Option, declarations.SelectMany(SelectableValues));
+        EnsureUnique(ChoiceBlocAmbiguityKind.Course, options.SelectMany(option => option.CourseNames));
+        EnsureUnique(ChoiceBlocAmbiguityKind.Course, options.SelectMany(fullNamesOf));
         return;
 
         static IEnumerable<string> SelectableValues(ChoiceBlocDeclaration bloc)
@@ -92,7 +97,7 @@ public static partial class ScheduleBuilderHelper
                 .Select(value => value.Value!);
         }
 
-        void EnsureUnique(string kind, IEnumerable<string> values)
+        void EnsureUnique(ChoiceBlocAmbiguityKind kind, IEnumerable<string> values)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var value in values)
@@ -109,6 +114,13 @@ public static partial class ScheduleBuilderHelper
     }
 }
 
+public enum ChoiceBlocAmbiguityKind
+{
+    Bloc,
+    Option,
+    Course,
+}
+
 /// <summary>
 /// Two choice bloc declarations that cover one group share a name, an option or a course, so a
 /// lesson could not be attributed to a single choice.
@@ -117,9 +129,9 @@ public sealed class AmbiguousChoiceBlocException : ScheduleBuildException
 {
     internal AmbiguousChoiceBlocException(
         string groupName,
-        string kind,
+        ChoiceBlocAmbiguityKind kind,
         string value)
-        : base($"The choice blocs of group '{groupName}' declare the {kind} '{value}' more than once.")
+        : base($"The choice blocs of group '{groupName}' declare '{value}' ({kind}) more than once.")
     {
         GroupName = groupName;
         Kind = kind;
@@ -127,6 +139,6 @@ public sealed class AmbiguousChoiceBlocException : ScheduleBuildException
     }
 
     public string GroupName { get; }
-    public string Kind { get; }
+    public ChoiceBlocAmbiguityKind Kind { get; }
     public string Value { get; }
 }
