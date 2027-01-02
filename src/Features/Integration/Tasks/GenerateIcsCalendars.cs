@@ -308,23 +308,11 @@ public sealed partial class GenerateIcsCalendarsTaskHandler
     /// </summary>
     public static string GroupCalendarName(Group group, Semester semester)
     {
-        return $"Orar {group.Name} Sem {SemesterNumber(group.Grade, semester)}";
+        return $"Orar {group.Name} Sem {semester.NumberInStudy(group.Grade)}";
     }
 
     public static string TeacherCalendarName(Teacher teacher)
     {
         return $"Orar {teacher.PersonName}";
-    }
-
-    private static int SemesterNumber(Grade grade, Semester semester)
-    {
-        int semestersThroughGrade = grade.Value * 2;
-        int firstSemester = semestersThroughGrade - 1;
-        if (semester == Semester.Sem1)
-        {
-            return firstSemester;
-        }
-
-        return firstSemester + 1;
     }
 }

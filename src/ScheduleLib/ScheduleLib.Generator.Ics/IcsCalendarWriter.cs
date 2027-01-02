@@ -59,7 +59,8 @@ public static class IcsCalendarWriter
 
         WriteVTimeZone(writer, calendar.TimeZoneId);
 
-        var dtStamp = DateTime.UtcNow;
+        var changedAt = calendar.ChangedAt ?? DateTimeOffset.UtcNow;
+        var dtStamp = changedAt.UtcDateTime;
         foreach (var e in calendar.Events)
         {
             WriteEvent(
