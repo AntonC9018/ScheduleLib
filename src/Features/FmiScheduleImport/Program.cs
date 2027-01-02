@@ -1,4 +1,5 @@
 using FmiScheduleImport;
+using FmiScheduleUpdates;
 using FmiWebsiteInterop;
 
 bool IsInvalidUsage()

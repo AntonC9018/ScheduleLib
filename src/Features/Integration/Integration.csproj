@@ -18,6 +18,7 @@
     <ItemGroup>
         <ProjectReference Include="$(RootPath)src\ScheduleDefaults\ScheduleDefaults.csproj" />
 
+        <ProjectReference Include="$(FeaturesPath)FmiScheduleUpdates\FmiScheduleUpdates.csproj" />
         <ProjectReference Include="$(FeaturesPath)FmiWebsiteInterop\FmiWebsiteInterop.csproj" />
         <ProjectReference Include="$(FeaturesPath)ParsePdf\ParsePdf.csproj" />
         <ProjectReference Include="$(FeaturesPath)OnlineRegistry\OnlineRegistry.csproj" />

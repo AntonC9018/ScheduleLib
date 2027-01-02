@@ -4,7 +4,7 @@ using ScheduleLib;
 using ScheduleLib.Builders;
 using ScheduleLib.ScheduleDefaults;
 
-namespace FmiScheduleImport;
+namespace FmiScheduleUpdates;
 
 // Temporary adaptation of course-specific cohorts to the existing alternatives
 // dimension. Common lectures are copied into each cohort, independently of the

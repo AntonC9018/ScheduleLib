@@ -1,0 +1,123 @@
+using ScheduleLib;
+using ScheduleLib.Builders;
+using ScheduleLib.Import.Pdf;
+using ScheduleLib.Parsing;
+using ScheduleLib.Parsing.GroupParser;
+using ScheduleLib.ScheduleDefaults;
+
+namespace FmiScheduleUpdates;
+
+/// <param name="SourceConflicts">
+/// The lesson overlaps of the source, which the schedule keeps as they are. Null when it has none.
+/// </param>
+public sealed record ImportedFmiSchedule(
+    Schedule Schedule,
+    LessonTimeConfig TimeConfig,
+    IReadOnlyList<PdfScheduleCell> Cells,
+    string? SourceConflicts);
+
+/// <summary>Builds the schedule that the PDFs of an update describe together.</summary>
+public static class FmiScheduleImporter
+{
+    /// <param name="update">The complete set of PDFs and the day on which they take effect.</param>
+    /// <param name="strict">Rejects overlapping lessons instead of reporting them.</param>
+    /// <param name="cancellationToken">Checked before each PDF is read.</param>
+    public static ImportedFmiSchedule Import(
+        ScheduleUpdate update,
+        bool strict,
+        CancellationToken cancellationToken)
+    {
+        var start = update.PeriodStart;
+        var cells = ReadCells(update, cancellationToken);
+        if (cells.Count == 0)
+        {
+            throw new FmiScheduleHasNoCellsException();
+        }
+
+        var context = CreateContext(StudyYearOf(start));
+        var cohorts = new ElectiveCohorts(context, cells);
+        context.Schedule.ImplicitSplitConfig = cohorts.SplitConfig;
+        context.SetPeriod(new()
+        {
+            StartDate = start,
+        });
+        PdfScheduleImporter.Import(
+            context,
+            cells,
+            cohorts.Add);
+
+        string? sourceConflicts = null;
+        Schedule schedule;
+        try
+        {
+            schedule = context.Schedule.Build();
+        }
+        catch (OverlappingLessonsException e) when (!strict)
+        {
+            // A source import must preserve conflicts rather than silently change lesson
+            // times or membership. All other model validation still runs on the retry.
+            sourceConflicts = e.Message;
+            context.Schedule.OverlapValidationConfig = null;
+            schedule = context.Schedule.Build();
+        }
+        return new(
+            schedule,
+            context.TimeConfig,
+            cells,
+            sourceConflicts);
+    }
+
+    private static List<PdfScheduleCell> ReadCells(
+        ScheduleUpdate update,
+        CancellationToken cancellationToken)
+    {
+        var parityRepairs = Config.PdfParityRepairsForPeriod(update.PeriodStart);
+        var cells = new List<PdfScheduleCell>();
+        foreach (var source in update.Downloads)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var pdf = new MemoryStream(source.Content, writable: false);
+            string sourceName = $"orar{source.Link.Year}.pdf";
+            cells.AddRange(PdfScheduleImporter.Read(
+                pdf,
+                sourceName,
+                parityRepairs));
+        }
+        return cells;
+    }
+
+    private static ScheduleImportContext CreateContext(StudyYear studyYear)
+    {
+        var context = ScheduleImportContext.Create(new()
+        {
+            DayNameProvider = new(),
+            CourseNameUnifierConfig = Config.CourseNameUnifier,
+            ParserFactory = new(new()
+            {
+                ProcessSpacesCourseName = Config.WhiteSpaceActionCourseName,
+            }),
+            SpecializationRegistry = Config.SpecializationRegistry,
+        });
+        context.Schedule.GroupParseContext = GroupParseContext.Create(new()
+        {
+            CurrentStudyYear = studyYear,
+            GroupLabelsThatAreMaster = Config.GroupLabelsThatAreMaster,
+        });
+        var remappings = Remappings.Create(Config.ConfigureRemappings);
+        context.Schedule.UseRemappings(remappings);
+        context.Schedule.OverlapValidationConfig = new()
+        {
+            StudyYear = studyYear,
+        };
+        return context;
+    }
+
+    private static StudyYear StudyYearOf(DateOnly date)
+    {
+        if (date.Month >= 8)
+        {
+            return new(date.Year);
+        }
+        return new(date.Year - 1);
+    }
+}

@@ -1,4 +1,4 @@
-using FmiScheduleImport;
+using FmiScheduleUpdates;
 using FmiWebsiteInterop;
 
 public sealed class FmiUpdateTests : IDisposable
@@ -216,6 +216,39 @@ public sealed class FmiUpdateTests : IDisposable
         var actual4 = links[1].UploadDate;
         Assert.Equal(expected: expected6, actual: actual4);
         Assert.Null(links[2].UploadDate);
+    }
+
+    [Fact]
+    public void ReadsTeachingDatesFromTheLinkText()
+    {
+        var links = FmiScheduleClient.Discover(
+            """
+            <p>Anul I Licenţă: <a href="/one.pdf"><strong>01.09.2026 &#8211; 14.12.2026</strong></a></p>
+            <p>Anul II Licență: <a href="/two.pdf">14.12.2026 - 01.09.2026</a></p>
+            <p>Anul III Licenţă: <a href="/three.pdf">01.02.2027 - 01.05.2027</a></p>
+            """,
+            FmiScheduleClient.SchedulePage);
+
+        var fall = new FmiTeachingDates(
+            Start: new(
+                year: 2026,
+                month: 9,
+                day: 1),
+            EndInclusive: new(
+                year: 2026,
+                month: 12,
+                day: 14));
+        var spring = new FmiTeachingDates(
+            Start: new(
+                year: 2027,
+                month: 2,
+                day: 1),
+            EndInclusive: new(
+                year: 2027,
+                month: 5,
+                day: 1));
+        FmiTeachingDates?[] expected = [fall, null, spring];
+        Assert.Equal(expected: expected, actual: links.Select(link => link.TeachingDates));
     }
 
     [Fact]

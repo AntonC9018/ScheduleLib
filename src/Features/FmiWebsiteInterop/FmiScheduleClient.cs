@@ -6,7 +6,14 @@ using AngleSharp.Html.Parser;
 
 namespace FmiWebsiteInterop;
 
-public sealed record FmiScheduleLink(int Year, Uri Url, DateOnly? UploadDate);
+/// <summary>The teaching weeks that the website prints for a schedule.</summary>
+public readonly record struct FmiTeachingDates(DateOnly Start, DateOnly EndInclusive);
+
+public sealed record FmiScheduleLink(int Year, Uri Url, DateOnly? UploadDate)
+{
+    /// <summary>Null when the link text isn't a valid date range.</summary>
+    public FmiTeachingDates? TeachingDates { get; init; }
+}
 
 public sealed record FmiScheduleDownload(FmiScheduleLink Link, byte[] Content);
 
@@ -116,11 +123,53 @@ public sealed class FmiScheduleClient(HttpClient http)
             FmiScheduleLink link = new(
                 year,
                 uri,
-                ReadUploadDate(element));
+                ReadUploadDate(element))
+            {
+                TeachingDates = ReadTeachingDates(element),
+            };
             if (!links.TryAdd(year, link))
             {
                 throw new AmbiguousFmiScheduleLinksException(year);
             }
+        }
+    }
+
+    private static FmiTeachingDates? ReadTeachingDates(IElement link)
+    {
+        var match = Regex.Match(
+            input: link.TextContent,
+            pattern: @"^\s*(\d{2}\.\d{2}\.\d{4})\s*[-–—]\s*(\d{2}\.\d{2}\.\d{4})\s*$");
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        if (ParseDate(match.Groups[1].Value) is not { } start)
+        {
+            return null;
+        }
+        if (ParseDate(match.Groups[2].Value) is not { } end)
+        {
+            return null;
+        }
+        if (end < start)
+        {
+            return null;
+        }
+        return new(start, end);
+
+        static DateOnly? ParseDate(string text)
+        {
+            if (!DateOnly.TryParseExact(
+                    text,
+                    "dd.MM.yyyy",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out var date))
+            {
+                return null;
+            }
+            return date;
         }
     }
 

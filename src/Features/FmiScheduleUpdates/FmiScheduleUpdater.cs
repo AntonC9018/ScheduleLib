@@ -2,13 +2,25 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using FmiWebsiteInterop;
 
-namespace FmiScheduleImport;
+namespace FmiScheduleUpdates;
 
 public sealed record ScheduleSourceHash(
     int Year,
     string Url,
     string Sha256,
-    DateOnly? UploadDate);
+    DateOnly? UploadDate)
+{
+    public static ScheduleSourceHash Of(FmiScheduleDownload download)
+    {
+        var contentHash = SHA256.HashData(download.Content);
+        var link = download.Link;
+        return new(
+            link.Year,
+            Url: link.Url.AbsoluteUri,
+            Sha256: Convert.ToHexStringLower(contentHash),
+            link.UploadDate);
+    }
+}
 
 public sealed record ScheduleUpdateState(int Version, DateOnly PeriodStart, IReadOnlyList<ScheduleSourceHash> Sources);
 
@@ -122,21 +134,7 @@ public sealed class FmiScheduleUpdater(
             throw new FormatException("An update requires all three bachelor schedules.");
         }
 
-        ScheduleSourceHash DescribeSource(FmiScheduleDownload download)
-        {
-            var year = download.Link.Year;
-            var url = download.Link.Url.AbsoluteUri;
-            var contentHash = SHA256.HashData(download.Content);
-            var hashText = Convert.ToHexStringLower(contentHash);
-            var uploadDate = download.Link.UploadDate;
-            return new ScheduleSourceHash(
-                year,
-                Url: url,
-                Sha256: hashText,
-                uploadDate);
-        }
-
-        var sources = downloads.Select(DescribeSource)
+        var sources = downloads.Select(ScheduleSourceHash.Of)
             .ToArray();
         var changed = sources.Where(source =>
             {
