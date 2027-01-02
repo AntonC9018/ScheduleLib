@@ -15,12 +15,15 @@ Group
       SubGroup
       Specialization
       Alternative
+  choice blocs
+    options
+    declined value
   active partitions
     numeric subgroup
     language subgroup
     language proficiency
     specialization
-    alternative
+    each open choice bloc
   generated schedules
     Cartesian product of active partition values
 ```
