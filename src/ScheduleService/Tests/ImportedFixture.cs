@@ -50,11 +50,13 @@ internal static class ImportedFixture
 
     private static ImportedFmiSchedule Import(string version, SourceSelection selection)
     {
+        var downloads = FakeWebsite.Download(version, selection.Lessons);
+        var request = new ScheduleUpdate(
+            selection.PeriodStart,
+            downloads,
+            Sources: []);
         return FmiScheduleImporter.Import(
-            new(
-                selection.PeriodStart,
-                FakeWebsite.Download(version, selection.Lessons),
-                Sources: []),
+            request,
             strict: false,
             CancellationToken.None);
     }

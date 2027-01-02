@@ -53,7 +53,8 @@ internal sealed class FakeWebsite : HttpMessageHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
-        return Task.FromResult(Answer(request.RequestUri!));
+        var answer = Answer(request.RequestUri!);
+        return Task.FromResult(answer);
     }
 
     private HttpResponseMessage Answer(Uri url)
@@ -68,7 +69,7 @@ internal sealed class FakeWebsite : HttpMessageHandler
             return new(HttpStatusCode.OK)
             {
                 Content = new StringContent(HasDatedTimetables
-                    ? html + DatedTimetables
+                    ? $"{html}{DatedTimetables}"
                     : html),
             };
         }
@@ -89,7 +90,8 @@ internal sealed class FakeWebsite : HttpMessageHandler
     {
         var links = Years.Select((year, index) =>
             $"<p>Anul {year} Licență: <a href=\"/files/orar{index + 1}.pdf\">{teachingDates[index]}</a></p>");
-        return $"<html><body>{string.Concat(links)}</body></html>";
+        string content = string.Concat(links);
+        return $"<html><body>{content}</body></html>";
     }
 
     private static byte[] ReadFile(string version, Uri url)

@@ -8,11 +8,18 @@ namespace ScheduleService.Tests;
 
 public sealed class SourceSelectionTests
 {
-    private static readonly FmiDateRange Autumn = new(new(2026, 9, 1), new(2026, 12, 14));
-    private static readonly FmiDateRange Spring = new(new(2027, 2, 1), new(2027, 5, 1));
-    private static readonly FmiDateRange SpringOfThirdYear = new(new(2027, 2, 22), new(2027, 4, 11));
+    private static readonly FmiDateRange Autumn = Dates(first: "2026-09-01", last: "2026-12-14");
+    private static readonly FmiDateRange Spring = Dates(first: "2027-02-01", last: "2027-05-01");
+    private static readonly FmiDateRange SpringOfThirdYear = Dates(first: "2027-02-22", last: "2027-04-11");
 
-    private static readonly FmiDateRange AutumnExams = new(new(2026, 12, 15), new(2027, 1, 31));
+    private static readonly FmiDateRange AutumnExams = Dates(first: "2026-12-15", last: "2027-01-31");
+
+    private static FmiDateRange Dates(string first, string last)
+    {
+        var start = DateOnly.Parse(first, CultureInfo.InvariantCulture);
+        var end = DateOnly.Parse(last, CultureInfo.InvariantCulture);
+        return new(Start: start, EndInclusive: end);
+    }
 
     private static SourceSelection Select(DateOnly today, params FmiDateRange?[] dates)
     {
@@ -58,7 +65,7 @@ public sealed class SourceSelectionTests
     public void OneSemesterIsTakenWhole()
     {
         var selection = Select(
-            new(2026, 10, 1),
+            new(year: 2026, month: 10, day: 1),
             Autumn,
             Autumn,
             Autumn);
@@ -72,7 +79,7 @@ public sealed class SourceSelectionTests
     public void TheSemesterThatIsStillTaughtWins()
     {
         var selection = Select(
-            new(2026, 12, 10),
+            new(year: 2026, month: 12, day: 10),
             Spring,
             Autumn,
             Autumn);
@@ -86,7 +93,7 @@ public sealed class SourceSelectionTests
     public void TheNextSemesterTakesOverWhenTheOldOneEnds()
     {
         var selection = Select(
-            new(2026, 12, 15),
+            new(year: 2026, month: 12, day: 15),
             Spring,
             Autumn,
             SpringOfThirdYear);
@@ -99,11 +106,14 @@ public sealed class SourceSelectionTests
     [Fact]
     public void LessonsOfAnotherStudyYearAreLeftOut()
     {
+        var today = new DateOnly(year: 2026, month: 10, day: 1);
+        var autumnBefore = Dates(first: "2025-09-01", last: "2025-12-14");
+
         var selection = Select(
-            new(2026, 10, 1),
+            today,
             Autumn,
             Autumn,
-            new(new(2025, 9, 1), new(2025, 12, 14)));
+            autumnBefore);
 
         Assert.Equal(expected: [1, 2], actual: YearsOf(selection));
         Assert.Empty(selection.LessonsOfOtherSemester);
@@ -113,7 +123,7 @@ public sealed class SourceSelectionTests
     public void AnEndedSemesterStaysUntilThereIsAnother()
     {
         var selection = Select(
-            new(2027, 1, 20),
+            new(year: 2027, month: 1, day: 20),
             Autumn,
             Autumn,
             Autumn);
@@ -151,8 +161,8 @@ public sealed class SourceSelectionTests
             Exams = [CreateTimetable("exams.pdf", AutumnExams)],
         };
 
-        var duringExams = SourceSelection.Select(page, new(2027, 1, 31));
-        var afterExams = SourceSelection.Select(page, new(2027, 2, 1));
+        var duringExams = SourceSelection.Select(page, new(year: 2027, month: 1, day: 31));
+        var afterExams = SourceSelection.Select(page, new(year: 2027, month: 2, day: 1));
 
         Assert.Equal(expected: new Term(2026, Semester.Sem1), actual: duringExams.Term);
         Assert.Equal(expected: new Term(2026, Semester.Sem2), actual: afterExams.Term);
@@ -164,11 +174,12 @@ public sealed class SourceSelectionTests
     public void ExamsAfterTheNewYearBelongToTheAutumnSemester(string start)
     {
         var examStart = DateOnly.Parse(start, CultureInfo.InvariantCulture);
+        var dates = new FmiDateRange(Start: examStart, EndInclusive: examStart.AddDays(20));
         var page = new FmiSchedulePage
         {
             Lessons = CreatePage(Autumn, Autumn, Spring).Lessons,
             PartTimeLessons = [],
-            Exams = [CreateTimetable("exams.pdf", new(examStart, examStart.AddDays(20)))],
+            Exams = [CreateTimetable("exams.pdf", dates)],
         };
 
         var selection = SourceSelection.Select(page, examStart.AddDays(10));
@@ -179,10 +190,12 @@ public sealed class SourceSelectionTests
     [Fact]
     public void TimetablesOfAnotherStudyYearAreLeftOut()
     {
-        var thisYear = CreateTimetable("fr1", new(new(2026, 10, 26), new(2026, 11, 22)));
+        var inThisSemester = Dates(first: "2026-10-26", last: "2026-11-22");
+        var thisYear = CreateTimetable("fr1", inThisSemester);
         var nextSemester = CreateTimetable("fr2", Spring);
         var withoutDates = CreateTimetable("fr3", dates: null);
-        var lastYear = CreateTimetable("fr4", new(new(2026, 2, 2), new(2026, 3, 1)));
+        var inLastStudyYear = Dates(first: "2026-02-02", last: "2026-03-01");
+        var lastYear = CreateTimetable("fr4", inLastStudyYear);
         var page = new FmiSchedulePage
         {
             Lessons = CreatePage(Autumn, Autumn, Autumn).Lessons,
@@ -190,7 +203,7 @@ public sealed class SourceSelectionTests
             Exams = [lastYear, thisYear],
         };
 
-        var selection = SourceSelection.Select(page, new(2026, 10, 1));
+        var selection = SourceSelection.Select(page, new(year: 2026, month: 10, day: 1));
 
         Assert.Equal<FmiTimetableLink>(
             expected: [thisYear, nextSemester, withoutDates],
@@ -208,7 +221,7 @@ public sealed class SourceSelectionTests
             Exams = [CreateTimetable("exams.pdf", AutumnExams)],
         };
 
-        var selection = SourceSelection.Select(page, new(2026, 10, 1));
+        var selection = SourceSelection.Select(page, new(year: 2026, month: 10, day: 1));
 
         Assert.Equal<(PeriodKind, int, DateOnly, DateOnly)>(
             expected:

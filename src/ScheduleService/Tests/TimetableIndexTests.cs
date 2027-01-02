@@ -14,9 +14,26 @@ public sealed class TimetableIndexTests
     {
         var schedule = ImportedFixture.First.Schedule;
         int combinationCount = 0;
+
+        WeeklyPlace PlaceOf(WeeklyLessonAccessor lesson)
+        {
+            var course = schedule.Get(lesson.Lesson.Course);
+            string? room = lesson.Lesson.Room.IsValid
+                ? schedule.Get(lesson.Lesson.Room)
+                : null;
+            return new(
+                Day: lesson.Date.DayOfWeek,
+                Slot: lesson.Date.TimeSlot.Index + 1,
+                Parity: lesson.Date.Parity,
+                Course: course.FullName,
+                Type: lesson.Lesson.Type,
+                Room: room);
+        }
+
         foreach (var (groupId, partition) in schedule.GetGroupPartitionInfo(Config.SpecializationRegistry))
         {
-            var group = _index.Group(schedule.Get(groupId).Name);
+            string groupName = schedule.Get(groupId).Name;
+            var group = _index.Group(groupName);
             foreach (var combination in partition.Combinations)
             {
                 var expected = schedule.Filter(new()
@@ -25,19 +42,12 @@ public sealed class TimetableIndexTests
                     })
                     .Lessons
                     .Select(lesson => schedule.Get(lesson).Weekly!.Value)
-                    .Select(lesson => new WeeklyPlace(
-                        lesson.Date.DayOfWeek,
-                        lesson.Date.TimeSlot.Index + 1,
-                        lesson.Date.Parity,
-                        schedule.Get(lesson.Lesson.Course).FullName,
-                        lesson.Lesson.Type,
-                        lesson.Lesson.Room.IsValid
-                            ? schedule.Get(lesson.Lesson.Room)
-                            : null))
+                    .Select(PlaceOf)
                     .ToHashSet();
+                var options = OptionsOf(combination);
                 var selection = new LessonSelection(
                     _index,
-                    group.Select(OptionsOf(combination)),
+                    group.Select(options),
                     teacher: null);
                 var actual = selection.FindWeekly(day: null)
                     .Select(lesson => WeeklyPlace.Of(lesson.Lesson))
@@ -60,12 +70,12 @@ public sealed class TimetableIndexTests
         public static WeeklyPlace Of(TimetableLesson lesson)
         {
             return new(
-                lesson.Day,
-                lesson.Slot,
-                lesson.Parity,
-                lesson.Course,
-                lesson.Type,
-                lesson.Room);
+                Day: lesson.Day,
+                Slot: lesson.Slot,
+                Parity: lesson.Parity,
+                Course: lesson.Course,
+                Type: lesson.Type,
+                Room: lesson.Room);
         }
     }
 
@@ -88,16 +98,20 @@ public sealed class TimetableIndexTests
             foreach (var attendance in lesson.Attendance)
             {
                 var lessons = _index.Group(attendance.Group)
-                    .Lessons.Weekly.On(lesson.Day)
+                    .Lessons
+                    .Weekly
+                    .On(lesson.Day)
                     .ToArray();
-                Assert.Contains(lessons, found => ReferenceEquals(found.Lesson.Lesson, lesson));
+                Assert.Contains(lessons, found => ReferenceEquals(objA: found.Lesson.Lesson, objB: lesson));
             }
             foreach (var teacher in lesson.Teachers)
             {
                 var lessons = _index.Teacher(teacher)
-                    .Lessons.Weekly.On(lesson.Day)
+                    .Lessons
+                    .Weekly
+                    .On(lesson.Day)
                     .ToArray();
-                Assert.Contains(lessons, found => ReferenceEquals(found.Lesson, lesson));
+                Assert.Contains(lessons, found => ReferenceEquals(objA: found.Lesson, objB: lesson));
             }
         }
     }
@@ -155,8 +169,10 @@ public sealed class TimetableIndexTests
             Lessons = [],
         });
 
-        Assert.Equal(expected: "I-2402", actual: index.Group("I-2402").Group.Name);
-        Assert.Equal(expected: "A. Rașcanu", actual: index.Teacher("A. Rașcanu").Name);
+        var exactGroup = index.Group("I-2402");
+        Assert.Equal(expected: "I-2402", actual: exactGroup.Group.Name);
+        var exactTeacher = index.Teacher("A. Rașcanu");
+        Assert.Equal(expected: "A. Rașcanu", actual: exactTeacher.Name);
         var groups = Assert.Throws<AmbiguousGroupException>(() => index.Group("i 2402"));
         Assert.Equal<string>(expected: ["I2402", "I-2402"], actual: groups.Candidates);
         var teachers = Assert.Throws<AmbiguousTeacherException>(() => index.Teacher("a rascanu"));

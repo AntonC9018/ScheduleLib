@@ -22,14 +22,18 @@ internal sealed class FakeSubscriber : HttpMessageHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        string Header(string name) => Assert.Single(request.Headers.GetValues(name));
+
+        string delivery = Header("X-Schedule-Delivery");
+        string timestamp = Header("X-Schedule-Timestamp");
+        string signature = Header("X-Schedule-Signature");
+        string body = await request.Content!.ReadAsStringAsync(cancellationToken);
         _received.Enqueue(new(
             request.RequestUri!,
-            Header("X-Schedule-Delivery"),
-            Header("X-Schedule-Timestamp"),
-            Header("X-Schedule-Signature"),
-            await request.Content!.ReadAsStringAsync(cancellationToken)));
+            delivery,
+            timestamp,
+            signature,
+            body));
         return new(Answer);
-
-        string Header(string name) => Assert.Single(request.Headers.GetValues(name));
     }
 }
