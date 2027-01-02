@@ -84,6 +84,7 @@ internal static class ServiceSetup
     {
         policy.AllowAnyOrigin();
         policy.WithMethods(HttpMethods.Get);
+        policy.WithHeaders(HeaderNames.IfNoneMatch);
         policy.WithExposedHeaders(HeaderNames.ETag, HeaderNames.RetryAfter);
     }
 

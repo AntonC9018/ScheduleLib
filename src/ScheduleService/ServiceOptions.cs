@@ -33,7 +33,16 @@ public sealed class ServiceOptions
     /// </summary>
     public string[] TrustedProxies { get; set; } = [];
 
-    /// <summary>Lets its bearer manage webhooks. Without it nobody can.</summary>
+    /// <summary>Lets its bearer manage webhooks. Without it, or with an empty one, nobody can.</summary>
     [MinLength(16)]
-    public string? AdminKey { get; set; }
+    public string? AdminKey
+    {
+        get;
+        set
+        {
+            field = string.IsNullOrEmpty(value)
+                ? null
+                : value;
+        }
+    }
 }

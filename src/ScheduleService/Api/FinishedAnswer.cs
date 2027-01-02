@@ -11,21 +11,22 @@ namespace ScheduleService.Api;
 /// </summary>
 internal sealed class FinishedAnswer : IResult
 {
+    private const string PlainEncoding = "identity";
     private readonly ImmutableArray<Form> _compressed;
     private readonly IResult _plain;
 
     private FinishedAnswer(
         IResult plain,
         ImmutableArray<Form> compressed,
-        long size)
+        long totalBytes)
     {
         _plain = plain;
         _compressed = compressed;
-        Size = size;
+        TotalBytes = totalBytes;
     }
 
-    /// <summary>In bytes, over all forms.</summary>
-    public long Size { get; }
+    /// <summary>Over all forms.</summary>
+    public long TotalBytes { get; }
 
     private sealed record Form(string Encoding, IResult Result);
 
@@ -51,11 +52,11 @@ internal sealed class FinishedAnswer : IResult
         var compressed = candidates
             .Where(candidate => candidate.Bytes.Length < content.Length)
             .ToArray();
-        var size = content.Length + compressed.Sum(form => form.Bytes.Length);
+        var totalBytes = content.Length + compressed.Sum(form => form.Bytes.Length);
         return new(
             CreateResult(content),
             [.. compressed.Select(form => new Form(form.Encoding, CreateResult(form.Bytes)))],
-            size);
+            totalBytes);
 
         IResult CreateResult(byte[] bytes)
         {
@@ -74,8 +75,7 @@ internal sealed class FinishedAnswer : IResult
         var accepted = httpContext.Request
             .GetTypedHeaders()
             .AcceptEncoding;
-        var form = _compressed.FirstOrDefault(form => IsAccepted(accepted, form.Encoding));
-        if (form is null)
+        if (FindPreferred(accepted) is not { } form)
         {
             return _plain.ExecuteAsync(httpContext);
         }
@@ -84,10 +84,32 @@ internal sealed class FinishedAnswer : IResult
         return form.Result.ExecuteAsync(httpContext);
     }
 
-    private static bool IsAccepted(IList<StringWithQualityHeaderValue> accepted, string encoding)
+    /// <summary>Null when the client prefers the plain bytes, or accepts nothing else.</summary>
+    private Form? FindPreferred(IList<StringWithQualityHeaderValue> accepted)
     {
-        return accepted.Any(value => value.Quality is not 0
-            && value.Value.Equals(encoding, StringComparison.OrdinalIgnoreCase));
+        var best = _compressed.MaxBy(form => QualityOf(accepted, form.Encoding) ?? 0);
+        if (best is null)
+        {
+            return null;
+        }
+        var quality = QualityOf(accepted, best.Encoding) ?? 0;
+        var qualityOfPlain = QualityOf(accepted, PlainEncoding) ?? 0;
+        if (quality <= 0 || quality < qualityOfPlain)
+        {
+            return null;
+        }
+        return best;
+    }
+
+    /// <summary>How much the client wants an encoding, from 0 to 1. Null when it doesn't say.</summary>
+    private static double? QualityOf(IList<StringWithQualityHeaderValue> accepted, string encoding)
+    {
+        var stated = accepted.FirstOrDefault(value => value.Value.Equals(encoding, StringComparison.OrdinalIgnoreCase));
+        if (stated is null)
+        {
+            return null;
+        }
+        return stated.Quality ?? 1;
     }
 
     private static byte[] Compress(byte[] content, Compression start)

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ScheduleLib;
 using ScheduleService.Api;
 using ScheduleService.Calendars;
@@ -99,7 +100,11 @@ public sealed class ServiceTests : IDisposable
         Assert.NotEmpty(shared.Lessons);
         Assert.True(shared.Lessons.Length < week.Lessons.Length);
         Assert.All(week.Lessons, lesson => Assert.Contains("L. Prepeliță", lesson.Teachers));
-        Assert.All(shared.Lessons, lesson => Assert.Contains(lesson.Attendance, attendance => attendance.Group == "IA2401"));
+        Assert.All(shared.Lessons, lesson =>
+        {
+            var groups = lesson.Attendance.Select(attendance => attendance.Group);
+            Assert.Contains("IA2401", groups);
+        });
     }
 
     [Fact]
@@ -125,16 +130,16 @@ public sealed class ServiceTests : IDisposable
         var monday = await service.GetAsync<DayAnswer>("/api/v1/lessons/on/Monday");
         var tomorrow = await service.GetAsync<DayAnswer>("/api/v1/lessons/tomorrow");
 
-        Assert.Equal(expected: new(2026, 9, 22), actual: today.Date);
+        Assert.Equal(expected: new(year: 2026, month: 9, day: 22), actual: today.Date);
         Assert.Equal(expected: DayOfWeek.Tuesday, actual: today.Day);
         Assert.Equal(expected: DayStatus.Teaching, actual: today.Status);
         Assert.Equal(expected: Parity.OddWeek, actual: today.WeekParity);
         Assert.DoesNotContain(today.Lessons, lesson => lesson.Parity == Parity.EvenWeek);
         Assert.Equal(expected: today.Date, actual: tuesday.Date);
         Assert.Equal(expected: today.Lessons.Length, actual: tuesday.Lessons.Length);
-        Assert.Equal(expected: new(2026, 9, 28), actual: monday.Date);
+        Assert.Equal(expected: new(year: 2026, month: 9, day: 28), actual: monday.Date);
         Assert.Equal(expected: Parity.EvenWeek, actual: monday.WeekParity);
-        Assert.Equal(expected: new(2026, 9, 23), actual: tomorrow.Date);
+        Assert.Equal(expected: new(year: 2026, month: 9, day: 23), actual: tomorrow.Date);
 
         // 21:30 UTC is already the next day in Chișinău.
         await service.PassAsync(TimeSpan.FromHours(13));
@@ -188,7 +193,8 @@ public sealed class ServiceTests : IDisposable
         await using var service = await StartAsync();
         const string student = "group=IA2401&option=Dezvoltarea aplicațiilor mobile&option=Securitatea rețelelor";
         int lessonCount = 0;
-        for (var date = new DateOnly(2026, 9, 1); date < new DateOnly(2026, 12, 31); date = date.AddDays(1))
+        var end = new DateOnly(year: 2026, month: 12, day: 31);
+        for (var date = new DateOnly(year: 2026, month: 9, day: 1); date < end; date = date.AddDays(1))
         {
             var day = await service.GetAsync<DayAnswer>($"/api/v1/lessons/on/{date:yyyy-MM-dd}?{student}");
             lessonCount += day.Lessons.Length;
@@ -198,7 +204,8 @@ public sealed class ServiceTests : IDisposable
         var calendar = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(expected: "text/calendar", actual: response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal(expected: lessonCount, actual: calendar.Split("BEGIN:VEVENT").Length - 1);
+        int eventCount = Regex.Count(input: calendar, pattern: "BEGIN:VEVENT");
+        Assert.Equal(expected: lessonCount, actual: eventCount);
         Assert.Contains(expectedSubstring: "X-WR-CALNAME:Orar IA2401 Sem 5", actualString: calendar);
         Assert.Contains(expectedSubstring: "REFRESH-INTERVAL;VALUE=DURATION:PT1H", actualString: calendar);
         Assert.Contains(expectedSubstring: "DTSTART;TZID=Europe/Chisinau:20260901T", actualString: calendar);
@@ -237,13 +244,16 @@ public sealed class ServiceTests : IDisposable
         Assert.Equal(expected: expected, actual: response.StatusCode);
         Assert.Equal(expected: "application/problem+json", actual: response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
-        Assert.NotEmpty(problem.RootElement.GetProperty("detail").GetString()!);
+        string? detail = problem.RootElement.GetProperty("detail")
+            .GetString();
+        Assert.False(string.IsNullOrEmpty(detail));
     }
 
     [Theory]
     [InlineData("lessons?group=IA2401")]
     [InlineData("calendar.ics?group=IA2401")]
     [InlineData("groups")]
+    [InlineData("groups/IA2401")]
     public async Task AnUnchangedAnswerIsNotSentTwice(string question)
     {
         string tag;
@@ -285,6 +295,35 @@ public sealed class ServiceTests : IDisposable
         Assert.Equal(expected: "Accept-Encoding", actual: Assert.Single(response.Headers.Vary));
         Assert.True(compressed.Length < plain.Length);
         Assert.Equal(expected: plain, actual: Decompress(compressed, encoding));
+    }
+
+    [Theory]
+    [InlineData("br;q=0.5, gzip", "gzip")]
+    [InlineData("gzip, br", "br")]
+    [InlineData("identity, br;q=0.5", "")]
+    [InlineData("*;q=0", "")]
+    public async Task TheClientSaysWhichCompressionItPrefers(string accepted, string expected)
+    {
+        await using var service = await StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/lessons?group=IA2401");
+        request.Headers.Add(name: "Accept-Encoding", value: accepted);
+
+        using var response = await service.Client.SendAsync(request);
+
+        Assert.Equal(expected: expected, actual: string.Join(' ', response.Content.Headers.ContentEncoding));
+    }
+
+    [Fact]
+    public async Task TheHeadersOfACalendarCanBeAskedForAlone()
+    {
+        await using var service = await StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Head, "/api/v1/calendar.ics?group=IA2401");
+
+        using var response = await service.Client.SendAsync(request);
+
+        Assert.Equal(expected: HttpStatusCode.OK, actual: response.StatusCode);
+        Assert.Equal(expected: "text/calendar", actual: response.Content.Headers.ContentType?.MediaType);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     private static byte[] Decompress(byte[] content, string encoding)
@@ -358,7 +397,7 @@ public sealed class ServiceTests : IDisposable
     [Fact]
     public async Task AnUnreadableTimetableIsReplaced()
     {
-        await File.WriteAllTextAsync(Path.Combine(_data.Path, "timetable.json"), "{ \"sources\": ");
+        await File.WriteAllTextAsync(path: Path.Combine(_data.Path, "timetable.json"), contents: "{ \"sources\": ");
 
         await using var service = await StartAsync();
 
@@ -409,7 +448,7 @@ public sealed class ServiceTests : IDisposable
     [Fact]
     public async Task BrokenSubscriptionsStopTheStart()
     {
-        await File.WriteAllTextAsync(Path.Combine(_data.Path, "webhooks.json"), "{ \"sources\": ");
+        await File.WriteAllTextAsync(path: Path.Combine(_data.Path, "webhooks.json"), contents: "{ \"sources\": ");
         await using var service = new RunningService(_data.Path, new FakeWebsite());
 
         Assert.Throws<InvalidDataFileException>(() => service.Client);
@@ -433,7 +472,8 @@ public sealed class ServiceTests : IDisposable
         using var health = await service.Client.GetAsync("/health/live");
 
         Assert.Equal(expected: HttpStatusCode.TooManyRequests, actual: rejected.StatusCode);
-        Assert.InRange(rejected.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
+        double waitSeconds = rejected.Headers.RetryAfter!.Delta!.Value.TotalSeconds;
+        Assert.InRange(actual: waitSeconds, low: 1, high: 60);
         Assert.Equal(expected: HttpStatusCode.OK, actual: health.StatusCode);
     }
 
@@ -463,8 +503,8 @@ public sealed class ServiceTests : IDisposable
         async Task<HttpResponseMessage> AskAsync(string client)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/teachers");
-            request.Headers.Add(RunningService.AddressHeader, proxy);
-            request.Headers.Add("X-Forwarded-For", client);
+            request.Headers.Add(name: RunningService.AddressHeader, value: proxy);
+            request.Headers.Add(name: "X-Forwarded-For", value: client);
             return await service.Client.SendAsync(request);
         }
     }
@@ -474,11 +514,30 @@ public sealed class ServiceTests : IDisposable
     {
         await using var service = await StartAsync();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/teachers");
-        request.Headers.Add("Origin", "https://example.com");
+        request.Headers.Add(name: "Origin", value: "https://example.com");
 
         using var response = await service.Client.SendAsync(request);
 
-        Assert.Equal(expected: "*", actual: Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
+        string allowedOrigin = Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin"));
+        Assert.Equal(expected: "*", actual: allowedOrigin);
+    }
+
+    [Fact]
+    public async Task OtherWebsitesCanAskWhetherAnAnswerChanged()
+    {
+        await using var service = await StartAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/api/v1/teachers");
+        request.Headers.Add(name: "Origin", value: "https://example.com");
+        request.Headers.Add(name: "Access-Control-Request-Method", value: "GET");
+        request.Headers.Add(name: "Access-Control-Request-Headers", value: "if-none-match");
+
+        using var response = await service.Client.SendAsync(request);
+
+        var allowed = Assert.Single(response.Headers.GetValues("Access-Control-Allow-Headers"));
+        Assert.Equal(
+            expected: "If-None-Match",
+            actual: allowed,
+            ignoreCase: true);
     }
 
     [Fact]

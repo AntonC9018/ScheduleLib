@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleService.Api;
@@ -70,16 +71,13 @@ public sealed class WebhookTests : IDisposable
         var expected = LessonIdentity.Keep(
             before: ImportedFixture.FirstProjection,
             after: ImportedFixture.SecondProjection);
-        Assert.Equal(
-            expected: TimetableDiff.Compare(before: ImportedFixture.FirstProjection, after: expected)
-                .Length,
-            actual: content.Changes.Length);
-        Assert.Equal(
-            expected: WebhookSender.Sign(
-                webhook.Secret,
-                received.Timestamp,
-                received.Body),
-            actual: received.Signature);
+        var changes = TimetableDiff.Compare(before: ImportedFixture.FirstProjection, after: expected);
+        Assert.Equal(expected: changes.Length, actual: content.Changes.Length);
+        string signature = WebhookSender.Sign(
+            secret: webhook.Secret,
+            timestamp: received.Timestamp,
+            body: received.Body);
+        Assert.Equal(expected: signature, actual: received.Signature);
         Assert.Contains(expectedSubstring: "changedFields", actualString: received.Body);
     }
 
@@ -91,16 +89,15 @@ public sealed class WebhookTests : IDisposable
             IsDown = true,
         };
         await using var service = new RunningService(_data.Path, website);
+        var subscription = new WebhookSubscription(
+            Id: "first",
+            Url: new(Subscriber),
+            Secret: "secret",
+            Groups: [],
+            Teachers: [],
+            CreatedAt: service.Time.GetUtcNow());
         await service.Services.GetRequiredService<WebhookSubscriptions>()
-            .AddAsync(
-                new(
-                    "first",
-                    new(Subscriber),
-                    "secret",
-                    [],
-                    [],
-                    service.Time.GetUtcNow()),
-                CancellationToken.None);
+            .AddAsync(subscription, CancellationToken.None);
         await service.WaitForCheckAsync();
 
         website.IsDown = false;
@@ -115,7 +112,9 @@ public sealed class WebhookTests : IDisposable
     public async Task ASubscriberOfAGroupReceivesOnlyItsChanges()
     {
         await using var service = await RunningService.StartAsync(_data.Path);
-        var changes = TimetableDiff.Compare(ImportedFixture.FirstProjection, ImportedFixture.SecondProjection);
+        var changes = TimetableDiff.Compare(
+            before: ImportedFixture.FirstProjection,
+            after: ImportedFixture.SecondProjection);
         var group = changes.SelectMany(change => (change.After ?? change.Before!).Attendance)
             .Select(attendance => attendance.Group)
             .First();
@@ -135,7 +134,7 @@ public sealed class WebhookTests : IDisposable
         await RunningService.WaitUntilAsync(() => service.Subscriber.Received.Count > 0);
 
         var content = Read(Assert.Single(service.Subscriber.Received));
-        Assert.InRange(content.Changes.Length, 1, changes.Length - 1);
+        Assert.InRange(actual: content.Changes.Length, low: 1, high: changes.Length - 1);
         Assert.All(content.Changes, change =>
         {
             var attendance = new[]
@@ -174,7 +173,8 @@ public sealed class WebhookTests : IDisposable
         restarted.Time.Advance(TimeSpan.FromHours(2));
         _ = restarted.Client;
         await RunningService.WaitUntilAsync(() => restarted.Subscriber.Received.Count == 1);
-        Assert.Equal(expected: delivery, actual: Assert.Single(restarted.Subscriber.Received).Delivery);
+        var received = Assert.Single(restarted.Subscriber.Received);
+        Assert.Equal(expected: delivery, actual: received.Delivery);
         await RunningService.WaitUntilAsync(
             () => !Directory.EnumerateFiles(System.IO.Path.Combine(_data.Path, "deliveries"))
                 .Any());
@@ -192,8 +192,10 @@ public sealed class WebhookTests : IDisposable
         for (int attempt = 1; attempt <= 6; attempt++)
         {
             int expected = attempt;
+            bool IsRecorded(WebhookDelivery pending) => pending.FailedAttempts == expected;
+
             await RunningService.WaitUntilAsync(() => service.Subscriber.Received.Count == expected);
-            await RunningService.WaitUntilAsync(() => outbox.Pending.All(pending => pending.FailedAttempts == expected));
+            await RunningService.WaitUntilAsync(() => outbox.Pending.All(IsRecorded));
             if (!outbox.Pending.IsEmpty)
             {
                 await service.PassAsync(outbox.Pending[0].NextAttemptAt - service.Time.GetUtcNow());
@@ -260,25 +262,104 @@ public sealed class WebhookTests : IDisposable
     }
 
     [Fact]
+    public async Task AGroupIsNamedOnceHoweverItIsWritten()
+    {
+        await using var service = await RunningService.StartAsync(_data.Path);
+
+        var webhook = await SubscribeAsync(
+            service,
+            new
+            {
+                url = Subscriber,
+                groups = new[] { "IA2401", "ia-2401" },
+            });
+
+        Assert.Equal<string>(expected: ["IA2401"], actual: webhook.Webhook.Groups);
+    }
+
+    [Fact]
+    public async Task AListWithoutNamesIsRejected()
+    {
+        await using var service = await RunningService.StartAsync(_data.Path);
+
+        using var response = await service.SendAsAdminAsync(
+            HttpMethod.Post,
+            Path,
+            new
+            {
+                url = Subscriber,
+                teachers = new string?[] { null },
+            });
+
+        Assert.Equal(expected: HttpStatusCode.BadRequest, actual: response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ARemovedWebhookLeavesNoDeliveries()
+    {
+        await using var service = await RunningService.StartAsync(_data.Path);
+        var webhook = await SubscribeAsync(service);
+        service.Subscriber.Answer = HttpStatusCode.InternalServerError;
+        await ChangeWebsiteAsync(service);
+        var outbox = service.Services.GetRequiredService<WebhookOutbox>();
+        await RunningService.WaitUntilAsync(() => outbox.Pending is [{ FailedAttempts: 1 }]);
+
+        using var removed = await service.SendAsAdminAsync(HttpMethod.Delete, $"{Path}/{webhook.Webhook.Id}");
+
+        Assert.Equal(expected: HttpStatusCode.NoContent, actual: removed.StatusCode);
+        Assert.Empty(outbox.Pending);
+        string deliveries = System.IO.Path.Combine(_data.Path, "deliveries");
+        Assert.Empty(Directory.EnumerateFiles(deliveries));
+    }
+
+    [Fact]
+    public async Task ABodyIsNotReadWithoutTheKey()
+    {
+        await using var service = await RunningService.StartAsync(_data.Path);
+        using var content = new StringContent(
+            content: "{ broken",
+            Encoding.UTF8,
+            mediaType: "application/json");
+
+        using var response = await service.Client.PostAsync(Path, content);
+
+        Assert.Equal(expected: HttpStatusCode.Unauthorized, actual: response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TheSchemeOfTheKeyHasNoCase()
+    {
+        await using var service = await RunningService.StartAsync(_data.Path);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Path);
+        request.Headers.Authorization = new(scheme: "bearer", parameter: RunningService.AdminKey);
+
+        using var response = await service.Client.SendAsync(request);
+
+        Assert.Equal(expected: HttpStatusCode.OK, actual: response.StatusCode);
+    }
+
+    [Fact]
     public async Task OnlyTheHolderOfTheKeyManagesWebhooks()
     {
         await using var service = await RunningService.StartAsync(_data.Path);
 
         using var anonymous = await service.Client.GetAsync(Path);
         using var wrong = new HttpRequestMessage(HttpMethod.Get, Path);
-        wrong.Headers.Authorization = new("Bearer", "a wrong key for tests");
+        wrong.Headers.Authorization = new(scheme: "Bearer", parameter: "a wrong key for tests");
         using var refused = await service.Client.SendAsync(wrong);
 
         Assert.Equal(expected: HttpStatusCode.Unauthorized, actual: anonymous.StatusCode);
         Assert.Equal(expected: HttpStatusCode.Unauthorized, actual: refused.StatusCode);
     }
 
-    [Fact]
-    public async Task WithoutAKeyNobodyManagesWebhooks()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task WithoutAKeyNobodyManagesWebhooks(string? adminKey)
     {
-        await using var service = await RunningService.StartAsync(
-            _data.Path,
-            settings => settings.Remove("AdminKey"));
+        void SetKey(Dictionary<string, string?> settings) => settings["AdminKey"] = adminKey;
+
+        await using var service = await RunningService.StartAsync(_data.Path, SetKey);
 
         using var response = await service.SendAsAdminAsync(HttpMethod.Get, Path);
 

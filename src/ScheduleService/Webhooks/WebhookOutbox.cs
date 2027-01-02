@@ -9,6 +9,7 @@ namespace ScheduleService.Webhooks;
 /// </summary>
 public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<ServiceOptions> options) : IDisposable
 {
+    private const string AllDeliveries = "*.json";
     private readonly string _directory = Path.Combine(options.Value.DataDirectory, "deliveries");
     private readonly ConcurrentDictionary<string, WebhookDelivery> _pending = new();
     private readonly SemaphoreSlim _added = new(initialCount: 0);
@@ -29,7 +30,7 @@ public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<S
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_directory);
-        foreach (var path in Directory.EnumerateFiles(path: _directory, searchPattern: "*.json"))
+        foreach (var path in Directory.EnumerateFiles(path: _directory, searchPattern: AllDeliveries))
         {
             if (await AtomicFile.TryReadAsync<WebhookDelivery>(path, cancellationToken) is { } delivery)
             {
@@ -68,6 +69,15 @@ public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<S
     {
         File.Delete(PathOf(delivery));
         _pending.TryRemove(delivery.Id, out _);
+    }
+
+    /// <summary>Forgets what a removed subscription hasn't received yet.</summary>
+    public void RemoveAllFor(string subscriptionId)
+    {
+        foreach (var delivery in Pending.Where(delivery => delivery.SubscriptionId == subscriptionId))
+        {
+            Remove(delivery);
+        }
     }
 
     /// <summary>Returns when something was added since the last call.</summary>

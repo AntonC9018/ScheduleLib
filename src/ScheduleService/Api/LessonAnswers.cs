@@ -148,7 +148,7 @@ public sealed class LessonAnswers(
         var name = LessonCalendar.NameFor(selection, published.Timetable.Term);
         var fileName = $"{name}.ics";
         var question = $"calendar:{selection.CacheKey}";
-        return answers.File(
+        return answers.Calendar(
             published,
             fileName: fileName,
             question: question,

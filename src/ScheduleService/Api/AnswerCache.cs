@@ -35,7 +35,7 @@ public sealed class AnswerCache : IDisposable
             });
     }
 
-    public IResult File(
+    public IResult Calendar(
         PublishedTimetable timetable,
         string fileName,
         string question,
@@ -73,7 +73,7 @@ public sealed class AnswerCache : IDisposable
         var answer = create();
         using var entry = _answers.CreateEntry(key);
         entry.Value = answer;
-        entry.Size = answer.Size;
+        entry.Size = answer.TotalBytes;
         entry.SlidingExpiration = UnusedLifetime;
         return answer;
     }

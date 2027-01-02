@@ -51,7 +51,7 @@ internal sealed class RunningService : IAsyncDisposable
         {
             foreach (var (name, value) in settings)
             {
-                host.UseSetting($"{ServiceOptions.Section}:{name}", value);
+                host.UseSetting(key: $"{ServiceOptions.Section}:{name}", value: value);
             }
             host.ConfigureTestServices(services =>
             {
@@ -109,7 +109,7 @@ internal sealed class RunningService : IAsyncDisposable
     {
         var status = Services.GetRequiredService<RefreshStatus>();
         var now = Time.GetUtcNow();
-        await WaitUntilAsync(() => status.LastCheckedAt == now);
+        await WaitUntilAsync(() => status.Current.LastCheckedAt == now);
     }
 
     public async Task PassAsync(TimeSpan time)
@@ -140,7 +140,7 @@ internal sealed class RunningService : IAsyncDisposable
         object? body = null)
     {
         using var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AdminKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue(scheme: "Bearer", parameter: AdminKey);
         if (body is not null)
         {
             request.Content = JsonContent.Create(body);

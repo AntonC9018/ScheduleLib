@@ -85,6 +85,19 @@ public sealed partial class WebhookDispatcher(
             return;
         }
 
+        bool IsDeliveryFailure(Exception e)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return false;
+            }
+            if (e is HttpRequestException or TaskCanceledException)
+            {
+                return true;
+            }
+            return false;
+        }
+
         try
         {
             await sender.SendAsync(
@@ -101,19 +114,6 @@ public sealed partial class WebhookDispatcher(
             return;
         }
         outbox.Remove(delivery);
-
-        bool IsDeliveryFailure(Exception e)
-        {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return false;
-            }
-            if (e is HttpRequestException or TaskCanceledException)
-            {
-                return true;
-            }
-            return false;
-        }
     }
 
     private async Task PostponeAsync(

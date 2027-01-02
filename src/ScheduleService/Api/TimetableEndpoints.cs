@@ -52,7 +52,11 @@ public static class TimetableEndpoints
             .WithSummary("Every date of the semester that has lessons or exams")
             .Produces<DatesAnswer>()
             .ProducesRequestProblems();
-        api.MapGet("/calendar.ics", GetCalendar)
+        // Calendar applications can ask for the headers alone before they subscribe.
+        api.MapMethods(
+                "/calendar.ics",
+                [HttpMethods.Get, HttpMethods.Head],
+                GetCalendar)
             .WithSummary("The whole semester of a group or a teacher, for calendar applications to subscribe to")
             .Produces<string>(contentType: "text/calendar")
             .ProducesRequestProblems();
@@ -69,12 +73,13 @@ public static class TimetableEndpoints
     {
         var published = current.Get();
         var timetable = published.Timetable;
+        var checks = refresh.Current;
         return new()
         {
             Version = published.Version,
             ChangedAt = published.ChangedAt,
-            LastCheckedAt = refresh.LastCheckedAt,
-            LastSucceededAt = refresh.LastSucceededAt,
+            LastCheckedAt = checks.LastCheckedAt,
+            LastSucceededAt = checks.LastSucceededAt,
             Term = timetable.Term,
             TeachingPeriods = published.Index.TeachingPeriods,
             ExamPeriods = published.Index.ExamPeriods,
@@ -82,7 +87,7 @@ public static class TimetableEndpoints
             TeacherCount = timetable.Teachers.Length,
             LessonCount = timetable.Lessons.Length,
             GroupsWithoutTeachingDates = published.Index.GroupsWithoutTeachingDates,
-            Problems = refresh.Problems,
+            Problems = checks.Problems,
         };
     }
 
@@ -95,12 +100,19 @@ public static class TimetableEndpoints
             () => published.Timetable.Groups);
     }
 
-    private static TimetableGroup GetGroup(string name, CurrentTimetable current)
+    private static IResult GetGroup(
+        string name,
+        CurrentTimetable current,
+        AnswerCache answers)
     {
-        return current.Get()
-            .Index
+        var published = current.Get();
+        var group = published.Index
             .Group(name)
             .Group;
+        return answers.Json(
+            published,
+            question: $"group:{group.Name}",
+            () => group);
     }
 
     private static IResult GetTeachers(CurrentTimetable current, AnswerCache answers)
