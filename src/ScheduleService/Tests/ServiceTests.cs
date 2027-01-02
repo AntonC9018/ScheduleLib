@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -240,6 +241,41 @@ public sealed class ServiceTests : IDisposable
 
         Assert.Equal(expected: HttpStatusCode.NotModified, actual: second.StatusCode);
         Assert.Empty(await second.Content.ReadAsByteArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("br")]
+    [InlineData("gzip")]
+    public async Task CompressedAnswersSayTheSame(string encoding)
+    {
+        const string question = "/api/v1/lessons?group=IA2401";
+        await using var service = await StartAsync();
+        var plain = await service.Client.GetByteArrayAsync(question);
+        using var request = new HttpRequestMessage(HttpMethod.Get, question);
+        request.Headers.AcceptEncoding.Add(new(encoding));
+        var refused = encoding == "br"
+            ? "gzip"
+            : "br";
+        request.Headers.AcceptEncoding.Add(new(refused, quality: 0));
+
+        using var response = await service.Client.SendAsync(request);
+
+        var compressed = await response.Content.ReadAsByteArrayAsync();
+        Assert.Equal(expected: encoding, actual: Assert.Single(response.Content.Headers.ContentEncoding));
+        Assert.Equal(expected: "Accept-Encoding", actual: Assert.Single(response.Headers.Vary));
+        Assert.True(compressed.Length < plain.Length);
+        Assert.Equal(expected: plain, actual: Decompress(compressed, encoding));
+    }
+
+    private static byte[] Decompress(byte[] content, string encoding)
+    {
+        using var input = new MemoryStream(content);
+        using Stream decompression = encoding == "br"
+            ? new BrotliStream(input, CompressionMode.Decompress)
+            : new GZipStream(input, CompressionMode.Decompress);
+        using var output = new MemoryStream();
+        decompression.CopyTo(output);
+        return output.ToArray();
     }
 
     [Fact]

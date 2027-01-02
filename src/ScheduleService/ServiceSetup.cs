@@ -74,11 +74,6 @@ internal static class ServiceSetup
         services.AddExceptionHandler<RequestExceptionHandler>();
         services.AddOpenApi();
         services.AddRateLimiter(limiter => limiter.AddPolicy<string, ClientRateLimit>(ClientRateLimit.Name));
-        services.AddResponseCompression(compression =>
-        {
-            compression.EnableForHttps = true;
-            compression.MimeTypes = ["application/json", "text/calendar"];
-        });
         services.AddCors(cors => cors.AddPolicy(PublicCors, AllowReading));
         services.AddHealthChecks()
             .AddCheck<TimetableHealthCheck>("timetable");
@@ -100,7 +95,6 @@ internal static class ServiceSetup
         app.UseTrustedProxies(options.TrustedProxies);
         app.UseExceptionHandler();
         app.UseStatusCodePages();
-        app.UseResponseCompression();
         app.UseCors();
         app.UseRateLimiter();
 

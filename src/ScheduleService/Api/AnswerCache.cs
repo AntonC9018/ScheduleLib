@@ -1,14 +1,13 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Net.Http.Headers;
 using ScheduleService.Updates;
 
 namespace ScheduleService.Api;
 
 /// <summary>
-/// Keeps finished answers, so that a popular question costs one lookup. An answer belongs to a version
-/// of the timetable, and those of older versions are dropped when nobody asks for them.
+/// Keeps finished answers, already compressed, so that a popular question costs one lookup. An answer
+/// belongs to a version of the timetable, and those of older versions are dropped when nobody asks
+/// for them.
 /// </summary>
 public sealed class AnswerCache : IDisposable
 {
@@ -21,21 +20,19 @@ public sealed class AnswerCache : IDisposable
         SizeLimit = MaxBytes,
     });
 
-    private sealed record Answer(byte[] Content, EntityTagHeaderValue Tag);
-
     public IResult Json<T>(
         PublishedTimetable timetable,
         string question,
         Func<T> create)
     {
-        var answer = Get(
+        return Get(
             timetable,
             question,
-            () => JsonSerializer.SerializeToUtf8Bytes(create(), ServiceJson.Options));
-        return TypedResults.Bytes(
-            answer.Content,
-            "application/json; charset=utf-8",
-            entityTag: answer.Tag);
+            () =>
+            {
+                var content = JsonSerializer.SerializeToUtf8Bytes(create(), ServiceJson.Options);
+                return FinishedAnswer.Create(content, contentType: "application/json; charset=utf-8");
+            });
     }
 
     public IResult File(
@@ -44,15 +41,17 @@ public sealed class AnswerCache : IDisposable
         string question,
         Func<byte[]> create)
     {
-        var answer = Get(
+        return Get(
             timetable,
             question,
-            create);
-        return TypedResults.Bytes(
-            answer.Content,
-            contentType: "text/calendar; charset=utf-8",
-            fileDownloadName: fileName,
-            entityTag: answer.Tag);
+            () =>
+            {
+                var content = create();
+                return FinishedAnswer.Create(
+                    content,
+                    contentType: "text/calendar; charset=utf-8",
+                    fileName: fileName);
+            });
     }
 
     public void Dispose()
@@ -60,26 +59,21 @@ public sealed class AnswerCache : IDisposable
         _answers.Dispose();
     }
 
-    private Answer Get(
+    private FinishedAnswer Get(
         PublishedTimetable timetable,
         string question,
-        Func<byte[]> create)
+        Func<FinishedAnswer> create)
     {
         var key = (timetable.Version, question);
-        if (_answers.TryGetValue(key, out Answer? cached))
+        if (_answers.TryGetValue(key, out FinishedAnswer? cached))
         {
             return cached!;
         }
 
-        var content = create();
-        var hash = Convert.ToHexStringLower(SHA256.HashData(content));
-
-        // Weak, because compression sends the same answer as different bytes.
-        var tag = new EntityTagHeaderValue($"\"{hash[..32]}\"", isWeak: true);
-        var answer = new Answer(content, tag);
+        var answer = create();
         using var entry = _answers.CreateEntry(key);
         entry.Value = answer;
-        entry.Size = content.Length;
+        entry.Size = answer.Size;
         entry.SlidingExpiration = UnusedLifetime;
         return answer;
     }
