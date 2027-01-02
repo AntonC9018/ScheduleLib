@@ -5,6 +5,7 @@ const byId = id => document.getElementById(id);
 const views = [...document.querySelectorAll("nav button")];
 
 const state = loadState();
+const refreshInterval = 60_000;
 let groups = [];
 let lastRequest = 0;
 
@@ -68,8 +69,10 @@ async function readView() {
                 ? "today"
                 : `on/${state.date}`;
             const answer = await ask(createUrl(`api/v1/lessons/${day}`, state));
-            byId("date").value = answer.date;
-            return renderDay(answer, state);
+            return {
+                ...renderDay(answer, state),
+                date: answer.date,
+            };
         }
         default:
             throw new RangeError(`There is no view '${state.view}'.`);
@@ -77,6 +80,9 @@ async function readView() {
 }
 
 async function update() {
+    // An earlier answer can arrive after a later one.
+    lastRequest += 1;
+    const request = lastRequest;
     saveState(state);
     for (const button of views) {
         button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
@@ -85,7 +91,7 @@ async function update() {
     byId("days").hidden = !isChosen || state.view !== "day";
     byId("calendar").hidden = !isChosen;
     if (!isChosen) {
-        show("Alege grupa sau profesorul.");
+        show({ message: "Alege grupa sau profesorul." });
         return;
     }
 
@@ -93,28 +99,48 @@ async function update() {
     byId("copy").dataset.url = calendar;
     byId("subscribe").href = calendar.replace(/^https?:/, "webcal:");
 
-    // An earlier answer can arrive after a later one.
-    lastRequest += 1;
-    const request = lastRequest;
     try {
         const view = await readView();
         if (request === lastRequest) {
-            show(view.message, view.sections);
+            show(view);
         }
     } catch (error) {
         if (request === lastRequest) {
-            show(error.message);
+            show({ message: error.message });
         }
     }
 }
 
-function show(message, sections = []) {
+/** What is going on now, and which day is today, change while the page is open. */
+async function followTime() {
+    if (document.hidden || byId("days").hidden) {
+        return;
+    }
+    const request = lastRequest;
+    try {
+        const view = await readView();
+        if (request === lastRequest) {
+            show(view);
+        }
+    } catch {
+        // The lessons on the page are still right, so they stay until the next try.
+    }
+}
+
+function show({ message, sections = [], date = null }) {
     byId("message").textContent = message;
     byId("lessons").replaceChildren(...sections);
+    if (date !== null) {
+        byId("date").value = date;
+    }
 }
 
 function moveDate(days) {
-    const date = new Date(`${byId("date").value}T00:00:00Z`);
+    const shown = state.date ?? byId("date").value;
+    if (shown === "") {
+        return;
+    }
+    const date = new Date(`${shown}T00:00:00Z`);
     date.setUTCDate(date.getUTCDate() + days);
     state.date = date.toISOString().slice(0, 10);
     update();
@@ -154,6 +180,8 @@ function listen() {
         update();
     });
     byId("copy").addEventListener("click", copyCalendarLink);
+    document.addEventListener("visibilitychange", followTime);
+    setInterval(followTime, refreshInterval);
 }
 
 async function copyCalendarLink() {
@@ -181,7 +209,7 @@ async function start() {
         byId("status").textContent = describeStatus(status);
         keepKnown(teachers);
     } catch (error) {
-        show(error.message);
+        show({ message: error.message });
         return;
     }
     byId("group").value = state.group;

@@ -39,8 +39,9 @@ Without Docker: `dotnet run --project src/ScheduleService`.
 
 `/` shows the timetable of a group or a teacher, in Romanian: one day with what is on now marked,
 the whole timetable, or the exams. Students leave out the optional subjects they don't take. The
-choice is in the address, so it can be bookmarked and shared, and the browser remembers it. The page
-also has the address for calendar applications.
+choice is in the address, so it can be bookmarked and shared, and the browser remembers it. A chosen
+day is only in the address, so the next visit opens the current one. The page follows the time while
+it is open, and also has the address for calendar applications.
 
 It is plain HTML, CSS and JavaScript in [wwwroot](wwwroot) that uses only the public API.
 

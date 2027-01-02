@@ -7,24 +7,30 @@ export function loadState() {
         ? address
         : new URLSearchParams(readStored());
     const view = parameters.get("view");
+    const date = parameters.get("date");
     return {
         group: parameters.get("group") ?? "",
         teacher: parameters.get("teacher") ?? "",
         options: parameters.getAll("option"),
         view: ["day", "all", "exams"].includes(view) ? view : "day",
-        date: null,
+        date: isDate(date) ? date : null,
     };
 }
 
 export function saveState(state) {
     const parameters = selectionOf(state);
     parameters.set("view", state.view);
-    history.replaceState(null, "", `?${parameters}`);
     try {
         localStorage.setItem(storageKey, parameters.toString());
     } catch {
         // Without storage the page only forgets the group.
     }
+
+    // The date is only in the address, so the next visit without a link opens the current day.
+    if (state.date !== null) {
+        parameters.set("date", state.date);
+    }
+    history.replaceState(null, "", `?${parameters}`);
 }
 
 /** Asks the API about the chosen group, options or teacher. */
@@ -44,6 +50,11 @@ function selectionOf(state) {
         parameters.append("option", option);
     }
     return parameters;
+}
+
+function isDate(text) {
+    const date = new Date(`${text}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
 function readStored() {
