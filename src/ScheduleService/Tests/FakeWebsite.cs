@@ -19,14 +19,15 @@ internal sealed class FakeWebsite : HttpMessageHandler
         return [.. Years.Select(_ => "01.09.2026 – 14.12.2026")];
     }
 
-    public static IReadOnlyList<FmiScheduleDownload> Download(string version)
+    public static FmiSchedulePage ReadPage()
     {
         var html = CreateHtml(AutumnDates());
-        return
-        [
-            .. FmiScheduleClient.Discover(html, FmiScheduleClient.SchedulePage)
-                .Select(link => new FmiScheduleDownload(link, ReadFile(version, link.Url))),
-        ];
+        return FmiSchedulePage.Parse(html, FmiScheduleClient.SchedulePage);
+    }
+
+    public static IReadOnlyList<FmiScheduleDownload> Download(string version, IEnumerable<FmiScheduleLink> links)
+    {
+        return [.. links.Select(link => new FmiScheduleDownload(link, ReadFile(version, link.Url)))];
     }
 
     protected override Task<HttpResponseMessage> SendAsync(

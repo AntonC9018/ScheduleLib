@@ -27,7 +27,14 @@ public sealed record ScheduleUpdateState(int Version, DateOnly PeriodStart, IRea
 public sealed record ScheduleUpdate(
     DateOnly PeriodStart,
     IReadOnlyList<FmiScheduleDownload> Downloads,
-    IReadOnlyList<ScheduleSourceHash> Sources);
+    IReadOnlyList<ScheduleSourceHash> Sources)
+{
+    /// <summary>
+    /// The timetables of dated lessons and exams. What can't be read in them is reported and doesn't
+    /// stop the import.
+    /// </summary>
+    public IReadOnlyList<DatedSource> DatedSources { get; init; } = [];
+}
 
 public sealed record ScheduleUpdateResult(bool Updated, DateOnly PeriodStart);
 

@@ -25,7 +25,7 @@ public sealed class TimetableIndexTests
                     })
                     .Lessons
                     .Select(lesson => schedule.Get(lesson).Weekly!.Value)
-                    .Select(lesson => new LessonIdentity(
+                    .Select(lesson => new WeeklyPlace(
                         lesson.Date.DayOfWeek,
                         lesson.Date.TimeSlot.Index + 1,
                         lesson.Date.Parity,
@@ -39,8 +39,8 @@ public sealed class TimetableIndexTests
                     _index,
                     group.Select(OptionsOf(combination)),
                     teacher: null);
-                var actual = selection.Find(day: null)
-                    .Select(lesson => LessonIdentity.Of(lesson.Lesson))
+                var actual = selection.FindWeekly(day: null)
+                    .Select(lesson => WeeklyPlace.Of(lesson.Lesson))
                     .ToHashSet();
                 Assert.Equal(expected: expected, actual: actual);
                 combinationCount++;
@@ -49,15 +49,15 @@ public sealed class TimetableIndexTests
         Assert.True(combinationCount > 50, $"Only {combinationCount} combinations were compared.");
     }
 
-    private sealed record LessonIdentity(
+    private sealed record WeeklyPlace(
         DayOfWeek Day,
-        int Slot,
-        Parity Parity,
+        int? Slot,
+        Parity? Parity,
         string Course,
         LessonType Type,
         string? Room)
     {
-        public static LessonIdentity Of(TimetableLesson lesson)
+        public static WeeklyPlace Of(TimetableLesson lesson)
         {
             return new(
                 lesson.Day,
@@ -88,14 +88,14 @@ public sealed class TimetableIndexTests
             foreach (var attendance in lesson.Attendance)
             {
                 var lessons = _index.Group(attendance.Group)
-                    .Lessons.On(lesson.Day)
+                    .Lessons.Weekly.On(lesson.Day)
                     .ToArray();
                 Assert.Contains(lessons, found => ReferenceEquals(found.Lesson.Lesson, lesson));
             }
             foreach (var teacher in lesson.Teachers)
             {
                 var lessons = _index.Teacher(teacher)
-                    .Lessons.On(lesson.Day)
+                    .Lessons.Weekly.On(lesson.Day)
                     .ToArray();
                 Assert.Contains(lessons, found => ReferenceEquals(found.Lesson, lesson));
             }

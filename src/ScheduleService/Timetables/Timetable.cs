@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using ScheduleLib;
 using ScheduleLib.Dates;
 
@@ -14,7 +15,10 @@ public sealed record Timetable
     public required ImmutableArray<TimetableGroup> Groups { get; init; }
     public required ImmutableArray<string> Teachers { get; init; }
 
-    /// <summary>In the order of the week.</summary>
+    /// <summary>
+    /// The weekly lessons in the order of the week, followed by the ones with dates and the exams in
+    /// the order of their dates.
+    /// </summary>
     public required ImmutableArray<TimetableLesson> Lessons { get; init; }
 }
 
@@ -25,8 +29,11 @@ public sealed record TimetableGroup
     public required Language Language { get; init; }
     public required AttendanceMode AttendanceMode { get; init; }
 
-    /// <summary>Null when the academic calendar has no dates for the group.</summary>
-    public required SemesterDateRange? TeachingDates { get; init; }
+    /// <summary>Empty when neither the website nor the academic calendar has dates for the group.</summary>
+    public required ImmutableArray<SemesterDateRange> TeachingPeriods { get; init; }
+
+    /// <summary>Empty when the website has no exam dates for the group.</summary>
+    public required ImmutableArray<SemesterDateRange> ExamPeriods { get; init; }
 
     public required ImmutableArray<StudentChoice> Choices { get; init; }
 }
@@ -39,26 +46,63 @@ public sealed record StudentChoice(string Name, ImmutableArray<string> Options);
 
 /// <summary>
 /// Everything that happens in one place at one time. Parts of it that the schedule tells apart only
-/// by who attends are one lesson.
+/// by who attends are one lesson. Exams are lessons too.
 /// </summary>
 public sealed record TimetableLesson
 {
+    private static readonly TimeSpan UsualExamDuration = TimeSpan.FromHours(3);
+
+    /// <summary>Stays the same when a new version of the timetable changes the lesson.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Null when the lesson repeats every week.</summary>
+    public required DateOnly? Date { get; init; }
+
     public required DayOfWeek Day { get; init; }
 
-    /// <summary>Counted from 1, as on the faculty's timetable.</summary>
-    public required int Slot { get; init; }
+    /// <summary>
+    /// Counted from 1, as on the timetable that the lesson comes from. Null when that one has no
+    /// number for the time.
+    /// </summary>
+    public required int? Slot { get; init; }
 
     public required TimeOnly Start { get; init; }
-    public required TimeOnly End { get; init; }
-    public required Parity Parity { get; init; }
+
+    /// <summary>Null when the timetable doesn't say it, as for exams.</summary>
+    public required TimeOnly? End { get; init; }
+
+    /// <summary>Null when the lesson has a date.</summary>
+    public required Parity? Parity { get; init; }
+
     public required string Course { get; init; }
     public required LessonType Type { get; init; }
     public required ImmutableArray<string> Teachers { get; init; }
     public required string? Room { get; init; }
     public required ImmutableArray<LessonAttendance> Attendance { get; init; }
+
+    /// <summary>For when something has to be assumed about an end that the timetable doesn't say.</summary>
+    [JsonIgnore]
+    public TimeOnly LikelyEnd => End ?? Start.Add(UsualExamDuration);
+
+    [JsonIgnore]
+    public bool IsExam => Type == LessonType.Exam;
 }
 
 /// <summary>The students of a group who have all of the options. Without options, all of them.</summary>
-public sealed record LessonAttendance(string Group, ImmutableArray<SelectedOption> Options);
+public sealed record LessonAttendance(string Group, ImmutableArray<SelectedOption> Options)
+{
+    /// <summary>Puts the parts of one lesson together.</summary>
+    public static ImmutableArray<LessonAttendance> Merge(IEnumerable<LessonAttendance> parts)
+    {
+        var attendance = parts.DistinctBy(LessonFields.DescribeAttendance)
+            .OrderBy(LessonFields.DescribeAttendance, StringComparer.Ordinal)
+            .ToImmutableArray();
+        if (attendance.IsEmpty)
+        {
+            throw new LessonWithoutGroupsException();
+        }
+        return attendance;
+    }
+}
 
 public sealed record SelectedOption(string Choice, string Option);

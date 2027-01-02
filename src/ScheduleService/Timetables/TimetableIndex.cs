@@ -6,7 +6,7 @@ namespace ScheduleService.Timetables;
 
 /// <summary>
 /// A timetable arranged for requests. A request looks only at the lessons of its group, its teacher
-/// or its day. Nothing in it changes after it is built.
+/// its day or its date. Nothing in it changes after it is built.
 /// </summary>
 public sealed class TimetableIndex
 {
@@ -15,37 +15,31 @@ public sealed class TimetableIndex
     private readonly ILookup<string, IndexedTeacher> _teachersByLastName;
 
     public Timetable Timetable { get; }
-    public WeekIndex<IndexedLesson> Lessons { get; }
+    public LessonSchedule<IndexedLesson> Lessons { get; }
 
-    /// <summary>The teaching dates of all groups.</summary>
-    public ImmutableArray<SemesterDateRange> TeachingDates { get; }
+    /// <summary>The teaching periods of all groups.</summary>
+    public ImmutableArray<SemesterDateRange> TeachingPeriods { get; }
 
-    /// <summary>Groups whose lessons appear only in the weekly timetable.</summary>
+    /// <summary>The exam periods of all groups.</summary>
+    public ImmutableArray<SemesterDateRange> ExamPeriods { get; }
+
+    /// <summary>Groups whose weekly lessons have no dates.</summary>
     public ImmutableArray<string> GroupsWithoutTeachingDates { get; }
 
     public TimetableIndex(Timetable timetable)
     {
         Timetable = timetable;
+        TeachingPeriods = Distinct(timetable.Groups.SelectMany(group => group.TeachingPeriods));
+        ExamPeriods = Distinct(timetable.Groups.SelectMany(group => group.ExamPeriods));
 
-        var teachingDates = timetable.Groups.ToDictionary(
+        var teachingPeriods = timetable.Groups.ToDictionary(
             keySelector: group => group.Name,
-            elementSelector: group => group.TeachingDates);
-        TeachingDates =
-        [
-            .. teachingDates.Values
-                .OfType<SemesterDateRange>()
-                .Distinct(),
-        ];
-        GroupsWithoutTeachingDates =
-        [
-            .. timetable.Groups.Where(group => group.TeachingDates is null)
-                .Select(group => group.Name),
-        ];
+            elementSelector: group => group.TeachingPeriods);
         ImmutableArray<IndexedLesson> lessons =
         [
-            .. timetable.Lessons.Select(lesson => new IndexedLesson(lesson, FindTeachingDates(lesson))),
+            .. timetable.Lessons.Select(lesson => new IndexedLesson(lesson, FindTeachingPeriods(lesson))),
         ];
-        Lessons = new(lessons, lesson => lesson.Lesson.Day);
+        Lessons = new(lessons, lesson => lesson.Lesson);
 
         var lessonsOfGroups = Lookup(lesson => lesson.Attendance.Select(attendance => attendance.Group));
         _groups = timetable.Groups
@@ -53,6 +47,11 @@ public sealed class TimetableIndex
             .ToFrozenDictionary(
                 keySelector: group => LookupKey.Of(group.Group.Name),
                 elementSelector: group => group);
+        GroupsWithoutTeachingDates =
+        [
+            .. timetable.Groups.Where(group => Group(group.Name).LacksTeachingDates)
+                .Select(group => group.Name),
+        ];
 
         var lessonsOfTeachers = Lookup(lesson => lesson.Teachers);
         var teachers = timetable.Teachers
@@ -75,13 +74,18 @@ public sealed class TimetableIndex
                 .ToLookup(keySelector: pair => pair.Name, elementSelector: pair => pair.Lesson);
         }
 
-        ImmutableArray<SemesterDateRange> FindTeachingDates(TimetableLesson lesson)
+        ImmutableArray<SemesterDateRange> FindTeachingPeriods(TimetableLesson lesson)
+        {
+            return Distinct(lesson.Attendance.SelectMany(attendance => teachingPeriods[attendance.Group]));
+        }
+
+        static ImmutableArray<SemesterDateRange> Distinct(IEnumerable<SemesterDateRange> periods)
         {
             return
             [
-                .. lesson.Attendance.Select(attendance => teachingDates[attendance.Group])
-                    .OfType<SemesterDateRange>()
-                    .Distinct(),
+                .. periods.Distinct()
+                    .OrderBy(period => period.Start)
+                    .ThenBy(period => period.EndInclusive),
             ];
         }
     }
@@ -115,18 +119,18 @@ public sealed class TimetableIndex
 }
 
 /// <param name="Lesson">The lesson of the timetable.</param>
-/// <param name="TeachingDates">The teaching dates of the groups that attend.</param>
-public sealed record IndexedLesson(TimetableLesson Lesson, ImmutableArray<SemesterDateRange> TeachingDates);
+/// <param name="TeachingPeriods">The teaching periods of the groups that attend.</param>
+public sealed record IndexedLesson(TimetableLesson Lesson, ImmutableArray<SemesterDateRange> TeachingPeriods);
 
 public sealed class IndexedTeacher
 {
     public IndexedTeacher(string name, IEnumerable<IndexedLesson> lessons)
     {
         Name = name;
-        Lessons = new([.. lessons], lesson => lesson.Lesson.Day);
+        Lessons = new(lessons, lesson => lesson.Lesson);
     }
 
     public string Name { get; }
     public string LastName => Name.Split(' ')[^1];
-    public WeekIndex<IndexedLesson> Lessons { get; }
+    public LessonSchedule<IndexedLesson> Lessons { get; }
 }

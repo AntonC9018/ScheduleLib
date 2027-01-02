@@ -15,16 +15,44 @@ public static class PdfTableReader
     private static readonly PdfCoordinateTolerance AxisAlignmentTolerance = new(1);
     private static readonly PdfCoordinateTolerance RecoveryTolerance = new(2);
     private static readonly PdfCoordinateTolerance TextRowTolerance = new(3);
+    private static readonly PdfCoordinateTolerance ShadowTolerance = new(3.5);
+    private static readonly PdfCoordinateTolerance MinimumShadowDistance = new(0.1);
     private const double RecoveryInset = 2;
     private const double MinimumInternalOverlap = 5;
 
     public static IReadOnlyList<PdfScheduleTable> Read(Stream input)
     {
         using var document = PdfDocument.Open(input);
-        return document.GetPages().Select(ReadPage).ToArray();
+        return document.GetPages()
+            .Select(ReadPage)
+            .ToArray();
+    }
+
+    /// <summary>For files that start with pages without a table, such as a scanned title page.</summary>
+    public static IReadOnlyList<PdfScheduleTable> ReadAfterTitlePages(Stream input)
+    {
+        using var document = PdfDocument.Open(input);
+        var tables = new List<PdfScheduleTable>();
+        foreach (var page in document.GetPages())
+        {
+            if (TryReadPage(page) is { } table)
+            {
+                tables.Add(table);
+            }
+            else if (tables.Count > 0)
+            {
+                throw new PdfScheduleTableNotFoundException(page.Number);
+            }
+        }
+        return tables;
     }
 
     private static PdfScheduleTable ReadPage(Page page)
+    {
+        return TryReadPage(page) ?? throw new PdfScheduleTableNotFoundException(page.Number);
+    }
+
+    private static PdfScheduleTable? TryReadPage(Page page)
     {
         var raw = ReadBorders(page);
         var borders = JoinBorders(raw.Where(b => b.End - b.Start >= 3));
@@ -32,12 +60,17 @@ public static class PdfTableReader
         var boxes = RecoverPartialBorders(cells, borders);
         if (boxes.Count == 0)
         {
-            throw new PdfScheduleTableNotFoundException(page.Number);
+            return null;
         }
+
+        var letters = WithoutShadows(page.Letters);
 
         PdfTableCell ReadCell(PdfBox b)
         {
-            var text = ReadText(page, b);
+            var text = ReadText(
+                letters,
+                page.Height,
+                b);
             return new PdfTableCell(b, text);
         }
 
@@ -419,12 +452,53 @@ public static class PdfTableReader
             y: anchor.Y);
     }
 
-    private static string ReadText(Page page, PdfBox bounds)
+    /// <summary>Shadowed text has each letter a second time, next to the first one and diagonally from it.</summary>
+    private static List<Letter> WithoutShadows(IReadOnlyList<Letter> letters)
     {
-        var letters = page.Letters.Where(l =>
+        var result = new List<Letter>(letters.Count);
+        foreach (var letter in letters)
+        {
+            if (result.Count > 0 && IsShadow(letter: letter, of: result[^1]))
+            {
+                continue;
+            }
+            result.Add(letter);
+        }
+        return result;
+
+        static bool IsShadow(Letter letter, Letter of)
+        {
+            if (letter.Value != of.Value)
+            {
+                return false;
+            }
+            if (!ShadowTolerance.AreClose(first: letter.StartBaseLine.X, second: of.StartBaseLine.X))
+            {
+                return false;
+            }
+            if (!ShadowTolerance.AreClose(first: letter.StartBaseLine.Y, second: of.StartBaseLine.Y))
+            {
+                return false;
+            }
+            if (MinimumShadowDistance.AreSeparated(
+                    first: letter.StartBaseLine.Y,
+                    second: of.StartBaseLine.Y))
+            {
+                return true;
+            }
+            return false;
+        }
+    }
+
+    private static string ReadText(
+        IReadOnlyList<Letter> pageLetters,
+        double pageHeight,
+        PdfBox bounds)
+    {
+        var letters = pageLetters.Where(l =>
             {
                 var anchor = LetterAnchor(l);
-                return bounds.Contains(x: anchor.X, y: page.Height - anchor.Y);
+                return bounds.Contains(x: anchor.X, y: pageHeight - anchor.Y);
             })
             .ToArray();
         if (letters.Length == 0)

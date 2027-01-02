@@ -14,22 +14,42 @@ namespace ScheduleService.Timetables;
 public sealed class TimetableProjection
 {
     private readonly Term _term;
+    private readonly ImmutableArray<PublishedPeriod> _periods;
+    private readonly ImmutableArray<DatedLesson> _datedLessons;
     private readonly Schedule _schedule;
     private readonly LessonTimeConfig _timeConfig;
     private readonly GroupPartitionInfoByGroup _partitions;
     private readonly CurrentYearSemesterIntervalProvider _semesters = Config.SemesterIntervalProvider();
 
-    private TimetableProjection(ImportedFmiSchedule imported, Term term)
+    private TimetableProjection(
+        ImportedFmiSchedule imported,
+        Term term,
+        ImmutableArray<PublishedPeriod> periods)
     {
         _term = term;
+        _periods = periods;
+        _datedLessons = imported.DatedLessons;
         _schedule = imported.Schedule;
         _timeConfig = imported.TimeConfig;
         _partitions = _schedule.GetGroupPartitionInfo(Config.SpecializationRegistry);
     }
 
-    public static Timetable Create(ImportedFmiSchedule imported, Term term)
+    /// <param name="imported">The schedule of the semester.</param>
+    /// <param name="term">The semester.</param>
+    /// <param name="periods">
+    /// The published dates. A day group without published teaching dates gets those of the academic
+    /// calendar.
+    /// </param>
+    public static Timetable Create(
+        ImportedFmiSchedule imported,
+        Term term,
+        ImmutableArray<PublishedPeriod> periods)
     {
-        return new TimetableProjection(imported, term).Create();
+        var projection = new TimetableProjection(
+            imported,
+            term,
+            periods);
+        return projection.Create();
     }
 
     private Timetable Create()
@@ -39,30 +59,28 @@ public sealed class TimetableProjection
             throw new OneTimeLessonsNotSupportedException(_schedule.OneTimeLessons.Length);
         }
 
-        var lessons = _schedule.EnumerateAllLessons()
-            .WhereNotNull(lesson => lesson.Weekly)
-            .GroupBy(Place)
-            .Select(CreateLesson)
-            .OrderBy(lesson => lesson.Day.FromMonday())
-            .ThenBy(lesson => lesson.Slot)
-            .ThenBy(lesson => lesson.Parity)
-            .ThenBy(lesson => lesson.Course, StringComparer.Ordinal)
-            .ThenBy(lesson => lesson.Attendance[0].Group, StringComparer.Ordinal)
-            .ThenBy(lesson => lesson.Room, StringComparer.Ordinal)
-            .ToImmutableArray();
-        var observed = lessons.SelectMany(lesson => lesson.Attendance)
+        var weekly = CreateWeeklyLessons();
+        var dated = new DatedLessonProjection(_schedule, TeacherNames);
+        var datedLessons = dated.CreateLessons(_datedLessons);
+        var observed = weekly.Concat(datedLessons)
+            .SelectMany(lesson => lesson.Attendance)
             .ToLookup(
                 keySelector: attendance => attendance.Group,
                 elementSelector: attendance => attendance.Options);
+        ImmutableArray<TimetableGroup> groups =
+        [
+            .. _schedule.EnumerateGroups()
+                .Select(group => CreateGroup(group.Id, observed[group.Item.Name]))
+                .OrderBy(group => group.Name, StringComparer.Ordinal),
+        ];
+        var exams = dated.CreateExams(
+            _datedLessons,
+            groups,
+            weekly);
         return new()
         {
             Term = _term,
-            Groups =
-            [
-                .. _schedule.EnumerateGroups()
-                    .Select(group => CreateGroup(group.Id, observed[group.Item.Name]))
-                    .OrderBy(group => group.Name, StringComparer.Ordinal),
-            ],
+            Groups = groups,
             Teachers =
             [
                 .. _schedule.EnumerateTeachers()
@@ -70,8 +88,30 @@ public sealed class TimetableProjection
                     .Distinct()
                     .Order(StringComparer.Ordinal),
             ],
-            Lessons = lessons,
+            Lessons = LessonIds.AssignAll(
+                _term,
+                [.. weekly, .. Order(datedLessons.Concat(exams))]),
         };
+    }
+
+    private ImmutableArray<TimetableLesson> CreateWeeklyLessons()
+    {
+        var lessons = _schedule.EnumerateAllLessons()
+            .WhereNotNull(lesson => lesson.Weekly)
+            .GroupBy(Place)
+            .Select(CreateLesson);
+        return [.. Order(lessons)];
+    }
+
+    private static IEnumerable<TimetableLesson> Order(IEnumerable<TimetableLesson> lessons)
+    {
+        return lessons.OrderBy(lesson => lesson.Date)
+            .ThenBy(lesson => lesson.Day.FromMonday())
+            .ThenBy(lesson => lesson.Start)
+            .ThenBy(lesson => lesson.Parity)
+            .ThenBy(lesson => lesson.Course, StringComparer.Ordinal)
+            .ThenBy(lesson => lesson.Attendance[0].Group, StringComparer.Ordinal)
+            .ThenBy(lesson => lesson.Room, StringComparer.Ordinal);
     }
 
     private readonly record struct LessonPlace(
@@ -99,6 +139,8 @@ public sealed class TimetableProjection
         var interval = _timeConfig.GetTimeSlotInterval(place.Date.TimeSlot);
         return new()
         {
+            Id = "",
+            Date = null,
             Day = place.Date.DayOfWeek,
             Slot = place.Date.TimeSlot.Index + 1,
             Start = interval.Start,
@@ -116,24 +158,10 @@ public sealed class TimetableProjection
 
     private ImmutableArray<LessonAttendance> CreateAttendance(IEnumerable<WeeklyLessonAccessor> parts)
     {
-        var attendance = parts
-            .SelectMany(
-                collectionSelector: part => part.Lesson.Groups,
-                resultSelector: (part, group) => CreateAttendance(group, part.Lesson))
-            .DistinctBy(Describe)
-            .OrderBy(Describe, StringComparer.Ordinal)
-            .ToImmutableArray();
-        if (attendance.IsEmpty)
-        {
-            throw new LessonWithoutGroupsException();
-        }
-        return attendance;
-
-        static string Describe(LessonAttendance attendance)
-        {
-            var options = attendance.Options.Select(option => $"{option.Choice}={option.Option}");
-            return $"{attendance.Group}:{string.Join('|', options)}";
-        }
+        var attendance = parts.SelectMany(
+            collectionSelector: part => part.Lesson.Groups,
+            resultSelector: (part, group) => CreateAttendance(group, part.Lesson));
+        return LessonAttendance.Merge(attendance);
     }
 
     private LessonAttendance CreateAttendance(GroupId groupId, in LessonData lesson)
@@ -185,7 +213,8 @@ public sealed class TimetableProjection
             Grade = group.Grade.Value,
             Language = group.Language,
             AttendanceMode = group.AttendanceMode,
-            TeachingDates = FindTeachingDates(groupId),
+            TeachingPeriods = FindTeachingPeriods(groupId),
+            ExamPeriods = FindExamPeriods(group),
             Choices = [.. partitions, .. blocs],
         };
 
@@ -202,7 +231,43 @@ public sealed class TimetableProjection
         }
     }
 
-    private SemesterDateRange? FindTeachingDates(GroupId groupId)
+    private ImmutableArray<SemesterDateRange> FindExamPeriods(Group group)
+    {
+        if (group.AttendanceMode.IsFr())
+        {
+            return [];
+        }
+        return FindPublished(PeriodKind.DayExams, group.Grade);
+    }
+
+    private ImmutableArray<SemesterDateRange> FindTeachingPeriods(GroupId groupId)
+    {
+        var group = _schedule.Get(groupId);
+        if (group.AttendanceMode.IsFr())
+        {
+            return FindPublished(PeriodKind.PartTimeTeaching, group.Grade);
+        }
+
+        var published = FindPublished(PeriodKind.DayTeaching, group.Grade);
+        if (published.IsEmpty && FindConfiguredTeachingDates(groupId) is { } configured)
+        {
+            return [configured];
+        }
+        return published;
+    }
+
+    private ImmutableArray<SemesterDateRange> FindPublished(PeriodKind kind, Grade grade)
+    {
+        return
+        [
+            .. _periods.Where(period => period.Kind == kind && period.Grade == grade.Value)
+                .Select(period => period.Dates)
+                .Distinct()
+                .OrderBy(dates => dates.Start),
+        ];
+    }
+
+    private SemesterDateRange? FindConfiguredTeachingDates(GroupId groupId)
     {
         SemesterDateRange range;
         try
@@ -282,6 +347,9 @@ internal static class SubGroupChoice
                 .ThenBy(option => option, StringComparer.Ordinal),
         ];
     }
+
+    /// <summary>Whether the choice comes from the subgroups of lessons.</summary>
+    public static bool IsSplit(string choice) => choice is Numeric or Language or Proficiency or Other;
 
     private static bool IsProficiency(SubGroup subGroup)
     {

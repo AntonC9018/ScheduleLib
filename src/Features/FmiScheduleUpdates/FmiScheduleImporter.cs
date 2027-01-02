@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using ScheduleLib;
 using ScheduleLib.Builders;
 using ScheduleLib.Import.Pdf;
@@ -14,7 +15,14 @@ public sealed record ImportedFmiSchedule(
     Schedule Schedule,
     LessonTimeConfig TimeConfig,
     IReadOnlyList<PdfScheduleCell> Cells,
-    string? SourceConflicts);
+    string? SourceConflicts)
+{
+    /// <summary>The lessons and exams of <see cref="ScheduleUpdate.DatedSources"/>.</summary>
+    public ImmutableArray<DatedLesson> DatedLessons { get; init; } = [];
+
+    /// <summary>What <see cref="DatedLessons"/> is missing.</summary>
+    public ImmutableArray<UnreadEntry> Unread { get; init; } = [];
+}
 
 /// <summary>Builds the schedule that the PDFs of an update describe together.</summary>
 public static class FmiScheduleImporter

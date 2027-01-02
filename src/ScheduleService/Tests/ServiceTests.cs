@@ -7,6 +7,7 @@ using ScheduleLib;
 using ScheduleService.Api;
 using ScheduleService.Calendars;
 using ScheduleService.Timetables;
+using ScheduleService.Updates;
 
 namespace ScheduleService.Tests;
 
@@ -34,7 +35,7 @@ public sealed class ServiceTests : IDisposable
         var groups = await service.GetAsync<TimetableGroup[]>("/api/v1/groups");
         var group = await service.GetAsync<TimetableGroup>("/api/v1/groups/ia2401");
         var teachers = await service.GetAsync<string[]>("/api/v1/teachers");
-        var week = await service.GetAsync<WeekAnswer>("/api/v1/lessons");
+        var week = await service.GetAsync<LessonsAnswer>("/api/v1/lessons");
 
         Assert.Equal(expected: ImportedFixture.Term, actual: status.Term);
         Assert.Equal(expected: service.Time.GetUtcNow(), actual: status.LastSucceededAt);
@@ -52,8 +53,8 @@ public sealed class ServiceTests : IDisposable
     {
         await using var service = await StartAsync();
 
-        var all = await service.GetAsync<WeekAnswer>("/api/v1/lessons?group=IA2401");
-        var chosen = await service.GetAsync<WeekAnswer>(
+        var all = await service.GetAsync<LessonsAnswer>("/api/v1/lessons?group=IA2401");
+        var chosen = await service.GetAsync<LessonsAnswer>(
             "/api/v1/lessons?group=IA2401&option=dezvoltarea aplicatiilor mobile&option=Securitatea rețelelor");
 
         var left = all.Lessons.Select(lesson => lesson.Course)
@@ -74,8 +75,8 @@ public sealed class ServiceTests : IDisposable
     {
         await using var service = await StartAsync();
 
-        var week = await service.GetAsync<WeekAnswer>("/api/v1/lessons?teacher=L. Prepelita");
-        var shared = await service.GetAsync<WeekAnswer>("/api/v1/lessons?teacher=L. Prepelita&group=IA2401");
+        var week = await service.GetAsync<LessonsAnswer>("/api/v1/lessons?teacher=L. Prepelita");
+        var shared = await service.GetAsync<LessonsAnswer>("/api/v1/lessons?teacher=L. Prepelita&group=IA2401");
 
         Assert.NotEmpty(shared.Lessons);
         Assert.True(shared.Lessons.Length < week.Lessons.Length);
@@ -88,7 +89,7 @@ public sealed class ServiceTests : IDisposable
     {
         await using var service = await StartAsync();
 
-        var tuesdays = await service.GetAsync<WeekAnswer>("/api/v1/lessons?day=Tuesday&parity=odd");
+        var tuesdays = await service.GetAsync<LessonsAnswer>("/api/v1/lessons?day=Tuesday&parity=odd");
 
         Assert.NotEmpty(tuesdays.Lessons);
         Assert.All(tuesdays.Lessons, lesson => Assert.Equal(expected: DayOfWeek.Tuesday, actual: lesson.Day));
@@ -150,7 +151,7 @@ public sealed class ServiceTests : IDisposable
 
     [Theory]
     [InlineData("2026-10-14", DayStatus.Holiday)]
-    [InlineData("2026-12-14", DayStatus.OutsideSemester)]
+    [InlineData("2026-12-15", DayStatus.OutsideSemester)]
     [InlineData("2026-08-31", DayStatus.OutsideSemester)]
     [InlineData("2027-02-02", DayStatus.OutsideSemester)]
     public async Task DaysWithoutTeachingSayWhy(string date, DayStatus status)
@@ -329,16 +330,67 @@ public sealed class ServiceTests : IDisposable
                 IsDown = true,
             });
         var restartedStatus = await restarted.GetAsync<StatusAnswer>("/api/v1/status");
-        var week = await restarted.GetAsync<WeekAnswer>("/api/v1/lessons?group=IA2401");
+        var week = await restarted.GetAsync<LessonsAnswer>("/api/v1/lessons?group=IA2401");
         Assert.Equal(expected: version, actual: restartedStatus.Version);
         Assert.Null(restartedStatus.LastSucceededAt);
         Assert.NotEmpty(week.Lessons);
     }
 
     [Fact]
-    public async Task ABrokenDataFileStopsTheStart()
+    public async Task AnUnreadableTimetableIsReplaced()
     {
         await File.WriteAllTextAsync(Path.Combine(_data.Path, "timetable.json"), "{ \"sources\": ");
+
+        await using var service = await StartAsync();
+
+        var lessons = await service.GetAsync<LessonsAnswer>("/api/v1/lessons?group=IA2401");
+        Assert.NotEmpty(lessons.Lessons);
+    }
+
+    [Fact]
+    public async Task LessonsKeepTheirIdsOverAChangeAndARestart()
+    {
+        string[] first;
+        await using (var service = await StartAsync())
+        {
+            first = await ReadIdsAsync(service);
+            service.Website.Version = FakeWebsite.SecondVersion;
+            await service.PassAsync(TimeSpan.FromHours(1));
+            await service.WaitForCheckAsync();
+        }
+
+        await using var restarted = new RunningService(
+            _data.Path,
+            new FakeWebsite
+            {
+                Version = FakeWebsite.SecondVersion,
+            });
+        await restarted.WaitForCheckAsync();
+        var second = await ReadIdsAsync(restarted);
+        var changes = TimetableDiff.Compare(
+            before: ImportedFixture.FirstProjection,
+            after: LessonIdentity.Keep(
+                before: ImportedFixture.FirstProjection,
+                after: ImportedFixture.SecondProjection));
+
+        Assert.Equal(
+            expected: changes.Count(change => change.Kind == LessonChangeKind.Added),
+            actual: second.Except(first).Count());
+        Assert.Equal(
+            expected: changes.Count(change => change.Kind == LessonChangeKind.Removed),
+            actual: first.Except(second).Count());
+
+        static async Task<string[]> ReadIdsAsync(RunningService service)
+        {
+            var answer = await service.GetAsync<LessonsAnswer>("/api/v1/lessons");
+            return [.. answer.Lessons.Select(lesson => lesson.Id)];
+        }
+    }
+
+    [Fact]
+    public async Task BrokenSubscriptionsStopTheStart()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_data.Path, "webhooks.json"), "{ \"sources\": ");
         await using var service = new RunningService(_data.Path, new FakeWebsite());
 
         Assert.Throws<InvalidDataFileException>(() => service.Client);

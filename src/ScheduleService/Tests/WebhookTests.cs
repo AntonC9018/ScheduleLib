@@ -67,8 +67,11 @@ public sealed class WebhookTests : IDisposable
         Assert.Equal(expected: before.Version, actual: content.PreviousVersion);
         Assert.Equal(expected: after.Version, actual: content.Version);
         Assert.NotEqual(expected: before.Version, actual: after.Version);
+        var expected = LessonIdentity.Keep(
+            before: ImportedFixture.FirstProjection,
+            after: ImportedFixture.SecondProjection);
         Assert.Equal(
-            expected: TimetableDiff.Compare(ImportedFixture.FirstProjection, ImportedFixture.SecondProjection)
+            expected: TimetableDiff.Compare(before: ImportedFixture.FirstProjection, after: expected)
                 .Length,
             actual: content.Changes.Length);
         Assert.Equal(

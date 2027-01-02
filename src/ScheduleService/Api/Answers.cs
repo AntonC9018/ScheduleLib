@@ -5,21 +5,21 @@ using ScheduleService.Timetables;
 
 namespace ScheduleService.Api;
 
-/// <summary>The weekly timetable.</summary>
-public sealed record WeekAnswer
+/// <summary>The lessons of the semester, or its exams.</summary>
+public sealed record LessonsAnswer
 {
     public required string Version { get; init; }
     public required ImmutableArray<TimetableLesson> Lessons { get; init; }
 }
 
-/// <summary>The lessons of one date.</summary>
+/// <summary>The lessons and exams of one date.</summary>
 public sealed record DayAnswer
 {
     public required string Version { get; init; }
     public required DateOnly Date { get; init; }
     public required DayOfWeek Day { get; init; }
 
-    /// <summary>Why there can't be lessons, if there can't.</summary>
+    /// <summary>What kind of day it is, for when there are no lessons.</summary>
     public required DayStatus Status { get; init; }
 
     public required Parity? WeekParity { get; init; }
@@ -44,9 +44,13 @@ public sealed record StatusAnswer
     public required DateTimeOffset? LastSucceededAt { get; init; }
 
     public required Term Term { get; init; }
-    public required ImmutableArray<SemesterDateRange> TeachingDates { get; init; }
+    public required ImmutableArray<SemesterDateRange> TeachingPeriods { get; init; }
+    public required ImmutableArray<SemesterDateRange> ExamPeriods { get; init; }
     public required int GroupCount { get; init; }
     public required int TeacherCount { get; init; }
     public required int LessonCount { get; init; }
     public required ImmutableArray<string> GroupsWithoutTeachingDates { get; init; }
+
+    /// <summary>What the last check couldn't get or read on the website.</summary>
+    public required ImmutableArray<string> Problems { get; init; }
 }

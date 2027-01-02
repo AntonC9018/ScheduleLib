@@ -2,14 +2,40 @@ using System.Text.Json;
 
 namespace ScheduleService;
 
-/// <summary>JSON files that are either written completely or not at all.</summary>
+/// <summary>Files that are either written completely or not at all.</summary>
 internal static class AtomicFile
 {
-    public static async Task WriteAsync<T>(
+    public static Task WriteAsync<T>(
         string path,
         T content,
         CancellationToken cancellationToken)
     {
+        return WriteAsync(
+            path,
+            output => JsonSerializer.SerializeAsync(
+                output,
+                content,
+                ServiceJson.Options,
+                cancellationToken));
+    }
+
+    public static Task WriteBytesAsync(
+        string path,
+        byte[] content,
+        CancellationToken cancellationToken)
+    {
+        return WriteAsync(path, WriteContentAsync);
+
+        async Task WriteContentAsync(FileStream output)
+        {
+            await output.WriteAsync(content, cancellationToken);
+        }
+    }
+
+    private static async Task WriteAsync(string path, Func<FileStream, Task> writeContent)
+    {
+        var directory = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(directory);
         var temporaryPath = $"{path}.tmp";
         var options = new FileStreamOptions
         {
@@ -22,11 +48,7 @@ internal static class AtomicFile
         }
         await using (var output = new FileStream(temporaryPath, options))
         {
-            await JsonSerializer.SerializeAsync(
-                output,
-                content,
-                ServiceJson.Options,
-                cancellationToken);
+            await writeContent(output);
             output.Flush(flushToDisk: true);
         }
         File.Move(

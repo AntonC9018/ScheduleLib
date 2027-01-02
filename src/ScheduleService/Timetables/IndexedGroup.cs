@@ -29,21 +29,24 @@ public sealed class IndexedGroup
                 _bits.Add(option, bit);
             }
         }
-        Lessons = new([.. lessons.Select(Index)], lesson => lesson.Lesson.Lesson.Day);
+        Lessons = new(lessons.Select(Index), lesson => lesson.Lesson.Lesson);
     }
 
     public TimetableGroup Group { get; }
-    public WeekIndex<GroupLesson> Lessons { get; }
+    public LessonSchedule<GroupLesson> Lessons { get; }
 
-    public SemesterDateRange TeachingDates
+    /// <summary>Whether the group has weekly lessons that can't be put on dates.</summary>
+    public bool LacksTeachingDates => Group.TeachingPeriods.IsEmpty && !Lessons.Weekly.Week.IsEmpty;
+
+    public ImmutableArray<SemesterDateRange> TeachingPeriods
     {
         get
         {
-            if (Group.TeachingDates is not { } dates)
+            if (LacksTeachingDates)
             {
                 throw new TeachingDatesUnknownException(Group.Name);
             }
-            return dates;
+            return Group.TeachingPeriods;
         }
     }
 

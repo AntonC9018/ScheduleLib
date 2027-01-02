@@ -7,17 +7,18 @@ namespace ScheduleService.Calendars;
 public enum DayStatus
 {
     Teaching,
+    ExamSession,
     Holiday,
     OutsideSemester,
 }
 
-/// <summary>The lessons that take place on a date.</summary>
+/// <summary>The lessons and exams that take place on a date.</summary>
 public sealed record DaySchedule
 {
     public required DateOnly Date { get; init; }
     public required DayStatus Status { get; init; }
 
-    /// <summary>The parity of the week. Null outside of the semester.</summary>
+    /// <summary>The parity of the week. Null when it isn't a week of weekly lessons.</summary>
     public required Parity? WeekParity { get; init; }
 
     public required ImmutableArray<IndexedLesson> Lessons { get; init; }
@@ -26,7 +27,7 @@ public sealed record DaySchedule
     {
         return this with
         {
-            Lessons = [.. Lessons.Where(lesson => time >= lesson.Lesson.Start && time < lesson.Lesson.End)],
+            Lessons = [.. Lessons.Where(lesson => time >= lesson.Lesson.Start && time < lesson.Lesson.LikelyEnd)],
         };
     }
 
@@ -35,46 +36,47 @@ public sealed record DaySchedule
         DateOnly date,
         AcademicCalendar calendar)
     {
-        var parity = calendar.FindParity(date);
-        var status = FindStatus();
+        bool isInTeachingPeriod = Includes(selection.TeachingPeriods);
+        var weekly = selection.FindWeekly(date.DayOfWeek)
+            .Where(lesson => Includes(selection.TeachingPeriodsOf(lesson)))
+            .Where(lesson => calendar.HasLesson(lesson.Lesson, date));
         return new()
         {
             Date = date,
-            Status = status,
-            WeekParity = parity,
-            Lessons = status == DayStatus.Teaching
-                ? FindLessons()
-                : [],
+            Status = FindStatus(),
+            WeekParity = isInTeachingPeriod
+                ? calendar.FindParity(date)
+                : null,
+            Lessons =
+            [
+                .. weekly.Concat(selection.FindDated(date))
+                    .OrderBy(lesson => lesson.Lesson.Start),
+            ],
         };
 
         DayStatus FindStatus()
         {
-            var isTeachingDate = selection.TeachingDates.Any(range => range.Contains(date));
-            if (calendar.IsHoliday(date))
+            bool isHoliday = calendar.IsHoliday(date);
+            if (isInTeachingPeriod && !isHoliday)
+            {
+                return DayStatus.Teaching;
+            }
+
+            // The session goes on during the winter holidays.
+            if (Includes(selection.ExamPeriods))
+            {
+                return DayStatus.ExamSession;
+            }
+            if (isHoliday)
             {
                 return DayStatus.Holiday;
             }
-            if (!isTeachingDate || parity is null)
-            {
-                return DayStatus.OutsideSemester;
-            }
-            return DayStatus.Teaching;
+            return DayStatus.OutsideSemester;
         }
 
-        ImmutableArray<IndexedLesson> FindLessons()
+        bool Includes(ImmutableArray<SemesterDateRange> periods)
         {
-            return
-            [
-                .. selection.Find(date.DayOfWeek)
-                    .Where(lesson => lesson.Lesson.Parity.IsMatch(parity!.Value))
-                    .Where(IsInTeachingDates),
-            ];
-        }
-
-        bool IsInTeachingDates(IndexedLesson lesson)
-        {
-            return selection.TeachingDatesOf(lesson)
-                .Any(range => range.Contains(date));
+            return periods.Any(period => period.Contains(date));
         }
     }
 }

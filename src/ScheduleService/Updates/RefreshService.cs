@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.Extensions.Options;
 
 namespace ScheduleService.Updates;
@@ -8,8 +9,12 @@ public sealed class RefreshStatus
     public DateTimeOffset? LastCheckedAt { get; private set; }
     public DateTimeOffset? LastSucceededAt { get; private set; }
 
-    public void RecordSuccess(DateTimeOffset at)
+    /// <summary>What the last successful check couldn't get or read.</summary>
+    public ImmutableArray<string> Problems { get; private set; } = [];
+
+    public void RecordSuccess(DateTimeOffset at, ImmutableArray<string> problems)
     {
+        Problems = problems;
         LastCheckedAt = at;
         LastSucceededAt = at;
     }
@@ -48,9 +53,10 @@ public sealed partial class RefreshService(
 
     private async Task<bool> TryRefreshAsync(CancellationToken cancellationToken)
     {
+        ImmutableArray<string> problems;
         try
         {
-            await refresher.RefreshAsync(cancellationToken);
+            problems = await refresher.RefreshAsync(cancellationToken);
         }
         // Whatever is wrong with the website or its files, the last good timetable stays useful.
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
@@ -59,7 +65,7 @@ public sealed partial class RefreshService(
             LogFailure(e);
             return false;
         }
-        status.RecordSuccess(time.GetUtcNow());
+        status.RecordSuccess(time.GetUtcNow(), problems);
         return true;
     }
 

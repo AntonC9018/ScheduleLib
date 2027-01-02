@@ -9,6 +9,8 @@ public sealed class TimetableDiffTests
 {
     private static readonly TimetableLesson Algebra = new()
     {
+        Id = "",
+        Date = null,
         Day = DayOfWeek.Monday,
         Slot = 1,
         Start = new(hour: 8, minute: 0),
@@ -23,18 +25,27 @@ public sealed class TimetableDiffTests
 
     private static ImmutableArray<LessonChange> Compare(TimetableLesson[] before, TimetableLesson[] after)
     {
-        return TimetableDiff.Compare(Create(before), Create(after));
+        var earlier = Create(before);
+        var later = LessonIdentity.Keep(before: earlier, after: Create(after));
+        return TimetableDiff.Compare(before: earlier, after: later);
+    }
 
-        static Timetable Create(TimetableLesson[] lessons)
+    private static Timetable Create(params TimetableLesson[] lessons)
+    {
+        return new()
         {
-            return new()
-            {
-                Term = ImportedFixture.Term,
-                Groups = [],
-                Teachers = [],
-                Lessons = [.. lessons],
-            };
-        }
+            Term = ImportedFixture.Term,
+            Groups = [],
+            Teachers = [],
+            Lessons = LessonIds.AssignAll(ImportedFixture.Term, lessons),
+        };
+    }
+
+    private static string IdOf(Timetable timetable, TimetableLesson described)
+    {
+        return timetable.Lessons
+            .Single(lesson => LessonFields.Describe(lesson) == LessonFields.Describe(described))
+            .Id;
     }
 
     [Fact]
@@ -61,8 +72,9 @@ public sealed class TimetableDiffTests
         var change = Assert.Single(Compare([Algebra], [moved]));
 
         Assert.Equal(expected: LessonChangeKind.Modified, actual: change.Kind);
-        Assert.Same(Algebra, change.Before);
-        Assert.Same(moved, change.After);
+        AssertSame(expected: Algebra, actual: change.Before);
+        AssertSame(expected: moved, actual: change.After);
+        Assert.Equal(expected: change.Before!.Id, actual: change.After!.Id);
         Assert.Equal<string>(expected: ["day", "room"], actual: change.ChangedFields);
     }
 
@@ -80,8 +92,14 @@ public sealed class TimetableDiffTests
 
         var change = Assert.Single(Compare([Algebra, second], [movedSecond, Algebra]));
 
-        Assert.Same(second, change.Before);
-        Assert.Same(movedSecond, change.After);
+        AssertSame(expected: second, actual: change.Before);
+        AssertSame(expected: movedSecond, actual: change.After);
+    }
+
+    private static void AssertSame(TimetableLesson expected, TimetableLesson? actual)
+    {
+        Assert.NotNull(actual);
+        Assert.Equal(expected: LessonFields.Describe(expected), actual: LessonFields.Describe(actual));
     }
 
     [Fact]
@@ -117,25 +135,111 @@ public sealed class TimetableDiffTests
     }
 
     [Fact]
+    public void AMovedLessonKeepsItsIdOverManyVersions()
+    {
+        var first = Create(Algebra);
+        var atNoon = Algebra with
+        {
+            Slot = 3,
+            Start = new(hour: 11, minute: 30),
+            End = new(hour: 13, minute: 0),
+        };
+        var byAnother = atNoon with
+        {
+            Teachers = ["B. Rusu"],
+        };
+
+        var second = LessonIdentity.Keep(before: first, after: Create(atNoon));
+        var third = LessonIdentity.Keep(before: second, after: Create(byAnother));
+
+        Assert.Equal(expected: IdOf(first, Algebra), actual: IdOf(third, byAnother));
+    }
+
+    [Fact]
+    public void ANewLessonDoesNotTakeTheIdOfAMovedOne()
+    {
+        var first = Create(Algebra);
+        var moved = Algebra with
+        {
+            Day = DayOfWeek.Friday,
+        };
+        var second = LessonIdentity.Keep(before: first, after: Create(moved));
+
+        // The new lesson stands where the moved one was, so it reads the same as that did.
+        var third = LessonIdentity.Keep(before: second, after: Create(Algebra, moved));
+
+        Assert.Equal(expected: IdOf(first, Algebra), actual: IdOf(third, moved));
+        Assert.NotEqual(expected: IdOf(first, Algebra), actual: IdOf(third, Algebra));
+    }
+
+    [Fact]
+    public void OtherLessonsAreNotTouchedByAnInsertion()
+    {
+        var before = ImportedFixture.FirstProjection;
+        var reordered = before with
+        {
+            Lessons = LessonIds.AssignAll(before.Term, [Algebra, .. before.Lessons.Reverse()]),
+        };
+
+        var after = LessonIdentity.Keep(before: before, after: reordered);
+
+        var change = Assert.Single(TimetableDiff.Compare(before: before, after: after));
+        Assert.Equal(expected: LessonChangeKind.Added, actual: change.Kind);
+        AssertSame(expected: Algebra, actual: change.After);
+    }
+
+    [Fact]
+    public void AnotherSemesterStartsWithItsOwnIds()
+    {
+        var before = Create(Algebra);
+        var nextTerm = new Term(2026, ScheduleLib.Dates.Semester.Sem2);
+        var next = before with
+        {
+            Term = nextTerm,
+            Lessons = LessonIds.AssignAll(nextTerm, [Algebra]),
+        };
+
+        var after = LessonIdentity.Keep(before: before, after: next);
+
+        Assert.NotEqual(expected: IdOf(before, Algebra), actual: IdOf(after, Algebra));
+    }
+
+    [Fact]
+    public void IdsAreUniqueInTheRealTimetables()
+    {
+        var before = ImportedFixture.FirstProjection;
+        var after = LessonIdentity.Keep(before: before, after: ImportedFixture.SecondProjection);
+
+        Assert.Distinct(before.Lessons.Select(lesson => lesson.Id));
+        Assert.Distinct(after.Lessons.Select(lesson => lesson.Id));
+    }
+
+    [Fact]
     public void ApplyingTheChangesGivesTheNewTimetable()
     {
         var before = ImportedFixture.FirstProjection;
-        var after = ImportedFixture.SecondProjection;
+        var after = LessonIdentity.Keep(before: before, after: ImportedFixture.SecondProjection);
 
-        var changes = TimetableDiff.Compare(before, after);
+        var changes = TimetableDiff.Compare(before: before, after: after);
 
         Assert.NotEmpty(changes);
         Assert.Contains(changes, change => change.Kind == LessonChangeKind.Modified);
         var removed = changes.Select(change => change.Before)
             .OfType<TimetableLesson>()
-            .ToHashSet(ReferenceEqualityComparer.Instance);
-        var result = before.Lessons.Where(lesson => !removed.Contains(lesson))
+            .Select(lesson => lesson.Id)
+            .ToHashSet();
+        var result = before.Lessons.Where(lesson => !removed.Contains(lesson.Id))
             .Concat(changes.Select(change => change.After)
                 .OfType<TimetableLesson>())
-            .Select(LessonFields.Describe)
+            .Select(DescribeWithId)
             .Order(StringComparer.Ordinal);
-        var expected = after.Lessons.Select(LessonFields.Describe)
+        var expected = after.Lessons.Select(DescribeWithId)
             .Order(StringComparer.Ordinal);
         Assert.Equal(expected: expected, actual: result);
+
+        static string DescribeWithId(TimetableLesson lesson)
+        {
+            return $"{lesson.Id}\n{LessonFields.Describe(lesson)}";
+        }
     }
 }

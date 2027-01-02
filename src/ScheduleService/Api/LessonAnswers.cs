@@ -13,7 +13,7 @@ public sealed class LessonAnswers(
     LessonCalendar lessonCalendar,
     FacultyClock clock)
 {
-    public IResult Week(
+    public IResult Lessons(
         LessonRequest request,
         DayOfWeek? day,
         Parity? parity)
@@ -23,22 +23,55 @@ public sealed class LessonAnswers(
         return answers.Json(
             published,
             $"week:{day}:{parity}:{selection.CacheKey}",
-            () => new WeekAnswer
+            () => new LessonsAnswer
             {
                 Version = published.Version,
-                Lessons = [.. FindLessons()],
+                Lessons = [.. FindWeekly(), .. FindDated()],
             });
 
-        IEnumerable<TimetableLesson> FindLessons()
+        IEnumerable<TimetableLesson> FindWeekly()
         {
-            var lessons = selection.Find(day)
+            var lessons = selection.FindWeekly(day)
                 .Select(lesson => lesson.Lesson);
             if (parity is { } week)
             {
-                return lessons.Where(lesson => lesson.Parity.IsMatch(week));
+                return lessons.Where(lesson => lesson.Parity!.Value.IsMatch(week));
             }
             return lessons;
         }
+
+        IEnumerable<TimetableLesson> FindDated()
+        {
+            // These don't depend on the kind of week.
+            if (parity is not null)
+            {
+                return [];
+            }
+            return selection.FindDated(date: null)
+                .Select(lesson => lesson.Lesson)
+                .Where(lesson => !lesson.IsExam)
+                .Where(lesson => day is null || lesson.Day == day);
+        }
+    }
+
+    public IResult Exams(LessonRequest request)
+    {
+        var published = current.Get();
+        var selection = request.Select(published.Index);
+        return answers.Json(
+            published,
+            $"exams:{selection.CacheKey}",
+            () =>
+            {
+                var exams = selection.FindDated(date: null)
+                    .Select(lesson => lesson.Lesson)
+                    .Where(lesson => lesson.IsExam);
+                return new LessonsAnswer
+                {
+                    Version = published.Version,
+                    Lessons = [.. exams],
+                };
+            });
     }
 
     public IResult On(LessonRequest request, DateOnly date)

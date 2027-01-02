@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
-using FmiScheduleUpdates;
 using FmiWebsiteInterop;
+using ScheduleLib.Dates;
 using ScheduleService.Timetables;
 
 namespace ScheduleService.Updates;
@@ -9,48 +9,99 @@ namespace ScheduleService.Updates;
 /// The published files that belong to one semester. The faculty replaces the file of each year at its
 /// own time, so for a while the website can have files of two semesters.
 /// </summary>
-/// <param name="Term">The semester that is being taught, or else the next one.</param>
-/// <param name="PeriodStart">The first teaching day of the semester.</param>
-/// <param name="Downloads">The files of the semester.</param>
-public sealed record SourceSelection(
-    Term Term,
-    DateOnly PeriodStart,
-    ImmutableArray<FmiScheduleDownload> Downloads)
+public sealed record SourceSelection
 {
-    public ImmutableArray<ScheduleSourceHash> Sources => [.. Downloads.Select(ScheduleSourceHash.Of)];
+    /// <summary>The semester that isn't over yet, or else the last one.</summary>
+    public required Term Term { get; init; }
 
-    public static SourceSelection Select(IReadOnlyList<FmiScheduleDownload> downloads, DateOnly today)
+    /// <summary>The first teaching day of the semester.</summary>
+    public required DateOnly PeriodStart { get; init; }
+
+    public required ImmutableArray<FmiScheduleLink> Lessons { get; init; }
+
+    /// <summary>
+    /// The timetables with dates, of the whole study year. Those of the other semester are true as
+    /// long as they are published.
+    /// </summary>
+    public required ImmutableArray<FmiTimetableLink> PartTimeLessons { get; init; }
+
+    /// <inheritdoc cref="PartTimeLessons"/>
+    public required ImmutableArray<FmiTimetableLink> Exams { get; init; }
+
+    public ImmutableArray<PublishedPeriod> Periods
     {
-        var terms = downloads.Select(download => download.Link.TeachingDates)
-            .OfType<FmiTeachingDates>()
-            .GroupBy(dates => Term.Of(dates.Start))
-            .Select(PublishedTerm.Of)
-            .OrderBy(term => term.Start)
-            .ToArray();
-        if (terms.Length == 0)
+        get
         {
-            var assumedTerm = Term.Of(today);
-            return new(
-                assumedTerm,
-                assumedTerm.GetUsualStart(),
-                [.. downloads]);
+            return
+            [
+                .. Lessons.SelectMany(link => Describe(
+                    PeriodKind.DayTeaching,
+                    [link.Year],
+                    link.TeachingDates)),
+                .. PartTimeLessons.SelectMany(link => Describe(
+                    PeriodKind.PartTimeTeaching,
+                    link.Years,
+                    link.Dates)),
+                .. Exams.SelectMany(link => Describe(
+                    PeriodKind.DayExams,
+                    link.Years,
+                    link.Dates)),
+            ];
+
+            static IEnumerable<PublishedPeriod> Describe(
+                PeriodKind kind,
+                ImmutableArray<int> grades,
+                FmiDateRange? dates)
+            {
+                if (dates is not { } range)
+                {
+                    return [];
+                }
+                var period = new SemesterDateRange
+                {
+                    Start = range.Start,
+                    EndInclusive = range.EndInclusive,
+                };
+                return grades.Select(grade => new PublishedPeriod(
+                    kind,
+                    grade,
+                    period));
+            }
         }
+    }
 
-        var selected = terms.FirstOrDefault(
-            term => term.EndInclusive >= today,
-            defaultValue: terms[^1]);
-        return new(
-            selected.Term,
-            selected.Start,
-            [.. downloads.Where(IsInSelectedTerm)]);
-
-        bool IsInSelectedTerm(FmiScheduleDownload download)
+    public static SourceSelection Select(FmiSchedulePage page, DateOnly today)
+    {
+        var selected = SelectTerm(page, today);
+        return new()
         {
-            if (download.Link.TeachingDates is not { } dates)
+            Term = selected.Term,
+            PeriodStart = selected.Start,
+            Lessons = [.. page.Lessons.Where(link => IsInSelectedTerm(link.TeachingDates))],
+            PartTimeLessons = [.. page.PartTimeLessons.Where(link => IsInSelectedYear(link.Dates))],
+            Exams = [.. page.Exams.Where(link => IsInSelectedYear(link.Dates))],
+        };
+
+        bool IsInSelectedTerm(FmiDateRange? dates)
+        {
+            if (dates is not { } range)
             {
                 return true;
             }
-            if (Term.Of(dates.Start) != selected.Term)
+            if (Term.Of(range.Start) != selected.Term)
+            {
+                return false;
+            }
+            return true;
+        }
+
+        bool IsInSelectedYear(FmiDateRange? dates)
+        {
+            if (dates is not { } range)
+            {
+                return true;
+            }
+            if (!selected.Term.IsInStudyYear(range.Start))
             {
                 return false;
             }
@@ -58,36 +109,46 @@ public sealed record SourceSelection(
         }
     }
 
+    private static PublishedTerm SelectTerm(FmiSchedulePage page, DateOnly today)
+    {
+        var examDates = page.Exams.Select(link => link.Dates)
+            .OfType<FmiDateRange>()
+            .ToLookup(
+                keySelector: dates => Term.Of(dates.Start),
+                elementSelector: dates => dates);
+        var terms = page.Lessons.Select(link => link.TeachingDates)
+            .OfType<FmiDateRange>()
+            .GroupBy(dates => Term.Of(dates.Start))
+            .Select(teaching => PublishedTerm.Of(teaching, exams: examDates[teaching.Key]))
+            .OrderBy(term => term.Start)
+            .ToArray();
+        if (terms.Length == 0)
+        {
+            var assumedTerm = Term.Of(today);
+            return new(
+                assumedTerm,
+                Start: assumedTerm.GetUsualStart(),
+                EndInclusive: today);
+        }
+        return terms.FirstOrDefault(
+            term => term.EndInclusive >= today,
+            defaultValue: terms[^1]);
+    }
+
     private readonly record struct PublishedTerm(
         Term Term,
         DateOnly Start,
         DateOnly EndInclusive)
     {
-        public static PublishedTerm Of(IGrouping<Term, FmiTeachingDates> dates)
+        public static PublishedTerm Of(IGrouping<Term, FmiDateRange> teaching, IEnumerable<FmiDateRange> exams)
         {
-            var start = dates.Min(range => range.Start);
-            var end = dates.Max(range => range.EndInclusive);
+            var start = teaching.Min(range => range.Start);
+            var end = teaching.Concat(exams)
+                .Max(range => range.EndInclusive);
             return new(
-                dates.Key,
+                teaching.Key,
                 Start: start,
                 EndInclusive: end);
         }
-    }
-
-    public bool HasSameSourcesAs(SourceSelection? other)
-    {
-        if (other is null)
-        {
-            return false;
-        }
-        if (other.PeriodStart != PeriodStart)
-        {
-            return false;
-        }
-        if (!Sources.SequenceEqual(other.Sources))
-        {
-            return false;
-        }
-        return true;
     }
 }

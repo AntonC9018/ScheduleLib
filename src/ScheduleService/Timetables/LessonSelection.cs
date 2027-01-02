@@ -24,37 +24,38 @@ public sealed class LessonSelection
     public GroupSelection? Group { get; }
     public IndexedTeacher? Teacher { get; }
 
-    /// <summary>The lessons of a day, or of the whole week when <paramref name="day"/> is null.</summary>
-    public IReadOnlyList<IndexedLesson> Find(DayOfWeek? day)
+    /// <summary>The weekly lessons of a day, or of the whole week when <paramref name="day"/> is null.</summary>
+    public IReadOnlyList<IndexedLesson> FindWeekly(DayOfWeek? day)
     {
         if (Group is { } group)
         {
-            return Find(group, day);
+            var groupLessons = Slice(group.Group.Lessons.Weekly, day);
+            return Filter(group, groupLessons);
         }
-        return [.. Slice(Teacher?.Lessons ?? _index.Lessons, day)];
+        return [.. Slice(Lessons.Weekly, day)];
     }
 
-    /// <summary>The teaching dates of the selected group, or else of every group.</summary>
-    public ImmutableArray<SemesterDateRange> TeachingDates
-    {
-        get
-        {
-            if (Group is { } group)
-            {
-                return [group.Group.TeachingDates];
-            }
-            return _index.TeachingDates;
-        }
-    }
-
-    /// <summary>The teaching dates of the selected group, or else of the groups that attend.</summary>
-    public ImmutableArray<SemesterDateRange> TeachingDatesOf(IndexedLesson lesson)
+    /// <summary>The lessons and exams of a date, or all that have one when <paramref name="date"/> is null.</summary>
+    public IReadOnlyList<IndexedLesson> FindDated(DateOnly? date)
     {
         if (Group is { } group)
         {
-            return [group.Group.TeachingDates];
+            var groupLessons = Slice(group.Group.Lessons.Dated, date);
+            return Filter(group, groupLessons);
         }
-        return lesson.TeachingDates;
+        return [.. Slice(Lessons.Dated, date)];
+    }
+
+    /// <summary>The teaching periods of the selected group, or else of every group.</summary>
+    public ImmutableArray<SemesterDateRange> TeachingPeriods => Group?.Group.TeachingPeriods ?? _index.TeachingPeriods;
+
+    /// <summary>The exam periods of the selected group, or else of every group.</summary>
+    public ImmutableArray<SemesterDateRange> ExamPeriods => Group?.Group.Group.ExamPeriods ?? _index.ExamPeriods;
+
+    /// <summary>The teaching periods of the selected group, or else of the groups that attend.</summary>
+    public ImmutableArray<SemesterDateRange> TeachingPeriodsOf(IndexedLesson lesson)
+    {
+        return Group?.Group.TeachingPeriods ?? lesson.TeachingPeriods;
     }
 
     /// <summary>Separates the cached answers of different selections.</summary>
@@ -67,10 +68,12 @@ public sealed class LessonSelection
         }
     }
 
-    private List<IndexedLesson> Find(GroupSelection group, DayOfWeek? day)
+    private LessonSchedule<IndexedLesson> Lessons => Teacher?.Lessons ?? _index.Lessons;
+
+    private List<IndexedLesson> Filter(GroupSelection group, ReadOnlySpan<GroupLesson> lessons)
     {
         var found = new List<IndexedLesson>();
-        foreach (var lesson in Slice(group.Group.Lessons, day))
+        foreach (var lesson in lessons)
         {
             if (!group.Includes(lesson))
             {
@@ -93,5 +96,14 @@ public sealed class LessonSelection
             return lessons.On(requested);
         }
         return lessons.Week;
+    }
+
+    private static ReadOnlySpan<T> Slice<T>(DateIndex<T> lessons, DateOnly? date)
+    {
+        if (date is { } requested)
+        {
+            return lessons.On(requested);
+        }
+        return lessons.All;
     }
 }

@@ -34,6 +34,7 @@ internal static class ServiceSetup
         services.AddSingleton<LessonCalendar>();
         services.AddSingleton<CurrentTimetable>();
         services.AddSingleton<TimetableStore>();
+        services.AddSingleton<SourceFiles>();
         services.AddSingleton<RefreshStatus>();
         services.AddSingleton<TimetableRefresher>();
         services.AddSingleton<WebhookSubscriptions>();

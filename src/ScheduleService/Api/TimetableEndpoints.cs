@@ -24,24 +24,28 @@ public static class TimetableEndpoints
             .WithSummary("The names of all teachers")
             .Produces<ImmutableArray<string>>();
 
-        api.MapGet("/lessons", GetWeek)
-            .WithSummary("The weekly timetable of a group, a teacher or everyone")
-            .Produces<WeekAnswer>()
+        api.MapGet("/lessons", GetLessons)
+            .WithSummary("The timetable of a group, a teacher or everyone: weekly lessons, then those with dates")
+            .Produces<LessonsAnswer>()
+            .ProducesRequestProblems();
+        api.MapGet("/exams", GetExams)
+            .WithSummary("The exams of a group, a teacher or everyone")
+            .Produces<LessonsAnswer>()
             .ProducesRequestProblems();
         api.MapGet("/lessons/now", GetNow)
-            .WithSummary("The lessons that are taking place now")
+            .WithSummary("The lessons and exams that are taking place now")
             .Produces<DayAnswer>()
             .ProducesRequestProblems();
         api.MapGet("/lessons/today", GetToday)
-            .WithSummary("The lessons of today")
+            .WithSummary("The lessons and exams of today")
             .Produces<DayAnswer>()
             .ProducesRequestProblems();
         api.MapGet("/lessons/tomorrow", GetTomorrow)
-            .WithSummary("The lessons of tomorrow")
+            .WithSummary("The lessons and exams of tomorrow")
             .Produces<DayAnswer>()
             .ProducesRequestProblems();
         api.MapGet("/lessons/on/{day}", GetDay)
-            .WithSummary("The lessons of a date such as 2026-09-15, or of the next tuesday, today included")
+            .WithSummary("The lessons and exams of a date such as 2026-09-15, or of the next tuesday, today included")
             .Produces<DayAnswer>()
             .ProducesRequestProblems();
         api.MapGet("/calendar.ics", GetCalendar)
@@ -68,11 +72,13 @@ public static class TimetableEndpoints
             LastCheckedAt = refresh.LastCheckedAt,
             LastSucceededAt = refresh.LastSucceededAt,
             Term = timetable.Term,
-            TeachingDates = published.Index.TeachingDates,
+            TeachingPeriods = published.Index.TeachingPeriods,
+            ExamPeriods = published.Index.ExamPeriods,
             GroupCount = timetable.Groups.Length,
             TeacherCount = timetable.Teachers.Length,
             LessonCount = timetable.Lessons.Length,
             GroupsWithoutTeachingDates = published.Index.GroupsWithoutTeachingDates,
+            Problems = refresh.Problems,
         };
     }
 
@@ -102,7 +108,7 @@ public static class TimetableEndpoints
             () => published.Timetable.Teachers);
     }
 
-    private static IResult GetWeek(
+    private static IResult GetLessons(
         [AsParameters] LessonRequest request,
         string? day,
         string? parity,
@@ -110,10 +116,15 @@ public static class TimetableEndpoints
     {
         var dayOfWeek = RequestParameters.ParseDay(day);
         var week = RequestParameters.ParseParity(parity);
-        return answers.Week(
+        return answers.Lessons(
             request,
             dayOfWeek,
             week);
+    }
+
+    private static IResult GetExams([AsParameters] LessonRequest request, LessonAnswers answers)
+    {
+        return answers.Exams(request);
     }
 
     private static IResult GetNow([AsParameters] LessonRequest request, LessonAnswers answers)

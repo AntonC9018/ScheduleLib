@@ -15,8 +15,11 @@ public sealed class LessonCalendar(AcademicCalendar calendar)
 
     public byte[] Write(LessonSelection selection, string name, DateTimeOffset changedAt)
     {
-        var events = selection.Find(day: null)
-            .SelectMany(lesson => CreateEvents(selection, lesson))
+        var weekly = selection.FindWeekly(day: null)
+            .SelectMany(lesson => CreateWeeklyEvents(selection, lesson));
+        var dated = selection.FindDated(date: null)
+            .Select(lesson => CreateDatedEvent(selection, lesson.Lesson));
+        var events = weekly.Concat(dated)
             .OrderBy(lessonEvent => lessonEvent.Start)
             .ToArray();
         return IcsCalendarWriter.Write(new()
@@ -27,22 +30,49 @@ public sealed class LessonCalendar(AcademicCalendar calendar)
         });
     }
 
-    private IEnumerable<IcsEvent> CreateEvents(LessonSelection selection, IndexedLesson indexed)
+    private IEnumerable<IcsEvent> CreateWeeklyEvents(LessonSelection selection, IndexedLesson indexed)
     {
         var lesson = indexed.Lesson;
-        var summary = Summarize(lesson, selection.Group?.Group.Group.Name);
-        var description = Describe(lesson, selection);
-        return selection.TeachingDatesOf(indexed)
-            .SelectMany(range => calendar.DatesOf(lesson, range))
+        return selection.TeachingPeriodsOf(indexed)
+            .SelectMany(period => calendar.DatesOf(lesson, period))
             .Distinct()
-            .Select(date => new IcsEvent
+            .Select(date =>
             {
-                Summary = summary,
-                Description = description,
-                Location = lesson.Room,
-                Start = new(date, lesson.Start),
-                End = new(date, lesson.End),
+                // A lesson that moves to another day of the week stays the same event.
+                var week = date.AddDays(-date.DayOfWeek.FromMonday());
+                var place = new EventPlace(date, $"{lesson.Id}-{week:yyyyMMdd}");
+                return CreateEvent(
+                    selection,
+                    lesson,
+                    place);
             });
+    }
+
+    private IcsEvent CreateDatedEvent(LessonSelection selection, TimetableLesson lesson)
+    {
+        var place = new EventPlace(lesson.Date!.Value, lesson.Id);
+        return CreateEvent(
+            selection,
+            lesson,
+            place);
+    }
+
+    private readonly record struct EventPlace(DateOnly Date, string Id);
+
+    private IcsEvent CreateEvent(
+        LessonSelection selection,
+        TimetableLesson lesson,
+        EventPlace place)
+    {
+        return new()
+        {
+            Uid = $"{place.Id}@schedulelib",
+            Summary = Summarize(lesson, selection.Group?.Group.Group.Name),
+            Description = Describe(lesson, selection),
+            Location = lesson.Room,
+            Start = new(place.Date, lesson.Start),
+            End = new(place.Date, lesson.LikelyEnd),
+        };
     }
 
     private string Summarize(TimetableLesson lesson, string? group)
@@ -79,17 +109,37 @@ public sealed class LessonCalendar(AcademicCalendar calendar)
 
     private static string? Describe(TimetableLesson lesson, LessonSelection selection)
     {
-        if (selection.Group is null)
-        {
-            var groups = lesson.Attendance.Select(attendance => attendance.Group)
-                .Distinct();
-            return string.Join(", ", groups);
-        }
-        if (lesson.Teachers.IsEmpty)
+        string[] lines =
+        [
+            string.Join(", ", FindPeople()),
+            DescribeParity(lesson.Parity),
+        ];
+        var description = string.Join('\n', lines.Where(line => line.Length > 0));
+        if (description.Length == 0)
         {
             return null;
         }
-        return string.Join(", ", lesson.Teachers);
+        return description;
+
+        IEnumerable<string> FindPeople()
+        {
+            if (selection.Group is not null)
+            {
+                return lesson.Teachers;
+            }
+            return lesson.Attendance.Select(attendance => attendance.Group)
+                .Distinct();
+        }
+    }
+
+    private static string DescribeParity(Parity? parity)
+    {
+        return parity switch
+        {
+            Parity.OddWeek => "Săptămâni impare",
+            Parity.EvenWeek => "Săptămâni pare",
+            _ => "",
+        };
     }
 
     public static string NameFor(LessonSelection selection, Term term)

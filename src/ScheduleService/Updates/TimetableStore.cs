@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using FmiScheduleUpdates;
 using Microsoft.Extensions.Options;
 using ScheduleService.Timetables;
 
@@ -10,7 +9,7 @@ namespace ScheduleService.Updates;
 /// <param name="ChangedAt">When the service first saw this version.</param>
 /// <param name="Timetable">The lessons.</param>
 public sealed record StoredTimetable(
-    ImmutableArray<ScheduleSourceHash> Sources,
+    ImmutableArray<SourceFile> Sources,
     string Version,
     DateTimeOffset ChangedAt,
     Timetable Timetable);
