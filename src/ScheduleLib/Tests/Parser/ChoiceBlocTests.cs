@@ -345,6 +345,43 @@ public sealed class ChoiceBlocTests
         Assert.Single(Assert.Single(bloc.Options).Courses);
     }
 
+    [Fact]
+    public void EachStudentSelectionHasItsOwnFileName()
+    {
+        var names = PartitionInfoOf(BuildTwoOpenBlocs())
+            .NameCombinations(Group)
+            .Select(x => x.FileName);
+
+        Assert.Equal(
+            [
+                $"{Group}_{Audio}-{VirtualReality}",
+                $"{Group}_{Audio}-{Networks}",
+                $"{Group}_{Mobile}-{VirtualReality}",
+                $"{Group}_{Mobile}-{Networks}",
+            ],
+            names);
+    }
+
+    [Fact]
+    public void StudentSelectionsCannotShareAFileName()
+    {
+        var config = ThirdYear(scope => scope.ChoiceBloc("Bloc 1", bloc =>
+        {
+            bloc.Option("UI/UX", Mobile);
+            bloc.Option("UI-UX", Audio);
+        }));
+        var info = PartitionInfoOf(Build(config, Mobile, Audio));
+
+        var error = Assert.Throws<DuplicateCombinationFileNameException>(() => info.NameCombinations(Group));
+
+        Assert.Equal($"{Group}_UI-UX", error.FileName);
+    }
+
+    private static GroupPartitionInfo PartitionInfoOf(Schedule schedule)
+    {
+        return schedule.GetGroupPartitionInfo(registry: null)[GroupOf(schedule)];
+    }
+
     private static Schedule BuildAliased(ImplicitSplitConfig config)
     {
         var builder = CreateBuilder(config);

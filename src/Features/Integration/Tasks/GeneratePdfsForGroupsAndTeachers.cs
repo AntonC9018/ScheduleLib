@@ -57,21 +57,12 @@ public sealed partial class GeneratePdfsForGroupsAndTeachersTaskHandler
                     groupFileName,
                     groupFilter);
 
-                foreach (var combination in partitionInfoByGroup[g.Id].Combinations)
+                foreach (var (combination, fileName) in partitionInfoByGroup[g.Id].NameCombinations(g.Item.Name))
                 {
-                    var sb = new StringBuilder();
-                    sb.Append(g.Item.Name);
-                    sb.Append('_');
-
-                    combination.AppendFileNamePart(new ListStringBuilder(sb, "-"));
-                    sb.Append(".pdf");
-                    var fileName = sb.ToStringAndClear();
-
-                    var combinationFilter = combination.ToGroupFilter(g.Id);
                     GenerateGroupPdf(
                         g,
-                        fileName,
-                        combinationFilter);
+                        $"{fileName}.pdf",
+                        combination.ToGroupFilter(g.Id));
                 }
             }
 

@@ -61,18 +61,10 @@ public sealed partial class GenerateIcsCalendarsTaskHandler
                     OneOfGroupIds = [g.Id],
                 });
 
-            foreach (var combination in partitionInfoByGroup[g.Id].Combinations)
+            foreach (var (combination, fileName) in partitionInfoByGroup[g.Id].NameCombinations(groupName))
             {
-                var sb = new StringBuilder();
-                sb.Append(g.Item.Name);
-                sb.Append('_');
-
-                combination.AppendFileNamePart(new ListStringBuilder(sb, "-"));
-                sb.Append(".ics");
-                var fileName = sb.ToStringAndClear();
-
                 await WriteGroupCalendar(
-                    fileName: fileName,
+                    fileName: $"{fileName}.ics",
                     calendarName: calendarName,
                     combination.ToGroupFilter(g.Id));
             }
