@@ -4,8 +4,16 @@ namespace ParsePdf.Tests;
 
 public sealed class FmiSchedulePageTests
 {
-    private static readonly FmiDateRange Fall = new(new(2026, 9, 1), new(2026, 12, 14));
-    private static readonly FmiDateRange Spring = new(new(2027, 2, 1), new(2027, 5, 1));
+    private static readonly DateOnly FirstDayOfFall = new(year: 2026, month: 9, day: 1);
+    private static readonly DateOnly LastDayOfFall = new(year: 2026, month: 12, day: 14);
+    private static readonly DateOnly FirstDayOfSpring = new(year: 2027, month: 2, day: 1);
+    private static readonly DateOnly LastDayOfSpring = new(year: 2027, month: 5, day: 1);
+    private static readonly FmiDateRange Fall = new(
+        Start: FirstDayOfFall,
+        EndInclusive: LastDayOfFall);
+    private static readonly FmiDateRange Spring = new(
+        Start: FirstDayOfSpring,
+        EndInclusive: LastDayOfSpring);
 
     private static FmiSchedulePage Parse(string html) => FmiSchedulePage.Parse(html, FmiScheduleClient.SchedulePage);
 
@@ -57,7 +65,7 @@ public sealed class FmiSchedulePageTests
         var exams = Assert.Single(ParsePublishedPage().Exams);
 
         Assert.Equal(expected: "1,2,3 15.12.2026-31.01.2027", actual: Describe(exams));
-        Assert.EndsWith("/orar_sesiune_iarna_26_27.pdf", exams.Url.AbsolutePath);
+        Assert.EndsWith(expectedEndString: "/orar_sesiune_iarna_26_27.pdf", actualString: exams.Url.AbsolutePath);
     }
 
     [Fact]
@@ -74,7 +82,7 @@ public sealed class FmiSchedulePageTests
 
         Assert.Equal(expected: new("https://fmi.usm.md/one.pdf"), actual: page.Lessons[0].Url);
         Assert.Equal(
-            expected: [new DateOnly(2026, 9, 17), new DateOnly(2026, 9, 18), null],
+            expected: [new DateOnly(year: 2026, month: 9, day: 17), new DateOnly(year: 2026, month: 9, day: 18), null],
             actual: page.Lessons.Select(link => link.UploadDate));
         Assert.Empty(page.Exams);
     }

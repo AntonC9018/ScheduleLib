@@ -1,5 +1,6 @@
 # The service needs only the sources and how to build them.
 *
+!.editorconfig
 !Directory.Build.props
 !Directory.Build.targets
 !nuget.config

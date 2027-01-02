@@ -19,7 +19,6 @@ const typeNames = {
     curs: "curs",
     prelegere: "curs",
     exam: "examen",
-    consultation: "consultație",
 };
 
 const shortParityNames = {
@@ -177,9 +176,9 @@ function groupByDate(lessons) {
     }));
 }
 
-function createSections(groups, state) {
-    return groups.filter(group => group.lessons.length > 0)
-        .map(group => createSection(group.title, group.lessons, state));
+function createSections(days, state) {
+    return days.filter(day => day.lessons.length > 0)
+        .map(day => createSection(day.title, day.lessons, state));
 }
 
 function createSection(title, lessons, state, isHighlighted = () => false) {

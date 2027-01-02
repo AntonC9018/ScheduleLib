@@ -38,11 +38,12 @@ Without Docker: `dotnet run --project src/ScheduleService`.
 ## The web page
 
 `/` shows the timetable of a group or a teacher, in Romanian: a list of all days that opens at
-today, one day, the whole timetable, or the exams. What is on now is marked. Students leave out the
-optional subjects they don't take. The header is one row, so that the lessons fill a phone's screen:
-a tap on the name of the group or the teacher opens the choice. The choice is in the address, so it
-can be bookmarked and shared, and the browser remembers it. A chosen day is only in the address, so
-the next visit opens the current one. The page follows the time while it is open.
+today, one day, the whole timetable, or the exams. What is on now is marked, exams for three hours.
+Students leave out the optional subjects they don't take. The header is one row, so that the lessons
+fill a phone's screen: a tap on the name of the group or the teacher opens the choice. The choice is
+in the address, so it can be bookmarked and shared, and the browser remembers it. A chosen day is
+only in the address, so the next visit opens the current one. The page follows the time while it is
+open.
 
 **Adaugă în calendar** gives the steps for subscribing on an iPhone, Android, a Mac, or in Google
 Calendar or Outlook. They open `webcal:` addresses, which some applications try over plain HTTP
@@ -60,7 +61,7 @@ All answers are public. `/openapi/v1.json` describes them in full.
 | `groups`, `groups/{name}` | Groups with what their students can choose |
 | `teachers` | Names of the teachers |
 | `lessons` | All lessons, also by `day=tuesday` and `parity=odd` or `even` |
-| `exams` | The exams and the consultations before them |
+| `exams` | The exams |
 | `lessons/now` | What is on at this moment |
 | `lessons/today`, `lessons/tomorrow` | What is on that day |
 | `lessons/on/tuesday`, `lessons/on/2026-09-15` | The next Tuesday, today included, or a date |
@@ -72,7 +73,8 @@ Each from `lessons` on takes these filters, and `calendar.ics` needs a group or 
 - `group=IA2401`
 - `option=…`, repeated, leaves out the lessons of the other options. `groups/IA2401` lists the
   options: optional subjects, subgroups and language levels. A choice without a selected option
-  stays complete.
+  stays complete. An unknown option is an error, except while a group has only exams: the options
+  of the past semester aren't known then, and are ignored.
 - `teacher=L. Prepeliță`, or only the last name when nobody else has it.
 
 Letters with and without diacritics are the same. For example, a third-year student subscribes to:
@@ -92,6 +94,10 @@ website is checked, but some decide that for themselves.
 Days take the week's parity, holidays and the semester's dates into account, and say so in `status`
 and `weekParity`. Times are those of Chișinău.
 
+The website can lack the semester's dates of a year. Weekly lessons of its groups are then only in
+`lessons`. Asking for such a group's days or calendar gives `503`. For a teacher they leave out the
+lessons of these groups, and the days name the groups in `groupsWithoutTeachingDates`.
+
 One client can send 6000 requests a minute and 1000 at once. After that it gets `429` with
 `Retry-After`. Answers carry an `ETag`, and an unchanged answer is `304`.
 
@@ -106,7 +112,7 @@ curl -X POST http://localhost:8080/api/v1/webhooks \
 ```
 
 The answer has the `secret` of the webhook, which isn't shown again. `GET` lists the webhooks, and
-`DELETE /api/v1/webhooks/{id}` removes one.
+`DELETE /api/v1/webhooks/{id}` removes one with what it hasn't received yet.
 
 When the timetable changes, the address receives a `POST` with a JSON body. Its `type` is:
 
@@ -127,7 +133,7 @@ Environment variables `ScheduleService__NAME`, for example in `.env`:
 
 | Name | Default | Meaning |
 | --- | --- | --- |
-| `AdminKey` | none | Key for webhooks, 16 characters or more. Without it nobody manages them |
+| `AdminKey` | none | Key for webhooks, 16 characters or more. Without one nobody manages them |
 | `RefreshInterval` | `01:00:00` | How often the website is checked |
 | `RetryInterval` | `00:05:00` | How soon a failed check is repeated |
 | `RequestsPerMinute` | `6000` | Average for one client. Raise it if many people share one address |

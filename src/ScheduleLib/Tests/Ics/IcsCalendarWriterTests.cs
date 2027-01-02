@@ -77,8 +77,8 @@ public sealed class IcsCalendarWriterTests
             RefreshInterval = TimeSpan.FromMinutes(90),
         });
 
-        Assert.DoesNotContain("REFRESH-INTERVAL", file);
-        Assert.DoesNotContain("X-PUBLISHED-TTL", file);
+        Assert.DoesNotContain(expectedSubstring: "REFRESH-INTERVAL", actualString: file);
+        Assert.DoesNotContain(expectedSubstring: "X-PUBLISHED-TTL", actualString: file);
         Assert.Contains("REFRESH-INTERVAL;VALUE=DURATION:PT1H30M", subscription);
         Assert.Contains("X-PUBLISHED-TTL:PT1H30M", subscription);
     }

@@ -25,7 +25,8 @@ much more often than the timetable changes.
   so a website that is down doesn't stop it.
 - **Options are names.** A student states the options, not a registered identity. Within a choice
   the selected options add up, and a choice with none selected stays complete. A wrong option is an
-  error, because ignoring it would show lessons that the student asked to leave out.
+  error, because ignoring it would show lessons that the student asked to leave out. A group
+  that has only exams accepts any option, so that calendar subscriptions survive the exam session.
 - **Webhooks report changes of lessons,** not of files. A lesson that moved is one modification.
   The message enters the outbox before the new version is stored, and its id follows from the
   change. A service that stops in between therefore repeats the message with the same id.

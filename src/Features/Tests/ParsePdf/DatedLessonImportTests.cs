@@ -20,17 +20,21 @@ public sealed class DatedLessonImportTests
     [Fact]
     public void ALessonHasTheDateTimeAndGroupOfItsPlace()
     {
-        var imported = Import(sheet => sheet.Cell("D4").Value = Algebra);
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = Algebra;
+        });
 
         var lesson = Assert.Single(imported.Lessons);
         Assert.Empty(imported.Unread);
-        Assert.Equal(expected: new(2026, 10, 26), actual: lesson.Date);
+        Assert.Equal(expected: new(year: 2026, month: 10, day: 26), actual: lesson.Date);
         Assert.Equal(expected: 1, actual: lesson.Slot);
-        Assert.Equal(expected: new(8, 0), actual: lesson.Start);
-        Assert.Equal(expected: new(9, 30), actual: lesson.End);
+        Assert.Equal(expected: new(hour: 8, minute: 0), actual: lesson.Start);
+        Assert.Equal(expected: new(hour: 9, minute: 30), actual: lesson.End);
         Assert.Equal(expected: LessonType.Seminar, actual: lesson.Type);
         var attendance = Assert.Single(lesson.Attendance);
-        Assert.Equal(expected: _context.Schedule.Group("MFR2601").Id, actual: attendance.Group);
+        var group = _context.Schedule.Group("MFR2601");
+        Assert.Equal(expected: group.Id, actual: attendance.Group);
         Assert.Equal(expected: SubGroup.All, actual: attendance.SubGroup);
     }
 
@@ -45,9 +49,9 @@ public sealed class DatedLessonImportTests
         });
 
         var lesson = Assert.Single(imported.Lessons);
-        Assert.Equal(expected: new(2026, 10, 26), actual: lesson.Date);
-        Assert.Equal(expected: new(9, 45), actual: lesson.Start);
-        Assert.Equal(expected: new(13, 0), actual: lesson.End);
+        Assert.Equal(expected: new(year: 2026, month: 10, day: 26), actual: lesson.Date);
+        Assert.Equal(expected: new(hour: 9, minute: 45), actual: lesson.Start);
+        Assert.Equal(expected: new(hour: 13, minute: 0), actual: lesson.End);
         Assert.Equal(expected: 2, actual: lesson.Attendance.Length);
     }
 
@@ -76,8 +80,9 @@ public sealed class DatedLessonImportTests
         });
 
         Assert.Equal(
-            expected: [(null, new(17, 0), new(18, 30)), (null, new(13, 15), new(16, 45))],
-            actual: imported.Lessons.Select(lesson => (lesson.Slot, lesson.Start, lesson.End!.Value)));
+            expected: ["17:00 to 18:30", "13:15 to 16:45"],
+            actual: imported.Lessons.Select(lesson => $"{lesson.Start:HH:mm} to {lesson.End:HH:mm}"));
+        Assert.All(imported.Lessons, lesson => Assert.Null(lesson.Slot));
     }
 
     [Fact]
@@ -176,7 +181,8 @@ public sealed class DatedLessonImportTests
 
         var lesson = Assert.Single(imported.Lessons);
         var attendance = Assert.Single(lesson.Attendance);
-        Assert.Equal(expected: _context.Schedule.Group("IAFR2601").Id, actual: attendance.Group);
+        var group = _context.Schedule.Group("IAFR2601");
+        Assert.Equal(expected: group.Id, actual: attendance.Group);
     }
 
     [Fact]
@@ -189,7 +195,7 @@ public sealed class DatedLessonImportTests
             AddTitlePage);
 
         var exam = Assert.Single(importer.Lessons);
-        Assert.Equal(expected: new(2026, 12, 21), actual: exam.Date);
+        Assert.Equal(expected: new(year: 2026, month: 12, day: 21), actual: exam.Date);
         var unread = Assert.Single(importer.Unread);
         Assert.Equal(expected: "page 3", actual: unread.Place);
     }
@@ -229,6 +235,7 @@ public sealed class DatedLessonImportTests
         _ = _context.Schedule.Group("DJ2503(en)");
         var groups = new ExamGroups(_context.Schedule);
 
+        var found = groups.Find("DJ 2601 (ro+en)27");
         Assert.Equal(
             expected:
             [
@@ -241,7 +248,7 @@ public sealed class DatedLessonImportTests
                     SubGroup: SubGroup.All,
                     Language: SpecialSubGroups.Ro),
             ],
-            actual: groups.Find("DJ 2601 (ro+en)27"));
+            actual: found);
         Assert.Throws<UnknownExamGroupException>(() => groups.Find("DJ 2602 (ru+en)38"));
         Assert.Throws<UnexpectedExamLanguageException>(() => groups.Find("DJ 2603 (en+en)12"));
     }
@@ -325,7 +332,7 @@ public sealed class DatedLessonImportTests
             for (int i = 0; i < corners.Length; i++)
             {
                 int next = (i + 1) % corners.Length;
-                page.DrawLine(corners[i], corners[next]);
+                page.DrawLine(from: corners[i], to: corners[next]);
             }
             page.AddText(
                 text,

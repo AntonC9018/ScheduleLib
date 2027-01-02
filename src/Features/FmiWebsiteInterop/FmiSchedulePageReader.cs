@@ -66,9 +66,13 @@ internal sealed partial class FmiSchedulePageReader(Uri page)
                 _textBeforeLink.Append(' ');
                 return;
             }
-            case IHtmlHeadingElement heading when TryEnterHeading(heading):
+            case IHtmlHeadingElement heading:
             {
-                return;
+                if (TryEnterHeading(heading))
+                {
+                    return;
+                }
+                break;
             }
             case IHtmlAnchorElement link:
             {
