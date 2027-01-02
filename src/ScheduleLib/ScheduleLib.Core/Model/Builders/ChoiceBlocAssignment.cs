@@ -21,9 +21,10 @@ public static partial class ScheduleBuilderHelper
                 .Where(scope => scope.Matches(studyYear, group.Category))
                 .SelectMany(scope => scope.ChoiceBlocs)
                 .ToArray();
-            EnsureDisjoint(group.Name, declarations);
+            EnsureDisjoint(group.Name, declarations, FullNamesOf);
             group.ChoiceBlocs = [.. declarations.Select(ToChoiceBloc)];
         }
+        return;
 
         ChoiceBloc ToChoiceBloc(ChoiceBlocDeclaration declaration)
         {
@@ -36,6 +37,12 @@ public static partial class ScheduleBuilderHelper
                         Courses: FindCourses(option.CourseNames))),
                 ],
                 declined: declaration.Declined);
+        }
+
+        IEnumerable<string> FullNamesOf(CurriculumOptionDeclaration option)
+        {
+            return FindCourses(option.CourseNames)
+                .Select(course => s.Courses.Ref(course.Id).Names[0]);
         }
 
         ImmutableArray<CourseId> FindCourses(ImmutableArray<string> names)
@@ -58,14 +65,22 @@ public static partial class ScheduleBuilderHelper
                 StringComparer.Ordinal);
     }
 
-    private static void EnsureDisjoint(string groupName, ChoiceBlocDeclaration[] declarations)
+    /// <param name="groupName">The group that the declarations cover.</param>
+    /// <param name="declarations">All declarations of the group.</param>
+    /// <param name="fullNamesOf">
+    /// One name for each course of an option, because two options can name the same course differently.
+    /// </param>
+    private static void EnsureDisjoint(
+        string groupName,
+        ChoiceBlocDeclaration[] declarations,
+        Func<CurriculumOptionDeclaration, IEnumerable<string>> fullNamesOf)
     {
+        var options = declarations.SelectMany(bloc => bloc.Options)
+            .ToArray();
         EnsureUnique("bloc", declarations.Select(bloc => bloc.Name));
         EnsureUnique("option", declarations.SelectMany(SelectableValues));
-        EnsureUnique(
-            "course",
-            declarations.SelectMany(bloc => bloc.Options)
-                .SelectMany(option => option.CourseNames));
+        EnsureUnique("course", options.SelectMany(option => option.CourseNames));
+        EnsureUnique("course", options.SelectMany(fullNamesOf));
         return;
 
         static IEnumerable<string> SelectableValues(ChoiceBlocDeclaration bloc)

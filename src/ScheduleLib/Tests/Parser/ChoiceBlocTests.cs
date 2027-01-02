@@ -7,6 +7,7 @@ namespace ScheduleLib.ParserTests;
 public sealed class ChoiceBlocTests
 {
     private const string Mobile = "Dezvoltarea aplicațiilor mobile";
+    private const string MobileAlias = "Aplicații mobile";
     private const string Audio = "Design audio și efecte vizuale";
     private const string Networks = "Securitatea rețelelor";
     private const string VirtualReality = "Realitate virtuală și augmentată";
@@ -281,7 +282,14 @@ public sealed class ChoiceBlocTests
 
         var error = Record.Exception(() => builder.Build());
 
-        Assert.Equal(expected: overlaps, actual: error is OverlappingLessonsException);
+        if (overlaps)
+        {
+            Assert.IsType<OverlappingLessonsException>(error);
+        }
+        else
+        {
+            Assert.Null(error);
+        }
     }
 
     [Theory]
@@ -304,6 +312,45 @@ public sealed class ChoiceBlocTests
 
         Assert.Equal(expected: kind, actual: error.Kind);
         Assert.Equal(expected: Group, actual: error.GroupName);
+    }
+
+    [Fact]
+    public void OneCourseUnderTwoNamesCannotBeInTwoOptions()
+    {
+        var config = ThirdYear(scope =>
+        {
+            scope.ChoiceBloc("Bloc 1", x => x.Option(Mobile, Mobile));
+            scope.ChoiceBloc("Bloc 2", x => x.Option("Other", MobileAlias));
+        });
+
+        var error = Assert.Throws<AmbiguousChoiceBlocException>(() => BuildAliased(config));
+
+        Assert.Equal(expected: "course", actual: error.Kind);
+        Assert.Equal(expected: Mobile, actual: error.Value);
+    }
+
+    [Fact]
+    public void AnOptionCanGiveAllNamesOfItsCourse()
+    {
+        var config = ThirdYear(scope => scope.ChoiceBloc(
+            "Bloc 1",
+            x => x.Option(
+                Mobile,
+                Mobile,
+                MobileAlias)));
+
+        var schedule = BuildAliased(config);
+
+        var bloc = Assert.Single(schedule.Get(GroupOf(schedule)).ChoiceBlocs);
+        Assert.Single(Assert.Single(bloc.Options).Courses);
+    }
+
+    private static Schedule BuildAliased(ImplicitSplitConfig config)
+    {
+        var builder = CreateBuilder(config);
+        _ = builder.Course(Mobile, MobileAlias);
+        AddLessons(builder, [new(Mobile)]);
+        return builder.Build();
     }
 
     [Fact]
