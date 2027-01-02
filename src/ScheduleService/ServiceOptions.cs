@@ -21,11 +21,11 @@ public sealed class ServiceOptions
 
     /// <summary>Requests that one client can send in a minute on average.</summary>
     [Range(minimum: 1, maximum: 60_000)]
-    public int RequestsPerMinute { get; set; } = 120;
+    public int RequestsPerMinute { get; set; } = 6000;
 
     /// <summary>Requests that one client can send at once.</summary>
     [Range(minimum: 1, maximum: 60_000)]
-    public int RequestBurst { get; set; } = 60;
+    public int RequestBurst { get; set; } = 1000;
 
     /// <summary>
     /// Addresses or networks, such as 10.0.0.0/8, of the reverse proxies whose X-Forwarded-For is

@@ -45,7 +45,6 @@ internal sealed class RunningService : IAsyncDisposable
         {
             ["DataDirectory"] = dataDirectory,
             ["AdminKey"] = AdminKey,
-            ["RequestBurst"] = "1000",
         };
         configure?.Invoke(settings);
         _factory = _baseFactory.WithWebHostBuilder(host =>

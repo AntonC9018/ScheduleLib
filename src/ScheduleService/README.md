@@ -62,7 +62,7 @@ Letters with and without diacritics are the same. For example, a third-year stud
 Days take the week's parity, holidays and the semester's dates into account, and say so in `status`
 and `weekParity`. Times are those of Chișinău.
 
-One client can send 120 requests a minute and 60 at once. After that it gets `429` with
+One client can send 6000 requests a minute and 1000 at once. After that it gets `429` with
 `Retry-After`. Answers carry an `ETag`, and an unchanged answer is `304`.
 
 ## Webhooks
@@ -100,8 +100,8 @@ Environment variables `ScheduleService__NAME`, for example in `.env`:
 | `AdminKey` | none | Key for webhooks, 16 characters or more. Without it nobody manages them |
 | `RefreshInterval` | `01:00:00` | How often the website is checked |
 | `RetryInterval` | `00:05:00` | How soon a failed check is repeated |
-| `RequestsPerMinute` | `120` | Average for one client. Raise it if many people share one address |
-| `RequestBurst` | `60` | Requests of one client at once |
+| `RequestsPerMinute` | `6000` | Average for one client. Raise it if many people share one address |
+| `RequestBurst` | `1000` | Requests of one client at once |
 | `TrustedProxies__0`, … | none | Addresses or networks whose `X-Forwarded-For` is believed |
 | `DataDirectory` | `state` | Where the service keeps its files. `/state` in the container |
 
