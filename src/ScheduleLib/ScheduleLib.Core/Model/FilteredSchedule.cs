@@ -327,17 +327,26 @@ public static class FilterHelper
                     return false;
                 }
 
-                bool PassesPartitionFilters()
+                bool IsFilteredGroup(GroupId groupId)
                 {
-                    if (!PassesSubGroupFilter())
+                    if (groupFilter.OneOfGroupIds is not { } groupIds)
                     {
-                        return false;
+                        return true;
                     }
-                    if (!PassesSpecializationFilter())
+                    return groupIds.Contains(groupId);
+                }
+
+                // The effective value of a partition depends on the group. A filter that spans
+                // several groups includes the lesson when one of them does.
+                bool PassesForAnyGroup(Func<GroupId, bool> includes)
+                {
+                    if (l.Lesson.Groups.IsEmpty)
                     {
-                        return false;
+                        return true;
                     }
-                    return PassesChoiceFilter();
+                    return l.Lesson.Groups
+                        .Where(IsFilteredGroup)
+                        .Any(includes);
                 }
 
                 bool PassesSubGroupFilter()
@@ -363,7 +372,6 @@ public static class FilterHelper
                     {
                         return true;
                     }
-                    return PassesForAnyGroup(IncludesSpecialization);
 
                     // A group with fewer than two observed specializations treats every
                     // annotation as shared.
@@ -380,6 +388,8 @@ public static class FilterHelper
                         }
                         return selected.Contains(specialization);
                     }
+
+                    return PassesForAnyGroup(IncludesSpecialization);
                 }
 
                 bool PassesChoiceFilter()
@@ -394,26 +404,17 @@ public static class FilterHelper
                         selectedOptions));
                 }
 
-                // The effective value of a partition depends on the group. A filter that spans
-                // several groups includes the lesson when one of them does.
-                bool PassesForAnyGroup(Func<GroupId, bool> includes)
+                bool PassesPartitionFilters()
                 {
-                    if (l.Lesson.Groups.IsEmpty)
+                    if (!PassesSubGroupFilter())
                     {
-                        return true;
+                        return false;
                     }
-                    return l.Lesson.Groups
-                        .Where(IsFilteredGroup)
-                        .Any(includes);
-                }
-
-                bool IsFilteredGroup(GroupId groupId)
-                {
-                    if (groupFilter.OneOfGroupIds is not { } groupIds)
+                    if (!PassesSpecializationFilter())
                     {
-                        return true;
+                        return false;
                     }
-                    return groupIds.Contains(groupId);
+                    return PassesChoiceFilter();
                 }
 
                 bool PassesGroupFilter()
