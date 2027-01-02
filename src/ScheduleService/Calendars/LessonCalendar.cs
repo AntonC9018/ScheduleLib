@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Options;
 using ScheduleLib;
 using ScheduleLib.Builders;
 using ScheduleLib.Dates;
@@ -9,7 +10,7 @@ using ScheduleService.Timetables;
 namespace ScheduleService.Calendars;
 
 /// <summary>Writes the lessons of a selection as a calendar that other applications subscribe to.</summary>
-public sealed class LessonCalendar(AcademicCalendar calendar)
+public sealed class LessonCalendar(AcademicCalendar calendar, IOptions<ServiceOptions> options)
 {
     private readonly LessonTypeDisplayHandler _lessonTypes = new();
 
@@ -27,6 +28,7 @@ public sealed class LessonCalendar(AcademicCalendar calendar)
             Name = name,
             Events = events,
             ChangedAt = changedAt,
+            RefreshInterval = options.Value.RefreshInterval,
         });
     }
 

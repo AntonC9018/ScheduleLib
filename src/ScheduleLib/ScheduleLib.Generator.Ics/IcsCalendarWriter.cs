@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml;
 
 namespace ScheduleLib.Generation.Ics;
 
@@ -56,6 +57,13 @@ public static class IcsCalendarWriter
             name: "X-WR-CALNAME",
             value: calendar.Name);
         writer.WriteLine($"X-WR-TIMEZONE:{calendar.TimeZoneId}");
+        if (calendar.RefreshInterval is { } refreshInterval)
+        {
+            // Outlook knows only the second one.
+            var duration = XmlConvert.ToString(refreshInterval);
+            writer.WriteLine($"REFRESH-INTERVAL;VALUE=DURATION:{duration}");
+            writer.WriteLine($"X-PUBLISHED-TTL:{duration}");
+        }
 
         WriteVTimeZone(writer, calendar.TimeZoneId);
 

@@ -29,4 +29,10 @@ public sealed record IcsCalendar
     /// that have it are written the same each time.
     /// </summary>
     public DateTimeOffset? ChangedAt { get; init; }
+
+    /// <summary>
+    /// How often a calendar application should ask for the calendar again. Null for a file that is
+    /// imported once.
+    /// </summary>
+    public TimeSpan? RefreshInterval { get; init; }
 }
