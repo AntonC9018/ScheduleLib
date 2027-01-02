@@ -40,6 +40,12 @@ body.list {
     min-height: 16rem;
     margin-top: 0.75rem;
     overflow-y: auto;
+    container-type: size;
+}
+
+/* Leaves room below the last day, so that any day can be at the top. */
+.list section:last-child {
+    min-height: calc(100cqh - 8rem);
 }
 
 .list section h2 {

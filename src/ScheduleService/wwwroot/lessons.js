@@ -47,7 +47,17 @@ export function renderDates(answer, state) {
         days.sort((left, right) => left.date.localeCompare(right.date));
     }
 
-    const sections = days.map(day => createDateSection(day, today, state));
+    const isOver = days.at(-1).lessons.length === 0;
+    const withoutLessons = isOver
+        ? "Nu mai sunt lecții sau examene în acest semestru. Cele trecute sunt mai sus."
+        : "Nu sunt lecții.";
+    const sections = days.map(day => {
+        const section = createDateSection(day, today, state);
+        if (day.lessons.length === 0) {
+            section.append(createElement("p", "details", withoutLessons));
+        }
+        return section;
+    });
     return {
         message: "",
         sections,
@@ -57,21 +67,19 @@ export function renderDates(answer, state) {
 
 function createDateSection(day, today, state) {
     const isToday = day.date === today;
-    const title = joinKnown([
-        isToday ? "Azi" : "",
+    const title = capitalize(joinKnown([
+        isToday ? "azi" : "",
         describeDate(day.date, { year: undefined }),
         parityNames[day.weekParity],
-    ], ", ");
+    ], ", "));
     const section = createSection(title, day.lessons, state, isNowOn(day.date));
-    if (day.lessons.length === 0) {
-        section.append(createElement("p", "details", "Nu sunt lecții."));
-    }
     section.classList.toggle("past", day.date < today);
     return section;
 }
 
 export function renderDay(answer, state) {
-    const title = joinKnown([describeDate(answer.date), parityNames[answer.weekParity]], ", ");
+    const date = capitalize(describeDate(answer.date));
+    const title = joinKnown([date, parityNames[answer.weekParity]], ", ");
     if (answer.lessons.length === 0) {
         return {
             message: `${title}. ${emptyDays[answer.status]}`,
@@ -109,7 +117,7 @@ export function nameOption(option) {
 }
 
 function describeDate(date, format = {}) {
-    const text = new Date(`${date}T00:00:00Z`).toLocaleDateString("ro", {
+    return new Date(`${date}T00:00:00Z`).toLocaleDateString("ro", {
         timeZone: "UTC",
         weekday: "long",
         day: "numeric",
@@ -117,6 +125,9 @@ function describeDate(date, format = {}) {
         year: "numeric",
         ...format,
     });
+}
+
+function capitalize(text) {
     return text[0].toUpperCase() + text.slice(1);
 }
 
@@ -135,7 +146,7 @@ export function describeStatus(status) {
 function groupByDate(lessons) {
     const dates = Map.groupBy(lessons, lesson => lesson.date);
     return [...dates].map(([date, lessonsOfDate]) => ({
-        title: describeDate(date),
+        title: capitalize(describeDate(date)),
         lessons: lessonsOfDate,
     }));
 }
