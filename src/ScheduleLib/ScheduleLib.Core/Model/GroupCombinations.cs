@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using Anton.Utilities;
 
 namespace ScheduleLib;
@@ -101,6 +102,25 @@ public readonly record struct GroupCombination(
     }
 }
 
+public readonly record struct NamedGroupCombination(
+    GroupCombination Combination,
+    string FileName);
+
+/// <summary>
+/// Two student selections of one group would be exported to the same file, so one schedule would
+/// replace the other.
+/// </summary>
+public sealed class DuplicateCombinationFileNameException : InvalidOperationException
+{
+    internal DuplicateCombinationFileNameException(string fileName)
+        : base($"More than one student selection is exported as '{fileName}'.")
+    {
+        FileName = fileName;
+    }
+
+    public string FileName { get; }
+}
+
 /// <summary>
 /// Matching uses this context, because the same stored lesson may behave differently per group
 /// (a singleton specialization behaves as shared).
@@ -119,6 +139,35 @@ public sealed class GroupPartitionInfo
     public required GroupId Group { get; init; }
     public required OpenChoices OpenChoices { get; init; }
     public required ImmutableArray<GroupCombination> Combinations { get; init; }
+
+    /// <summary>The file names have no extension.</summary>
+    public ImmutableArray<NamedGroupCombination> NameCombinations(string groupName)
+    {
+        ImmutableArray<NamedGroupCombination> named =
+        [
+            .. Combinations.Select(combination => new NamedGroupCombination(
+                combination,
+                FileName: FileNameOf(combination))),
+        ];
+        // Values can contain the separator, and some file systems ignore the case.
+        var duplicate = named
+            .GroupBy(x => x.FileName, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(x => x.Skip(1).Any());
+        if (duplicate is not null)
+        {
+            throw new DuplicateCombinationFileNameException(duplicate.Key);
+        }
+        return named;
+
+        string FileNameOf(GroupCombination combination)
+        {
+            var sb = new StringBuilder();
+            sb.Append(groupName);
+            sb.Append('_');
+            combination.AppendFileNamePart(new ListStringBuilder(sb, "-"));
+            return sb.ToString();
+        }
+    }
 
     public bool IncludesLesson(in GroupCombination combination, in LessonData lesson)
     {
