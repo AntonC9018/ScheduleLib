@@ -16,6 +16,8 @@ const refreshInterval = 60_000;
 let groups = [];
 let lastRequest = 0;
 let isReading = false;
+let isLoading = false;
+let isLoaded = false;
 let todaySection = null;
 const todayVisibility = new IntersectionObserver(offerToday, { root: document });
 
@@ -170,8 +172,15 @@ function describeChoice() {
         .join(" · ");
 }
 
-/** What is going on now, and which day is today, change while the page is open. */
+/**
+ * What is going on now, and which day is today, change while the page is open. A page that opened while
+ * the service was unavailable loads once it answers.
+ */
 async function followTime() {
+    if (!isLoaded) {
+        await load();
+        return;
+    }
     const changesWithTime = isShown("list") || isShown("day");
     if (document.hidden || !changesWithTime || isReading) {
         return;
@@ -276,8 +285,11 @@ function listen() {
     setInterval(followTime, refreshInterval);
 }
 
-async function start() {
-    listen();
+async function load() {
+    if (document.hidden || isLoading) {
+        return;
+    }
+    isLoading = true;
     try {
         const [allGroups, teachers, status] = await Promise.all([
             ask("api/v1/groups"),
@@ -289,9 +301,12 @@ async function start() {
         fill(byId("teacher"), teachers);
         byId("status").textContent = describeStatus(status);
         keepKnown(teachers);
+        isLoaded = true;
     } catch (error) {
         show({ message: error.message });
         return;
+    } finally {
+        isLoading = false;
     }
     byId("group").value = state.group;
     byId("teacher").value = state.teacher;
@@ -314,4 +329,5 @@ function keepKnown(teachers) {
     }
 }
 
-await start();
+listen();
+await load();
