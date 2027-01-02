@@ -3,6 +3,7 @@ using ScheduleLib;
 using ScheduleLib.Builders;
 using ScheduleLib.Import.Pdf;
 using ScheduleLib.Parsing;
+using ScheduleLib.Parsing.CourseName;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.ScheduleDefaults;
 
@@ -42,7 +43,10 @@ public static class FmiScheduleImporter
             throw new FmiScheduleHasNoCellsException();
         }
 
-        var context = CreateContext(StudyYearOf(start));
+        var courseNames = update.DatedSources.Any(source => source.Kind == DatedSourceKind.Exams)
+            ? ExamCourseNames.Unifier
+            : Config.CourseNameUnifier;
+        var context = CreateContext(StudyYearOf(start), courseNames);
         var cohorts = new ElectiveCohorts(context, cells);
         context.Schedule.ImplicitSplitConfig = cohorts.SplitConfig;
         context.SetPeriod(new()
@@ -104,12 +108,12 @@ public static class FmiScheduleImporter
         return cells;
     }
 
-    private static ScheduleImportContext CreateContext(StudyYear studyYear)
+    private static ScheduleImportContext CreateContext(StudyYear studyYear, CourseNameUnifierConfig courseNames)
     {
         var context = ScheduleImportContext.Create(new()
         {
             DayNameProvider = new(),
-            CourseNameUnifierConfig = Config.CourseNameUnifier,
+            CourseNameUnifierConfig = courseNames,
             ParserFactory = new(new()
             {
                 ProcessSpacesCourseName = Config.WhiteSpaceActionCourseName,

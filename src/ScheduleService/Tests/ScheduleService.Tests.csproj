@@ -19,7 +19,7 @@
             CopyToOutputDirectory="PreserveNewest"
             Link="website\second\%(Filename)%(Extension)" />
         <None
-            Include="$(RootPath)src\Features\Integration\data\2026_sem1\fr\*.xlsx;$(RootPath)src\Features\Integration\data\2026_sem1\exams\*.pdf"
+            Include="$(RootPath)src\Features\Tests\ParsePdf\Fixtures\dated\*"
             CopyToOutputDirectory="PreserveNewest"
             Link="website\dated\%(Filename)%(Extension)" />
     </ItemGroup>
