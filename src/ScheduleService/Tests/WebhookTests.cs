@@ -157,9 +157,10 @@ public sealed class WebhookTests : IDisposable
             await SubscribeAsync(service);
             service.Subscriber.Answer = HttpStatusCode.InternalServerError;
             await ChangeWebsiteAsync(service);
-            await RunningService.WaitUntilAsync(() => service.Subscriber.Received.Count == 1);
+            var outbox = service.Services.GetRequiredService<WebhookOutbox>();
+            await RunningService.WaitUntilAsync(() => outbox.Pending is [{ FailedAttempts: 1 }]);
             await service.PassAsync(TimeSpan.FromMinutes(1));
-            await RunningService.WaitUntilAsync(() => service.Subscriber.Received.Count == 2);
+            await RunningService.WaitUntilAsync(() => outbox.Pending is [{ FailedAttempts: 2 }]);
             delivery = Assert.Single(service.Subscriber.Received.Select(received => received.Delivery)
                 .Distinct());
         }
