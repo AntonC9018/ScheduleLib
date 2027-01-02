@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Anton.Utilities;
 using ScheduleLib.Parsing.GroupParser;
 
@@ -22,6 +23,12 @@ public sealed class GroupBuilderModel
     public AttendanceMode AttendanceMode;
     public Specialty Specialty;
     public Language Language;
+
+    /// <summary>
+    /// Replaced when <see cref="ScheduleBuilder.ImplicitSplitConfig"/> is set, which declares the
+    /// blocs of every group it covers.
+    /// </summary>
+    public ImmutableArray<ChoiceBloc> ChoiceBlocs = [];
 
     public GroupCategory Category => new(Grade, Faculty, AttendanceMode, QualificationType);
 
@@ -50,6 +57,7 @@ public sealed class GroupBuilderModel
             faculty: Faculty,
             attendanceMode: AttendanceMode,
             language: Language,
+            choiceBlocs: ChoiceBlocs,
             specialty: Specialty);
     }
 }

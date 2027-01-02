@@ -5,14 +5,30 @@ using ScheduleLib.Application.Core;
 public sealed class ImplicitSplitCacheHashTests
 {
     [Fact]
-    public void CacheHashIgnoresDeclarationOrder()
+    public void CacheHashIgnoresTheOrderOfCourses()
     {
-        string expected2 = Hash(BuildConfigA());
-        string actual2 = Hash(BuildConfigB());
-        Assert.Equal(expected: expected2, actual: actual2);
-        string expected3 = Hash(BuildConfigA());
-        string actual3 = Hash(BuildConfigC());
-        Assert.NotEqual(expected: expected3, actual: actual3);
+        var games = new SpecializationCourse("A", Specialization.DJ);
+        var design = new SpecializationCourse("B", Specialization.UI);
+        var hash = HashCourses(games, design);
+        var reordered = HashCourses(design, games);
+        var changed = HashCourses(
+            games with
+            {
+                Specialization = Specialization.GA2D,
+            },
+            design);
+
+        Assert.Equal(expected: hash, actual: reordered);
+        Assert.NotEqual(expected: hash, actual: changed);
+    }
+
+    [Fact]
+    public void CacheHashDependsOnTheOrderOfBlocsOfDifferentScopes()
+    {
+        var hash = HashBlocs("Humanities", "Design");
+        var reordered = HashBlocs("Design", "Humanities");
+
+        Assert.NotEqual(expected: hash, actual: reordered);
     }
 
     [Fact]
@@ -30,54 +46,33 @@ public sealed class ImplicitSplitCacheHashTests
         return hasher.ToHexString();
     }
 
-    private static ImplicitSplitConfig BuildConfigA()
+    private readonly record struct SpecializationCourse(string Course, Specialization Specialization);
+
+    private static string HashCourses(params SpecializationCourse[] courses)
     {
         var builder = new ImplicitSplitConfigBuilder();
-        builder.Scope(x =>
+        builder.Scope(scope =>
         {
-            x.Grade = new(3);
-            x.Specialization("A", Specialization.DJ);
-            x.Specialization("B", Specialization.UI);
+            scope.Grade = new(3);
+            foreach (var (course, specialization) in courses)
+            {
+                scope.Specialization(course, specialization);
+            }
         });
-        builder.Scope(x =>
-        {
-            x.Grade = new(2);
-            var implicitSplitScopeBuilder = x;
-            string course = "C";
-            Alternative alternative = new("Alt");
-            implicitSplitScopeBuilder.Alternative(course, alternative);
-        });
-        return builder.Build();
+        return Hash(builder.Build());
     }
 
-    private static ImplicitSplitConfig BuildConfigB()
+    private static string HashBlocs(params string[] names)
     {
         var builder = new ImplicitSplitConfigBuilder();
-        builder.Scope(x =>
+        foreach (var name in names)
         {
-            x.Grade = new(2);
-            var implicitSplitScopeBuilder = x;
-            string course = "C";
-            Alternative alternative = new("Alt");
-            implicitSplitScopeBuilder.Alternative(course, alternative);
-        });
-        builder.Scope(x =>
-        {
-            x.Grade = new(3);
-            x.Specialization("B", Specialization.UI);
-            x.Specialization("A", Specialization.DJ);
-        });
-        return builder.Build();
-    }
-
-    private static ImplicitSplitConfig BuildConfigC()
-    {
-        var builder = new ImplicitSplitConfigBuilder();
-        builder.Scope(x =>
-        {
-            x.Grade = new(3);
-            x.Specialization("A", Specialization.GA2D);
-        });
-        return builder.Build();
+            builder.Scope(scope =>
+            {
+                scope.Grade = new(2);
+                scope.ChoiceBloc(name, bloc => bloc.Option(name, name));
+            });
+        }
+        return Hash(builder.Build());
     }
 }

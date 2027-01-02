@@ -33,35 +33,41 @@ public sealed class ElectiveCohorts
                 alternatives.Add(new Alternative(cell.Alternative!));
             }
         }
-        SplitConfig = CreateSplitConfig(context.Schedule.ImplicitSplitConfig ?? Config.ImplicitSplitConfig);
+        var original = context.Schedule.ImplicitSplitConfig ?? Config.ImplicitSplitConfig;
+        var named = _byGroup.Values.SelectMany(alternatives => alternatives);
+        SplitConfig = CreateSplitConfig(original, named);
     }
 
-    public static ImplicitSplitConfig CreateSplitConfig(ImplicitSplitConfig original)
+    /// <summary>
+    /// Students of the base option attend one cohort of it, so the cohorts are options next to the
+    /// others of its bloc.
+    /// </summary>
+    public static ImplicitSplitConfig CreateSplitConfig(
+        ImplicitSplitConfig original,
+        IEnumerable<Alternative> cohorts)
     {
+        var cohortOptions = cohorts.Distinct()
+            .Select(cohort => new CurriculumOptionDeclaration(cohort, CourseNames: []))
+            .ToArray();
         var config = new ImplicitSplitConfigBuilder();
         foreach (var scope in original.Scopes)
         {
-            config.Scope(copy =>
-            {
-                copy.StudyYear = scope.StudyYear;
-                copy.Grade = scope.Grade;
-                copy.Faculty = scope.Faculty;
-                copy.AttendanceMode = scope.AttendanceMode;
-                copy.Qualification = scope.Qualification;
-                foreach (var (name, value) in scope.SpecializationCourses)
-                {
-                    copy.Specialization(name, value);
-                }
-                foreach (var (name, value) in scope.AlternativeCourses)
-                {
-                    if (value != BaseAlternative)
-                    {
-                        copy.Alternative(name, value);
-                    }
-                }
-            });
+            var otherCourses = scope.AlternativeCourses.Where(course => course.Value != BaseAlternative);
+            var blocs = scope.ChoiceBlocs.Select(WithCohorts);
+            var copy = scope.WithChoices(otherCourses, blocs);
+            config.Scope(copy);
         }
         return config.Build();
+
+        ChoiceBlocDeclaration WithCohorts(ChoiceBlocDeclaration bloc)
+        {
+            if (bloc.Options.All(option => option.Value != BaseAlternative))
+            {
+                return bloc;
+            }
+            // An earlier source of the same schedule may have introduced some of them.
+            return bloc.WithOptions(bloc.Options.UnionBy(cohortOptions, option => option.Value));
+        }
     }
 
     public ImplicitSplitConfig SplitConfig { get; }

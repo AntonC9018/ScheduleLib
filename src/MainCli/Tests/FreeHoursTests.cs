@@ -4,6 +4,7 @@ using ClosedXML.Excel;
 using Microsoft.Extensions.DependencyInjection;
 using ScheduleLib;
 using ScheduleLib.Application.Core;
+using ScheduleLib.Builders;
 using ScheduleLib.Cli;
 
 public sealed class FreeHoursTests
@@ -184,6 +185,48 @@ public sealed class FreeHoursTests
         string expected7 = "Tuesday: 08:00-11:15,13:15-16:30 | ";
         string actual7 = Day(dj[3], "Tuesday");
         Assert.Equal(expected: expected7, actual: actual7);
+    }
+
+    [Theory]
+    [InlineData("Mobile", "Audio", true)]
+    [InlineData("Mobile", "Shared", false)]
+    public void OptionalSubjectOccupiesOnlyWhenEveryoneTakesIt(
+        string first,
+        string second,
+        bool isFree)
+    {
+        var config = new ImplicitSplitConfigBuilder();
+        config.Scope(scope => scope.ChoiceBloc("Bloc", DeclareOptions));
+        var builder = new ScheduleBuilder
+        {
+            ImplicitSplitConfig = config.Build(),
+        };
+        builder.EnableLookupModule();
+        foreach (var course in new[] { first, second })
+        {
+            var lesson = builder.RegularLesson();
+            lesson.Course(builder.Course(course));
+            lesson.Group(builder.Group("IA2401"));
+            lesson.DayOfWeek(DayOfWeek.Monday);
+            lesson.TimeSlot(TimeSlot.First);
+        }
+        var handler = new PrintFreeHoursOfGroupTaskHandler(
+            builder.Build(),
+            new(),
+            LessonTimeConfig.CreateDefault());
+
+        var section = handler.Sections(["IA2401"])
+            .First(x => x.Mode == FreeHoursOccupancyMode.WholeGroupAndUnspecializedOptionalLessonsOccupy);
+
+        var monday = section.Days.Single(day => day.Day == DayOfWeek.Monday);
+        Assert.Equal(expected: isFree, actual: monday.Intervals[0].Start == TimeSlot.First);
+        return;
+
+        static void DeclareOptions(ChoiceBlocDeclarationBuilder bloc)
+        {
+            bloc.Option("Mobile", "Mobile");
+            bloc.Option("Audio", "Audio");
+        }
     }
 
     [Fact]

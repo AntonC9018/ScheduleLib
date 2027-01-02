@@ -121,7 +121,7 @@ public static class FmiPdfImport
                         .Count(),
                     SourceConflicts = sourceConflicts,
                     CohortProjection =
-                        "Teaching-section Gr.1/Gr.2 are temporarily projected onto elective alternatives, independently of academic-group I/II. Shared lectures belong to both. See README for model limitations.",
+                        "Teaching-section Gr.1/Gr.2 are options of the humanistic choice bloc, independently of academic-group I/II. Shared lectures belong to both.",
                 },
                 new JsonSerializerOptions
                 {

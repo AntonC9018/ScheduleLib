@@ -494,8 +494,9 @@ public static class HashHelper
             return Convert.ToHexStringLower(hash.Span);
         }
 
-        // Scope and course order carry no meaning, so both are normalized: the same configuration
-        // hashes the same however it was written down. A null config hashes distinctly from an empty one.
+        // The order of scopes decides the order of a group's choice blocs, and so the names of exported
+        // files. The order of courses carries no meaning, so it is normalized. A null config hashes
+        // distinctly from an empty one.
         public void AppendImplicitSplitConfig(ImplicitSplitConfig? config)
         {
             if (config is null)
@@ -505,9 +506,7 @@ public static class HashHelper
             }
             AppendByte(1);
             AppendInt32(config.Scopes.Count);
-            var scopes = config.Scopes.ToArray();
-            Array.Sort(scopes, CompareScopes);
-            foreach (var scope in scopes)
+            foreach (var scope in config.Scopes)
             {
                 AppendNullableInt(scope.StudyYear?.Value);
                 AppendNullableInt(scope.Grade?.Value);
@@ -516,8 +515,29 @@ public static class HashHelper
                 AppendNullableInt((int?) scope.Qualification);
                 AppendCourses(scope.SpecializationCourses, static s => s.Value);
                 AppendCourses(scope.AlternativeCourses, static a => a.Value);
+                AppendInt32(scope.ChoiceBlocs.Length);
+                foreach (var bloc in scope.ChoiceBlocs)
+                {
+                    AppendChoiceBloc(bloc);
+                }
             }
             return;
+
+            void AppendChoiceBloc(ChoiceBlocDeclaration bloc)
+            {
+                AppendString(bloc.Name);
+                AppendString(bloc.Declined.Value);
+                AppendInt32(bloc.Options.Length);
+                foreach (var option in bloc.Options)
+                {
+                    AppendString(option.Value.Value);
+                    AppendInt32(option.CourseNames.Length);
+                    foreach (var name in option.CourseNames)
+                    {
+                        AppendString(name);
+                    }
+                }
+            }
 
             void AppendByte(byte value)
             {
@@ -565,78 +585,6 @@ public static class HashHelper
                     AppendString(name);
                     AppendString(value(v));
                 }
-            }
-
-            static int CompareScopes(ImplicitSplitScope x, ImplicitSplitScope y)
-            {
-                return FirstDifference(
-                    () => Nullable.Compare(n1: x.StudyYear?.Value, n2: y.StudyYear?.Value),
-                    () => Nullable.Compare(n1: x.Grade?.Value, n2: y.Grade?.Value),
-                    () => string.Compare(
-                        strA: x.Faculty?.Name,
-                        strB: y.Faculty?.Name,
-                        StringComparison.Ordinal),
-                    () => Nullable.Compare(n1: x.AttendanceMode, n2: y.AttendanceMode),
-                    () => Nullable.Compare(n1: x.Qualification, n2: y.Qualification),
-                    () => CompareCourses(
-                        xs: x.SpecializationCourses,
-                        ys: y.SpecializationCourses,
-                        static s => s.Value),
-                    () => CompareCourses(
-                        xs: x.AlternativeCourses,
-                        ys: y.AlternativeCourses,
-                        static a => a.Value));
-            }
-
-            static int FirstDifference(params ReadOnlySpan<Func<int>> comparisons)
-            {
-                foreach (var compare in comparisons)
-                {
-                    int c = compare();
-                    if (c != 0)
-                    {
-                        return c;
-                    }
-                }
-                return 0;
-            }
-
-            static int CompareCourses<T>(
-                IReadOnlyDictionary<string, T> xs,
-                IReadOnlyDictionary<string, T> ys,
-                Func<T, string?> value)
-                where T : struct
-            {
-                if (xs.Count != ys.Count)
-                {
-                    return xs.Count.CompareTo(ys.Count);
-                }
-                using var xe = xs.OrderBy(x => x.Key, StringComparer.Ordinal)
-                    .GetEnumerator();
-                using var ye = ys.OrderBy(x => x.Key, StringComparer.Ordinal)
-                    .GetEnumerator();
-                while (xe.MoveNext() && ye.MoveNext())
-                {
-                    int c = string.Compare(
-                        strA: xe.Current.Key,
-                        strB: ye.Current.Key,
-                        StringComparison.Ordinal);
-                    if (c != 0)
-                    {
-                        return c;
-                    }
-                    string? leftValue = value(xe.Current.Value);
-                    string? rightValue = value(ye.Current.Value);
-                    c = string.Compare(
-                        strA: leftValue,
-                        strB: rightValue,
-                        StringComparison.Ordinal);
-                    if (c != 0)
-                    {
-                        return c;
-                    }
-                }
-                return 0;
             }
         }
 

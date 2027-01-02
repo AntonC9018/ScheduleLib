@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace ScheduleLib;
 
 /// <summary>
@@ -6,6 +8,8 @@ namespace ScheduleLib;
 /// Scopes are matched per study year and group category. A lesson receives a value only
 /// when every group it belongs to matches a scope; lessons shared with groups outside
 /// every scope stay unattributed.
+/// Scopes also declare the choice blocs of their groups. Blocs belong to the group and don't
+/// change its lessons, so a lesson shared by two programs can be an option of each.
 /// </summary>
 public sealed class ImplicitSplitConfig
 {
@@ -26,7 +30,8 @@ public sealed class ImplicitSplitScope
         AttendanceMode? attendanceMode,
         QualificationType? qualification,
         Dictionary<string, Specialization> specializationCourses,
-        Dictionary<string, Alternative> alternativeCourses)
+        Dictionary<string, Alternative> alternativeCourses,
+        List<ChoiceBlocDeclaration> choiceBlocs)
     {
         StudyYear = studyYear;
         Grade = grade;
@@ -35,6 +40,7 @@ public sealed class ImplicitSplitScope
         Qualification = qualification;
         SpecializationCourses = new Dictionary<string, Specialization>(specializationCourses, StringComparer.Ordinal);
         AlternativeCourses = new Dictionary<string, Alternative>(alternativeCourses, StringComparer.Ordinal);
+        ChoiceBlocs = [.. choiceBlocs];
     }
 
     public StudyYear? StudyYear { get; }
@@ -48,6 +54,8 @@ public sealed class ImplicitSplitScope
 
     /// <summary>A course matches when any of its names equals the key.</summary>
     public IReadOnlyDictionary<string, Alternative> AlternativeCourses { get; }
+
+    public ImmutableArray<ChoiceBlocDeclaration> ChoiceBlocs { get; }
 
     /// <summary>
     /// A null <paramref name="currentStudyYear"/> matches no year-pinned scope;
@@ -81,6 +89,23 @@ public sealed class ImplicitSplitScope
 
         return true;
     }
+
+    public ImplicitSplitScope WithChoices(
+        IEnumerable<KeyValuePair<string, Alternative>> alternativeCourses,
+        IEnumerable<ChoiceBlocDeclaration> choiceBlocs)
+    {
+        var specializationCourses = new Dictionary<string, Specialization>(SpecializationCourses);
+        var ownAlternativeCourses = new Dictionary<string, Alternative>(alternativeCourses);
+        return new(
+            StudyYear,
+            Grade,
+            Faculty,
+            AttendanceMode,
+            Qualification,
+            specializationCourses,
+            ownAlternativeCourses,
+            [.. choiceBlocs]);
+    }
 }
 
 /// <summary>
@@ -95,7 +120,12 @@ public sealed class ImplicitSplitConfigBuilder
     {
         var builder = new ImplicitSplitScopeBuilder();
         configure(builder);
-        _scopes.Add(builder.Build());
+        Scope(builder.Build());
+    }
+
+    public void Scope(ImplicitSplitScope scope)
+    {
+        _scopes.Add(scope);
     }
 
     public ImplicitSplitConfig Build()
@@ -118,6 +148,7 @@ public sealed class ImplicitSplitScopeBuilder
 
     private readonly Dictionary<string, Specialization> _specializationCourses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Alternative> _alternativeCourses = new(StringComparer.Ordinal);
+    private readonly List<ChoiceBlocDeclaration> _choiceBlocs = new();
 
     public void Specialization(string course, Specialization specialization)
     {
@@ -129,6 +160,18 @@ public sealed class ImplicitSplitScopeBuilder
         _alternativeCourses[course] = alternative;
     }
 
+    public void ChoiceBloc(string name, Action<ChoiceBlocDeclarationBuilder> configure)
+    {
+        var builder = new ChoiceBlocDeclarationBuilder(name);
+        configure(builder);
+        ChoiceBloc(builder.Build());
+    }
+
+    public void ChoiceBloc(ChoiceBlocDeclaration declaration)
+    {
+        _choiceBlocs.Add(declaration);
+    }
+
     internal ImplicitSplitScope Build()
     {
         return new(
@@ -138,6 +181,64 @@ public sealed class ImplicitSplitScopeBuilder
             AttendanceMode,
             Qualification,
             _specializationCourses,
-            _alternativeCourses);
+            _alternativeCourses,
+            _choiceBlocs);
+    }
+}
+
+/// <summary>A course belongs to the option when any of its names equals one of the names here.</summary>
+public readonly record struct CurriculumOptionDeclaration(Alternative Value, ImmutableArray<string> CourseNames);
+
+/// <summary>A <see cref="ScheduleLib.ChoiceBloc"/> before its courses are looked up in a schedule.</summary>
+public sealed class ChoiceBlocDeclaration
+{
+    public required string Name { get; init; }
+    public required ImmutableArray<CurriculumOptionDeclaration> Options { get; init; }
+    public required Alternative Declined { get; init; }
+
+    public ChoiceBlocDeclaration WithOptions(IEnumerable<CurriculumOptionDeclaration> options)
+    {
+        return new()
+        {
+            Name = Name,
+            Options = [.. options],
+            Declined = Declined,
+        };
+    }
+}
+
+public sealed class ChoiceBlocDeclarationBuilder
+{
+    private readonly string _name;
+    private readonly List<CurriculumOptionDeclaration> _options = new();
+    private Alternative _declined = Alternative.All;
+
+    internal ChoiceBlocDeclarationBuilder(string name)
+    {
+        _name = name;
+    }
+
+    /// <summary>
+    /// Without course names, the option matches the lessons whose alternative has this value.
+    /// </summary>
+    public void Option(string value, params ImmutableArray<string> courseNames)
+    {
+        var alternative = new Alternative(value);
+        _options.Add(new(alternative, courseNames));
+    }
+
+    public void CanDecline(string value)
+    {
+        _declined = new(value);
+    }
+
+    internal ChoiceBlocDeclaration Build()
+    {
+        return new()
+        {
+            Name = _name,
+            Options = [.. _options],
+            Declined = _declined,
+        };
     }
 }

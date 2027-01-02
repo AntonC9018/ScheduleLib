@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A `Group` contains every student registered under one university group identity. Students inside it may be partitioned independently by numeric subgroup, language subgroup, language proficiency, specialization, and alternative. A generated student schedule represents one combination of the active partitions.
+A `Group` contains every student registered under one university group identity. Students inside it may be partitioned independently by numeric subgroup, language subgroup, language proficiency, specialization, and by one option of each open choice bloc. A generated student schedule represents one combination of the active partitions.
 
 `Group.Language` is separate metadata. It does not represent a language subgroup.
 
@@ -15,21 +15,26 @@ Group
       SubGroup
       Specialization
       Alternative
+  choice blocs
+    options
+    declined value
   active partitions
     numeric subgroup
     language subgroup
     language proficiency
     specialization
-    alternative
+    each open choice bloc
   generated schedules
     Cartesian product of active partition values
 ```
 
 ### Lesson targeting
 
-A lesson has at most one `SubGroup`, one `Specialization`, and one `Alternative`. These values form its Group partition.
+A lesson has at most one `SubGroup`, one `Specialization`, and one `Alternative`. These values are
+what the schedule source says about the lesson, and they form its Group partition. In a Group with
+declared [choice blocs](#choice-blocs), who attends also depends on the lesson's option.
 
-Examples:
+Examples in a Group without declared blocs:
 
 | SubGroup | Specialization | Alternative | Meaning |
 |---|---|---|---|
@@ -41,6 +46,10 @@ Examples:
 | I | GA2D | All | Numeric subgroup I within GA2D |
 | All | All | A1 | Elective alternative A1 |
 | I | CV | A1 | Numeric subgroup I within CV taking alternative A1 |
+
+If the Group declares A1 as an option, the last lesson targets numeric subgroup I of everyone who
+takes A1, whatever their specialization. If the Group declares the course of the first lesson as an
+option of an open bloc, only the students who take that option attend.
 
 Two subgroup annotations on one lesson are invalid. For example, `începători-I` is invalid because both values occupy the subgroup part of the lesson split. A generated student schedule may still select both `începători` and `I`; it combines the separate lessons for those values.
 
@@ -70,11 +79,25 @@ These are specializations, not special subgroups.
 
 ### Alternative
 
-`Alternative` is a readonly, null-backed string value. `All` means that the lesson has no alternative restriction. It is not an enum because the choices (elective tracks students pick one of, such as `A1`) are configured per schedule.
+`Alternative` is a readonly, null-backed string value that names a curriculum option or a teaching
+section of one, such as `Psihologie` or `Antreprenoriat Gr.1`. `All` means that the lesson itself
+names no option. Most lessons don't: their option follows from their course.
 
-It mirrors `Specialization`: at most one value per lesson; unset means `All`; a single observed value for a Group behaves as shared; two or more observed values activate the alternative partition and join the combination product. Student populations intersect on every split dimension: `All` intersects everything, two differing concrete values do not.
+## Choice blocs
 
-The serialized cache field is non-required: caches written before alternatives existed still load, with a missing value deserializing as `All`.
+A Group has the choice blocs of its study plan. Each bloc has a name and options; an option has a
+value and the courses that it stands for. A student takes one option of every bloc, independently of
+the other blocs. An optional bloc also has a value for declining it, which no lesson carries.
+Configuration declares the blocs per study year, grade, faculty, attendance mode and qualification
+type, and the loaded schedule stores them on the Group.
+
+A lesson belongs to the option that its `Alternative` names, or else to the option of its course. An
+alternative that no declared bloc of the Group covers joins one undeclared bloc, whose options
+exclude each other.
+
+Declared options make the specialization of their lessons irrelevant to who attends. The value stays
+on the lesson because the online registry names its groups by it. See the
+[decision](decisions/choice-blocs.md).
 
 ## Discovering active partitions
 
@@ -88,7 +111,8 @@ The active partitions follow these rules:
 - No observed specializations means that specialization is inactive.
 - Exactly one observed specialization is also inactive. The annotation behaves as shared for that Group.
 - Two or more observed specializations activate the specialization partition.
-- The alternative partition follows the same rule: no observed alternatives, or exactly one observed alternative, leaves it inactive with the annotation behaving as shared; two or more observed alternatives activate it.
+- Specializations on lessons of a declared curriculum option are not counted.
+- A choice bloc is open when a student can select at least two of its values, counting the observed options and the declined value. Lessons of a bloc that isn't open behave as shared.
 
 The canonical Romanian values are `începători` and `nuîncepători`.
 
@@ -142,7 +166,7 @@ For each Group, generate the full Cartesian product of every active partition. D
 A combination includes a lesson when:
 
 - the lesson's effective specialization for the Group is `All` or equals the selected specialization; and
-- the lesson's alternative is `All` or equals the selected alternative (when the alternative partition is inactive, a singleton alternative behaves as shared and every combination includes it); and
+- the lesson belongs to no open choice bloc, or to the selected option of its bloc; and
 - the lesson's subgroup is `All` or equals one of the subgroup values selected by the combination.
 
 For example, `GA2D-începători-ru-I` includes shared lessons and lessons restricted to `GA2D`, `începători`, `ru`, or `I`. It excludes `II` and other specializations.
@@ -194,7 +218,7 @@ Keep them as configured `SubGroup` values. Do not add constants or infer a speci
 Generated names use this dimension order:
 
 ```text
-alternative-specialization-proficiency-language-numeric
+choices-specialization-proficiency-language-numeric
 ```
 
 Example:
@@ -203,10 +227,12 @@ Example:
 IA2403_GA2D-începători-ru-I.pdf
 ```
 
-With an active alternative, it comes first:
+The selected options of the open choice blocs come first, in bloc order:
 
 ```text
-IA2401_A1-CV-I.pdf
+I2502_Psihologie-Opț. ped.-I.pdf
 ```
+
+A slash in an option is written as a hyphen.
 
 The actual values use Romanian spelling and diacritics. A Group with no active split has only its unsuffixed whole-Group PDF.

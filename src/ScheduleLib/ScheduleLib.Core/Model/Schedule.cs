@@ -728,19 +728,6 @@ public readonly record struct PartitionKey
 
 public static class PartitionDimensions
 {
-    public static ReadOnlySpan<PartitionDimension> All
-    {
-        get
-        {
-            return
-            [
-                PartitionDimension.SubGroup,
-                PartitionDimension.Specialization,
-                PartitionDimension.Alternative,
-            ];
-        }
-    }
-
     public static ReadOnlySpan<PartitionDimension> DisplayOrder
     {
         get
@@ -1267,6 +1254,7 @@ public sealed class Group
     public readonly AttendanceMode AttendanceMode;
     public readonly Specialty Specialty;
     public readonly Language Language;
+    public readonly ImmutableArray<ChoiceBloc> ChoiceBlocs;
 
     public Group(
         string name,
@@ -1276,6 +1264,7 @@ public sealed class Group
         Faculty faculty,
         AttendanceMode attendanceMode,
         Language language,
+        ImmutableArray<ChoiceBloc> choiceBlocs,
         Specialty specialty = default)
     {
         Name = name;
@@ -1285,6 +1274,7 @@ public sealed class Group
         Faculty = faculty;
         AttendanceMode = attendanceMode;
         Language = language;
+        ChoiceBlocs = choiceBlocs;
         Specialty = specialty;
     }
 

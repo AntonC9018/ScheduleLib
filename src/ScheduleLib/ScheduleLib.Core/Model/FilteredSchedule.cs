@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Anton.Utilities;
@@ -32,6 +33,11 @@ public struct GroupFilter()
 {
     public SubGroup[]? SubGroups = null;
     public Specialization[]? Specializations = null;
+
+    /// <summary>
+    /// The selected curriculum options, at most one of which is expected for each
+    /// <see cref="ChoiceBloc"/>. A bloc without a selected option isn't restricted.
+    /// </summary>
     public Alternative[]? Alternatives = null;
     public GroupId[]? OneOfGroupIds = null;
     public EnumBitArray<AttendanceMode> AttendanceMode = EnumBitArray<AttendanceMode>.Empty;
@@ -219,31 +225,12 @@ public static class FilterHelper
 
         IEnumerable<AnyLessonId> GetRegularLessons(ScheduleFilter filter)
         {
-            // Observed specializations/alternatives per group, computed lazily: the
-            // singleton rule needs them to decide whether a lesson's annotation
-            // behaves as shared.
-            Dictionary<GroupId, int>? specializationCounts = null;
-            Dictionary<GroupId, int>? alternativeCounts = null;
-
-            // Partition selections as dimension-agnostic values, hoisted: the
-            // filter is constant across lessons.
-            var selections = ToPartitionKeys(filter.GroupFilter);
-
-            static (PartitionKey[]? SubGroup, PartitionKey[]? Specialization, PartitionKey[]? Alternative)
-                ToPartitionKeys(
-                    GroupFilter groupFilter)
-            {
-                return (
-                    SubGroup: ToKeys(groupFilter.SubGroups, s => s),
-                    Specialization: ToKeys(groupFilter.Specializations, s => s),
-                    Alternative: ToKeys(groupFilter.Alternatives, a => a));
-
-                static PartitionKey[]? ToKeys<T>(IEnumerable<T>? values, Func<T, PartitionKey> convert)
-                {
-                    return values?.Select(convert)
-                        .ToArray();
-                }
-            }
+            var groupFilter = filter.GroupFilter;
+            ImmutableArray<Alternative> selectedOptions = [.. groupFilter.Alternatives ?? []];
+            // Both need a pass over the whole schedule, and most filters use neither.
+            var openChoices = new Lazy<OpenChoices>(() => OpenChoices.Build(schedule));
+            var specializationCounts = new Lazy<Dictionary<GroupId, int>>(
+                () => CountSpecializations(schedule, openChoices.Value));
 
             foreach (var l in schedule.EnumerateAllLessons())
             {
@@ -340,124 +327,121 @@ public static class FilterHelper
                     return false;
                 }
 
-                bool PassesPartitionFilters()
+                bool IsFilteredGroup(GroupId groupId)
                 {
-                    foreach (var dimension in PartitionDimensions.All)
+                    if (groupFilter.OneOfGroupIds is not { } groupIds)
                     {
-                        if (!PassesPartitionFilter(dimension))
-                        {
-                            return false;
-                        }
+                        return true;
                     }
-                    return true;
+                    if (groupIds.Contains(groupId))
+                    {
+                        return true;
+                    }
+                    return false;
                 }
 
-                bool PassesPartitionFilter(PartitionDimension dimension)
+                // The effective value of a partition depends on the group. A filter that spans
+                // several groups includes the lesson when one of them does.
+                bool PassesForAnyGroup(Func<GroupId, bool> includes)
                 {
-                    if (SelectedValues(dimension) is not { } selected)
-                    {
-                        return true;
-                    }
-                    var lessonValue = l.Lesson.GroupPartitionKey.GetPartitionDimension(dimension);
-                    if (lessonValue.Value is null)
-                    {
-                        return true;
-                    }
-                    if (ObservedCounts(dimension) is not { } counts)
-                    {
-                        // The subgroup partition has no singleton rule: plain membership.
-                        if (selected.Contains(lessonValue))
-                        {
-                            return true;
-                        }
-
-                        return false;
-                    }
                     if (l.Lesson.Groups.IsEmpty)
                     {
                         return true;
                     }
-                    foreach (var groupId in RelevantGroups())
+                    if (l.Lesson.Groups
+                        .Where(IsFilteredGroup)
+                        .Any(includes))
                     {
-                        // The effective value depends on the group being
-                        // filtered: a group with fewer than two observed values treats
-                        // every annotation as shared. A filter spanning
-                        // several groups includes the lesson when it matches at least
-                        // one of those group contexts.
-                        if (!counts.TryGetValue(groupId, out var count))
-                        {
-                            return true;
-                        }
-                        if (count < 2)
-                        {
-                            return true;
-                        }
-                        if (selected.Contains(lessonValue))
-                        {
-                            return true;
-                        }
+                        return true;
                     }
                     return false;
+                }
 
-                    IEnumerable<GroupId> RelevantGroups()
+                bool PassesSubGroupFilter()
+                {
+                    if (groupFilter.SubGroups is not { } selected)
                     {
-                        foreach (var lessonGroup in l.Lesson.Groups)
-                        {
-                            if (filter.GroupFilter.OneOfGroupIds is not { } groupIds
-                                || groupIds.Contains(lessonGroup))
-                            {
-                                yield return lessonGroup;
-                            }
-                        }
+                        return true;
                     }
-                }
-
-                PartitionKey[]? SelectedValues(PartitionDimension dimension)
-                {
-                    return dimension switch
+                    if (l.Lesson.SubGroup == SubGroup.All)
                     {
-                        PartitionDimension.SubGroup => selections.SubGroup,
-                        PartitionDimension.Specialization => selections.Specialization,
-                        PartitionDimension.Alternative => selections.Alternative,
-                        _ => throw Unreachable(),
-                    };
-                }
-
-                Dictionary<GroupId, int>? ObservedCounts(PartitionDimension dimension)
-                {
-                    return dimension switch
-                    {
-                        PartitionDimension.SubGroup => null,
-                        PartitionDimension.Specialization => specializationCounts ??=
-                            CountObservedValues(schedule, dimension),
-                        PartitionDimension.Alternative =>
-                            alternativeCounts ??= CountObservedValues(schedule, dimension),
-                        _ => throw Unreachable(),
-                    };
-                }
-
-                static Dictionary<GroupId, int> CountObservedValues(Schedule schedule, PartitionDimension dimension)
-                {
-                    var sets = new Dictionary<GroupId, HashSet<PartitionKey>>();
-                    foreach (var l1 in schedule.EnumerateAllLessons())
-                    {
-                        ref readonly var lesson = ref l1.Lesson;
-                        var value = lesson.GroupPartitionKey.GetPartitionDimension(dimension);
-                        if (value.Value is null)
-                        {
-                            continue;
-                        }
-                        foreach (var groupId in lesson.Groups)
-                        {
-                            if (!sets.TryGetValue(groupId, out var set))
-                            {
-                                set = [];
-                                sets[groupId] = set;
-                            }
-                            set.Add(value);
-                        }
+                        return true;
                     }
-                    return sets.ToDictionary(keySelector: x => x.Key, elementSelector: x => x.Value.Count);
+                    if (selected.Contains(l.Lesson.SubGroup))
+                    {
+                        return true;
+                    }
+                    return false;
+                }
+
+                // A group with fewer than two observed specializations treats every
+                // annotation as shared.
+                bool PassesSpecializationFilter(GroupId groupId)
+                {
+                    if (groupFilter.Specializations is not { } selected)
+                    {
+                        return true;
+                    }
+                    if (l.Lesson.Specialization == Specialization.All)
+                    {
+                        return true;
+                    }
+                    var specialization = openChoices.Value.SpecializationOf(groupId, l.Lesson);
+                    if (specialization == Specialization.All)
+                    {
+                        return true;
+                    }
+                    if (specializationCounts.Value.GetValueOrDefault(groupId) < 2)
+                    {
+                        return true;
+                    }
+                    if (selected.Contains(specialization))
+                    {
+                        return true;
+                    }
+                    return false;
+                }
+
+                bool PassesChoiceFilter(GroupId groupId)
+                {
+                    if (groupFilter.Alternatives is null)
+                    {
+                        return true;
+                    }
+                    if (openChoices.Value.Includes(
+                            groupId,
+                            l.Lesson,
+                            selectedOptions))
+                    {
+                        return true;
+                    }
+                    return false;
+                }
+
+                bool IsAttendedByGroup(GroupId groupId)
+                {
+                    if (!PassesSpecializationFilter(groupId))
+                    {
+                        return false;
+                    }
+                    if (!PassesChoiceFilter(groupId))
+                    {
+                        return false;
+                    }
+                    return true;
+                }
+
+                bool PassesPartitionFilters()
+                {
+                    if (!PassesSubGroupFilter())
+                    {
+                        return false;
+                    }
+                    if (!PassesForAnyGroup(IsAttendedByGroup))
+                    {
+                        return false;
+                    }
+                    return true;
                 }
 
                 bool PassesGroupFilter()
@@ -566,6 +550,30 @@ public static class FilterHelper
                     return false;
                 }
             }
+        }
+
+        static Dictionary<GroupId, int> CountSpecializations(Schedule schedule, OpenChoices openChoices)
+        {
+            var observed = new Dictionary<GroupId, HashSet<Specialization>>();
+            foreach (var accessor in schedule.EnumerateAllLessons())
+            {
+                ref readonly var lesson = ref accessor.Lesson;
+                foreach (var groupId in lesson.Groups)
+                {
+                    var specialization = openChoices.SpecializationOf(groupId, in lesson);
+                    if (specialization == Specialization.All)
+                    {
+                        continue;
+                    }
+                    if (!observed.TryGetValue(groupId, out var values))
+                    {
+                        values = [];
+                        observed.Add(groupId, values);
+                    }
+                    values.Add(specialization);
+                }
+            }
+            return observed.ToDictionary(keySelector: x => x.Key, elementSelector: x => x.Value.Count);
         }
 
         GroupId[] GroupsFromLessons()

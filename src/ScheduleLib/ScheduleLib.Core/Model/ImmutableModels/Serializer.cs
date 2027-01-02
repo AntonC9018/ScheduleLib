@@ -139,6 +139,7 @@ public static class SerializationModels
         public required Faculty Faculty { get; set; }
         public required AttendanceMode AttendanceMode { get; set; }
         public required Specialty Specialty { get; set; }
+        public required ImmutableArray<ChoiceBlocModel> ChoiceBlocs { get; set; }
 
         public static GroupModel From(Group group)
         {
@@ -152,6 +153,7 @@ public static class SerializationModels
                 Faculty = group.Faculty,
                 AttendanceMode = group.AttendanceMode,
                 Specialty = group.Specialty,
+                ChoiceBlocs = [.. group.ChoiceBlocs.Select(ChoiceBlocModel.From)],
             };
         }
 
@@ -167,8 +169,47 @@ public static class SerializationModels
                 Faculty = Faculty,
                 AttendanceMode = AttendanceMode,
                 Specialty = Specialty,
+                ChoiceBlocs = [.. ChoiceBlocs.Select(bloc => bloc.ToChoiceBloc())],
             };
         }
+    }
+
+    public sealed class ChoiceBlocModel
+    {
+        public required string Name { get; set; }
+        public required ImmutableArray<CurriculumOptionModel> Options { get; set; }
+        public required Alternative Declined { get; set; }
+
+        public static ChoiceBlocModel From(ChoiceBloc bloc)
+        {
+            return new()
+            {
+                Name = bloc.Name,
+                Options =
+                [
+                    .. bloc.Options.Select(option => new CurriculumOptionModel
+                    {
+                        Value = option.Value,
+                        Courses = option.Courses,
+                    }),
+                ],
+                Declined = bloc.Declined,
+            };
+        }
+
+        public ChoiceBloc ToChoiceBloc()
+        {
+            return new(
+                Name,
+                options: [.. Options.Select(option => new CurriculumOption(option.Value, option.Courses))],
+                declined: Declined);
+        }
+    }
+
+    public sealed class CurriculumOptionModel
+    {
+        public required Alternative Value { get; set; }
+        public required ImmutableArray<CourseId> Courses { get; set; }
     }
 
     /// <summary>A teacher as built, so restoring it never remaps or merges the name.</summary>

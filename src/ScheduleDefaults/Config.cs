@@ -106,8 +106,10 @@ public static class Config
         CourseNameUnifierConfig.Create(CourseNameParser, CourseNameUnificationConfig);
 
     /// <summary>
-    /// The courses whose lessons belong to a specialization even though the imported docs
-    /// stopped carrying the labels. Scopes carry the study year, so rebuilding an older
+    /// The choice blocs of each study plan, and the courses whose lessons belong to a
+    /// specialization even though the imported docs stopped carrying the labels. The blocs say
+    /// what students choose; the specializations are the labels of the online registry's groups.
+    /// Option courses are the names that the schedule uses, which abbreviate the plan's. Scopes carry the study year, so rebuilding an older
     /// semester applies only that year's entries.
     /// </summary>
     public static ImplicitSplitConfig ImplicitSplitConfig { get; } = CreateImplicitSplitConfig();
@@ -129,6 +131,46 @@ public static class Config
             x.Specialization("Dezvoltarea aplicațiilor mobile", Specialization.DezvoltareaAplicatiilor);
             x.Specialization("Securitatea aplicațiilor enterprise", Specialization.DezvoltareaAplicatiilor);
             x.Specialization("Securitatea aplicațiilor web și mobile", Specialization.DezvoltareaAplicatiilor);
+            x.ChoiceBloc("Sem. V, bloc 1", b =>
+            {
+                b.Option("Securitatea aplicațiilor enterprise", "Securitatea aplicațiilor enterprise");
+                b.Option("Dezvoltarea aplicațiilor mobile", "Dezvoltarea aplicațiilor mobile");
+                b.Option("Design audio și efecte vizuale", "Design audio și efecte vizuale");
+            });
+            x.ChoiceBloc("Sem. V, bloc 2", b =>
+            {
+                b.Option("Securitatea aplicațiilor web și mobile", "Securitatea aplicațiilor web și mobile");
+                b.Option("Securitatea rețelelor", "Securitatea rețelelor");
+                b.Option("Realitate virtuală și augmentată", "Realitate virtuală și augmentată");
+            });
+            x.ChoiceBloc("Sem. V, bloc 3", b =>
+            {
+                b.Option("Dezvoltarea de aplicații server-side", "Server-side");
+                b.Option("Dezvoltarea de aplicații client-side", "Dezvoltarea de aplicații client-side");
+                b.Option("Fotogrametrie și scanare 3D", "Fotogrametrie și scanare 3D");
+            });
+        });
+        builder.Scope(x =>
+        {
+            x.StudyYear = new(2026);
+            x.Grade = new(3);
+            x.Faculty = new("I");
+            x.AttendanceMode = AttendanceMode.Zi;
+            x.Qualification = QualificationType.Licenta;
+            // The plan has more options. They are added once the schedule shows how it names them.
+            x.ChoiceBloc("Sem. V, bloc 1", b =>
+            {
+                b.Option("Securitatea aplicațiilor web și mobile", "Securitatea aplicațiilor web și mobile");
+            });
+            x.ChoiceBloc("Sem. V, bloc 2", b =>
+            {
+                b.Option("Securitatea rețelelor", "Securitatea rețelelor");
+                b.Option("SMAI", "SMAI");
+            });
+            x.ChoiceBloc("Sem. V, bloc 3", b =>
+            {
+                b.Option("Automatizare și scripting", "Autom. și script");
+            });
         });
         builder.Scope(x =>
         {
@@ -139,6 +181,11 @@ public static class Config
             x.Qualification = QualificationType.Licenta;
             x.Specialization("Grafică și animație 2D", Specialization.GA2D);
             x.Specialization("Designul UI/UX", Specialization.UI);
+            x.ChoiceBloc("Sem. III, bloc 1", b =>
+            {
+                b.Option("Grafică și animație 2D", "Grafică și animație 2D");
+                b.Option("Designul UI/UX", "Designul UI/UX");
+            });
         });
         // Elective stacks students choose between. One scope covers every
         // faculty and attendance mode of the year because the joint elective
@@ -169,6 +216,24 @@ public static class Config
             x.Alternative(
                 "Cult. comun.",
                 new("Cult. comun."));
+            x.ChoiceBloc("Disciplină umanistică", b =>
+            {
+                // The full names are here too, because a source with cohorts assigns no alternative by them.
+                b.Option(
+                    "Antreprenoriat inovativ",
+                    "Antrepren.",
+                    "Antreprenoriat inovativ",
+                    "Disciplină umanistică opțională: Antreprenoriat inovativ");
+                b.Option("Psihologie");
+                b.Option("Cult. comun.");
+                b.Option("Integrare Europeană", "Integrare Europeană");
+            });
+            // Open to every student next to the humanistic discipline, which they still take.
+            x.ChoiceBloc("Modulul psihopedagogic", b =>
+            {
+                b.Option("Opț. ped.");
+                b.CanDecline("Fără modul psihopedagogic");
+            });
         });
         return builder.Build();
     }
@@ -194,47 +259,45 @@ public static class Config
                 Reason =
                     "Known website PDF source conflict at 15:00; retained without changing either lesson. See the 2026-10-11 capture.",
             },
-            // Elective courses students choose between: parallel alternatives sharing
-            // slots by design. Separated by the grade-2 Alternative assignments
-            // above; the entries stay as a safety net for lessons whose groups
-            // fall outside every scope.
+            // Options of the humanistic choice bloc, which separates them. The entries stay as
+            // a safety net for lessons whose groups fall outside every scope.
             new LessonOverlapAllowlistEntry
             {
                 CourseA = "Disciplină umanistică opțională: Antreprenoriat inovativ",
                 CourseB = "Disciplină umanistică opțională: Psihologie",
-                Reason = "Elective alternatives (Antreprenoriat vs Psihologie), separated by Alternative assignments.",
-            },
-            new LessonOverlapAllowlistEntry
-            {
-                CourseA = "Opț. ped.",
-                CourseB = "Disciplină umanistică opțională: Antreprenoriat inovativ",
-                Reason = "Elective alternatives, separated by Alternative assignments.",
-            },
-            new LessonOverlapAllowlistEntry
-            {
-                CourseA = "Opț. ped.",
-                CourseB = "Disciplină umanistică opțională: Psihologie",
-                Reason = "Elective alternatives, separated by Alternative assignments.",
-            },
-            new LessonOverlapAllowlistEntry
-            {
-                CourseA = "Opț. ped.",
-                CourseB = "Antreprenoriat inovativ",
-                GroupName = "I2502",
-                Reason = "Elective alternatives, separated by Alternative assignments.",
-            },
-            new LessonOverlapAllowlistEntry
-            {
-                CourseA = "Opț. ped.",
-                CourseB = "Psihologie",
-                GroupName = "I2502",
-                Reason = "Elective alternatives, separated by Alternative assignments.",
+                Reason = "Elective alternatives (Antreprenoriat vs Psihologie), separated by their choice bloc.",
             },
             new LessonOverlapAllowlistEntry
             {
                 CourseA = "Cult. comun.",
                 CourseB = "Psihologie",
-                Reason = "DJ-group elective alternatives, separated by Alternative assignments.",
+                Reason = "DJ-group elective alternatives, separated by their choice bloc.",
+            },
+            // The psycho-pedagogic module is chosen independently of the humanistic discipline,
+            // so these overlaps are real for the students who take both.
+            new LessonOverlapAllowlistEntry
+            {
+                CourseA = "Opț. ped.",
+                CourseB = "Disciplină umanistică opțională: Antreprenoriat inovativ",
+                Reason = "Few students take both, and the source places them in parallel.",
+            },
+            new LessonOverlapAllowlistEntry
+            {
+                CourseA = "Opț. ped.",
+                CourseB = "Disciplină umanistică opțională: Psihologie",
+                Reason = "Few students take both, and the source places them in parallel.",
+            },
+            new LessonOverlapAllowlistEntry
+            {
+                CourseA = "Opț. ped.",
+                CourseB = "Antreprenoriat inovativ",
+                Reason = "Few students take both, and the source places them in parallel.",
+            },
+            new LessonOverlapAllowlistEntry
+            {
+                CourseA = "Opț. ped.",
+                CourseB = "Psihologie",
+                Reason = "Few students take both, and the source places them in parallel.",
             },
             new LessonOverlapAllowlistEntry
             {

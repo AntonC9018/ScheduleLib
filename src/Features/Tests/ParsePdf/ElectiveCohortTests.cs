@@ -96,6 +96,22 @@ public sealed class ElectiveCohortTests
     }
 
     [Fact]
+    public void CohortsJoinTheHumanisticBlocOnceHoweverManySourcesNameThem()
+    {
+        Alternative[] cohorts = [new("Antreprenoriat Gr.1"), new("Antreprenoriat Gr.2")];
+
+        var first = ElectiveCohorts.CreateSplitConfig(Config.ImplicitSplitConfig, cohorts);
+        var config = ElectiveCohorts.CreateSplitConfig(first, cohorts);
+
+        var bloc = config.Scopes.SelectMany(scope => scope.ChoiceBlocs)
+            .Single(x => x.Name == "Disciplină umanistică");
+        var values = bloc.Options.Select(option => option.Value)
+            .ToArray();
+        Assert.Equal(expected: values.Distinct(), actual: values);
+        Assert.All([.. cohorts, new("Psihologie")], value => Assert.Contains(value, values));
+    }
+
+    [Fact]
     public void ExplicitCohortFlowsThroughPdfCallbackWithoutExpansion()
     {
         var context = CreateContext();

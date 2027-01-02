@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 
 namespace ScheduleLib.Builders;
@@ -75,12 +76,14 @@ public static partial class ScheduleBuilderHelper
         {
             return null;
         }
-        var shared = SharedGroup(a: a.Base.Group.Groups, b: b.Base.Group.Groups);
-        if (shared is null)
+        if (!ValuesIntersect(a: a.Base.Group.SubGroup.Value, b: b.Base.Group.SubGroup.Value))
         {
             return null;
         }
-        if (!SplitDimensionsIntersect(a: a.Base.Group, b: b.Base.Group))
+        if (SharedGroupWithCommonStudents(
+                s,
+                a: a.Base,
+                b: b.Base) is not { } shared)
         {
             return null;
         }
@@ -89,7 +92,7 @@ public static partial class ScheduleBuilderHelper
                 s,
                 a: a,
                 b: b,
-                shared.Value))
+                shared))
         {
             return null;
         }
@@ -97,7 +100,7 @@ public static partial class ScheduleBuilderHelper
             s,
             a: a,
             b: b,
-            shared.Value);
+            shared);
     }
 
     private static bool ParitiesIntersect(Parity? a, Parity? b)
@@ -126,28 +129,6 @@ public static partial class ScheduleBuilderHelper
         return false;
     }
 
-    private static bool SplitDimensionsIntersect(in LessonBuilderGroupData a, in LessonBuilderGroupData b)
-    {
-        var aKey = new GroupPartitionKey(
-            a.SubGroup,
-            a.Specialization,
-            a.Alternative);
-        var bKey = new GroupPartitionKey(
-            b.SubGroup,
-            b.Specialization,
-            b.Alternative);
-        foreach (var dimension in PartitionDimensions.All)
-        {
-            var aDimension = aKey.GetPartitionDimension(dimension).Value;
-            var bDimension = bKey.GetPartitionDimension(dimension).Value;
-            if (!ValuesIntersect(a: aDimension, b: bDimension))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private static bool ValuesIntersect(string? a, string? b)
     {
         if (a is null)
@@ -168,28 +149,63 @@ public static partial class ScheduleBuilderHelper
         return false;
     }
 
-    private static bool Intersects(SubGroup a, SubGroup b)
-        => ValuesIntersect(a: a.Value, b: b.Value);
-
-    private static bool Intersects(Specialization a, Specialization b)
-        => ValuesIntersect(a: a.Value, b: b.Value);
-
-    private static bool Intersects(Alternative a, Alternative b)
-        => ValuesIntersect(a: a.Value, b: b.Value);
-
-    private static GroupId? SharedGroup(in LessonGroups a, in LessonGroups b)
+    private static GroupId? SharedGroupWithCommonStudents(
+        ScheduleBuilder s,
+        in LessonBuilderModelDataBase a,
+        in LessonBuilderModelDataBase b)
     {
-        foreach (var ga in a)
+        foreach (var group in a.Group.Groups)
         {
-            foreach (var gb in b)
+            if (!b.Group.Groups.Contains(group))
             {
-                if (ga.Value == gb.Value)
-                {
-                    return ga;
-                }
+                continue;
+            }
+            var blocs = s.Groups.Ref(group.Value).ChoiceBlocs;
+            var choiceA = ChoiceOf(blocs, a);
+            var choiceB = ChoiceOf(blocs, b);
+            if (!ChoicesIntersect(a: choiceA, b: choiceB))
+            {
+                continue;
+            }
+            var specializationA = SpecializationOf(choiceA, a);
+            var specializationB = SpecializationOf(choiceB, b);
+            if (ValuesIntersect(a: specializationA, b: specializationB))
+            {
+                return group;
             }
         }
         return null;
+
+        static string? SpecializationOf(LessonChoice? choice, in LessonBuilderModelDataBase lesson)
+        {
+            return lesson.Group.Specialization.GivenChoice(choice)
+                .Value;
+        }
+    }
+
+    private static LessonChoice? ChoiceOf(
+        ImmutableArray<ChoiceBloc> blocs,
+        in LessonBuilderModelDataBase lesson)
+    {
+        return blocs.FindChoice(lesson.General.Course!.Value, lesson.Group.Alternative);
+    }
+
+    /// <summary>Students choose independently in each bloc, so only options of one bloc exclude each other.</summary>
+    private static bool ChoicesIntersect(LessonChoice? a, LessonChoice? b)
+    {
+        if (a is not { } choiceA || b is not { } choiceB)
+        {
+            return true;
+        }
+        if (choiceA.Bloc != choiceB.Bloc)
+        {
+            return true;
+        }
+        if (choiceA.Option == choiceB.Option)
+        {
+            return true;
+        }
+        return false;
     }
 
     private static bool IsAllowlisted(

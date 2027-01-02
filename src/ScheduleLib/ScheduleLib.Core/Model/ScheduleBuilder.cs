@@ -78,6 +78,7 @@ public static partial class ScheduleBuilderHelper
         s.ClassifySubGroups();
         s.DropEngSubGroupFromEnglishGroups();
         s.AssignImplicitSplits();
+        s.AssignChoiceBlocs();
         s.NormalizeLanguageProficiency();
         s.ValidateLessonOverlaps();
         s.SanityChecks();
