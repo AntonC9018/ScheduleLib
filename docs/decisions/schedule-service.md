@@ -29,7 +29,9 @@ much more often than the timetable changes.
   that has only exams accepts any option, so that calendar subscriptions survive the exam session.
 - **Webhooks report changes of lessons,** not of files. A lesson that moved is one modification.
   The message enters the outbox before the new version is stored, and its id follows from the
-  change. A service that stops in between therefore repeats the message with the same id.
+  change. A service that stops in between therefore repeats the message with the same id. It is sent
+  only once the new version is served, so a subscriber can ask for the timetable when it arrives.
+  Other dates of a group's semester are announced too, because they move its weekly lessons.
 - **Only the holder of the admin key adds webhooks.** The service posts to the given address from
   inside the university's network, so strangers mustn't choose it. For the same reason it doesn't
   follow redirects.

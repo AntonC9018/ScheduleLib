@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using ScheduleLib.Dates;
 using ScheduleService.Timetables;
 
 namespace ScheduleService.Updates;
@@ -33,7 +34,20 @@ public sealed record LessonChange(
 }
 
 /// <summary>
-/// Finds which lessons changed between two timetables whose common lessons have the same ids. A
+/// The weekly lessons of a group take place on other dates, though the lessons themselves are the same.
+/// </summary>
+/// <param name="Group">Whose semester begins or ends on another day.</param>
+/// <param name="Teachers">Who teaches the group every week.</param>
+/// <param name="Before">Empty when the dates weren't known.</param>
+/// <param name="After">Empty when the dates aren't known any more.</param>
+public sealed record TeachingPeriodChange(
+    string Group,
+    ImmutableArray<string> Teachers,
+    ImmutableArray<SemesterDateRange> Before,
+    ImmutableArray<SemesterDateRange> After);
+
+/// <summary>
+/// Finds what changed between two timetables whose common lessons have the same ids. A
 /// lesson that moved to another time, room or teacher is one modification.
 /// </summary>
 public static class TimetableDiff
@@ -67,6 +81,49 @@ public static class TimetableDiff
         }
 
         static TimetableLesson Place(LessonChange change) => change.After ?? change.Before!;
+    }
+
+    /// <summary>A group that is only in one of the timetables has its lessons added or removed.</summary>
+    public static ImmutableArray<TeachingPeriodChange> CompareTeachingPeriods(Timetable before, Timetable after)
+    {
+        bool IsWeeklyLessonOf(TimetableLesson lesson, string group)
+        {
+            if (lesson.Date is not null)
+            {
+                return false;
+            }
+            bool isAttended = lesson.Attendance.Any(attendance => attendance.Group == group);
+            return isAttended;
+        }
+
+        ImmutableArray<string> TeachersOf(string group)
+        {
+            var teachers = after.Lessons.Where(lesson => IsWeeklyLessonOf(lesson, group))
+                .SelectMany(lesson => lesson.Teachers)
+                .Distinct()
+                .Order(StringComparer.Ordinal);
+            return [.. teachers];
+        }
+
+        TeachingPeriodChange? FindChange(TimetableGroup earlier)
+        {
+            var later = after.Groups.FirstOrDefault(group => group.Name == earlier.Name);
+            if (later is null)
+            {
+                return null;
+            }
+            if (later.TeachingPeriods.SequenceEqual(earlier.TeachingPeriods))
+            {
+                return null;
+            }
+            return new(
+                later.Name,
+                TeachersOf(later.Name),
+                Before: earlier.TeachingPeriods,
+                After: later.TeachingPeriods);
+        }
+
+        return [.. before.Groups.Select(FindChange).OfType<TeachingPeriodChange>()];
     }
 
     private static LessonChange? FindChange(TimetableLesson? before, TimetableLesson after)

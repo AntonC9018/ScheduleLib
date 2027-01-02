@@ -208,6 +208,74 @@ public sealed class WebhookTests : IDisposable
     }
 
     [Fact]
+    public async Task OtherSemesterDatesAreAnnouncedToThoseTheyConcern()
+    {
+        const string teacherAddress = "https://subscriber.example/teacher";
+        const string groupAddress = "https://subscriber.example/group";
+        const string otherGroupAddress = "https://subscriber.example/other-group";
+        var timetable = ImportedFixture.FirstProjection;
+        var firstYear = timetable.Groups.Where(group => group.Grade == 1)
+            .Select(group => group.Name)
+            .ToHashSet();
+        var lesson = timetable.Lessons.First(
+            lesson => lesson.Teachers.Length > 0 && firstYear.Contains(lesson.Attendance[0].Group));
+        var group = lesson.Attendance[0].Group;
+        await using var service = await RunningService.StartAsync(_data.Path);
+        await SubscribeAsync(service, new { url = teacherAddress, teachers = new[] { lesson.Teachers[0] } });
+        await SubscribeAsync(service, new { url = groupAddress, groups = new[] { group } });
+        await SubscribeAsync(service, new { url = otherGroupAddress, groups = new[] { "IA2401" } });
+
+        service.Website.TeachingDates[0] = "01.09.2026 – 20.12.2026";
+        await service.PassAsync(TimeSpan.FromHours(1));
+        await service.WaitForCheckAsync();
+        await RunningService.WaitUntilAsync(() => service.Subscriber.Received.Count == 2);
+        await service.PassAsync(TimeSpan.FromMinutes(5));
+
+        var received = service.Subscriber.Received.ToDictionary(
+            keySelector: received => received.Url.OriginalString,
+            elementSelector: Read);
+        Assert.Equal(expected: [groupAddress, teacherAddress], actual: received.Keys.Order());
+        Assert.All(received.Values, content => Assert.Equal(expected: WebhookEvent.Changed, actual: content.Type));
+        Assert.All(received.Values, content => Assert.Empty(content.Changes));
+        var change = Assert.Single(received[groupAddress].TeachingPeriodChanges);
+        Assert.Equal(expected: group, actual: change.Group);
+        var before = Assert.Single(change.Before);
+        var after = Assert.Single(change.After);
+        Assert.Equal(expected: new(year: 2026, month: 12, day: 14), actual: before.EndInclusive);
+        Assert.Equal(expected: new(year: 2026, month: 12, day: 20), actual: after.EndInclusive);
+        Assert.Contains(received[teacherAddress].TeachingPeriodChanges, other => other.Group == group);
+    }
+
+    [Fact]
+    public async Task AChangeIsAnnouncedOnlyOnceItIsServed()
+    {
+        await using var service = await RunningService.StartAsync(_data.Path);
+        await SubscribeAsync(service);
+        var outbox = service.Services.GetRequiredService<WebhookOutbox>();
+        var served = service.Services.GetRequiredService<CurrentTimetable>()
+            .Get();
+        var change = new TimetableChange(
+            PreviousVersion: served.Version,
+            PreviousChangedAt: served.ChangedAt,
+            Version: "next",
+            ChangedAt: served.ChangedAt + TimeSpan.FromMinutes(1),
+            served.Timetable.Term,
+            IsOtherSemester: true,
+            Lessons: [],
+            TeachingPeriods: []);
+
+        await outbox.AddAsync(change, CancellationToken.None);
+        outbox.Release(served.ChangedAt);
+        await service.PassAsync(TimeSpan.FromMinutes(5));
+        await service.PassAsync(TimeSpan.FromMinutes(5));
+        Assert.Empty(service.Subscriber.Received);
+        Assert.Single(outbox.Pending);
+
+        outbox.Release(change.ChangedAt);
+        await RunningService.WaitUntilAsync(() => service.Subscriber.Received.Count == 1);
+    }
+
+    [Fact]
     public async Task ANewSemesterIsAnnouncedWithoutEveryLesson()
     {
         await using var service = await RunningService.StartAsync(_data.Path);

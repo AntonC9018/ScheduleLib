@@ -117,11 +117,14 @@ The answer has the `secret` of the webhook, which isn't shown again. `GET` lists
 When the timetable changes, the address receives a `POST` with a JSON body. Its `type` is:
 
 - `schedule.changed`: `changes` lists the lessons that were added, removed or modified, each with
-  how it was `before` and is `after`.
+  how it was `before` and is `after`. `teachingPeriodChanges` lists the groups whose semester begins
+  or ends on another day, which moves or removes dates of their weekly lessons.
 - `schedule.replaced`: a new semester began, so ask for the timetable again.
 
 Check that it came from the service: `X-Schedule-Signature` is `sha256=` and the hexadecimal
 HMAC-SHA256, keyed with the secret, of the `X-Schedule-Timestamp` header, a dot and the body.
+
+The new timetable is served before the message goes out, so the receiver can ask for it at once.
 
 Answer with any `2xx` within 10 seconds. Otherwise the delivery is repeated after 1 minute,
 5 minutes, 30 minutes, 2 hours and 12 hours, and then given up. `X-Schedule-Delivery` stays the same

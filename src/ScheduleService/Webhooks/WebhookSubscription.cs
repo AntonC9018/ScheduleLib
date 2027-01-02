@@ -18,9 +18,28 @@ public sealed record WebhookSubscription(
     ImmutableArray<string> Teachers,
     DateTimeOffset CreatedAt)
 {
+    private bool IsForEverything => Groups.IsEmpty && Teachers.IsEmpty;
+
+    public bool Wants(TeachingPeriodChange change)
+    {
+        if (IsForEverything)
+        {
+            return true;
+        }
+        if (Groups.Contains(change.Group))
+        {
+            return true;
+        }
+        if (change.Teachers.Any(Teachers.Contains))
+        {
+            return true;
+        }
+        return false;
+    }
+
     public bool Wants(LessonChange change)
     {
-        if (Groups.IsEmpty && Teachers.IsEmpty)
+        if (IsForEverything)
         {
             return true;
         }

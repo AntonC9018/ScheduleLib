@@ -21,6 +21,9 @@ public sealed record WebhookEvent
 
     /// <summary>Empty when the timetable of another semester took over.</summary>
     public required ImmutableArray<LessonChange> Changes { get; init; }
+
+    /// <summary>Empty when the timetable of another semester took over.</summary>
+    public required ImmutableArray<TeachingPeriodChange> TeachingPeriodChanges { get; init; }
 }
 
 /// <param name="Id">The same each time the delivery is attempted.</param>
@@ -49,23 +52,27 @@ public sealed record WebhookDelivery(
     /// <summary>Null when none of the changes concern the subscription.</summary>
     public static WebhookDelivery? TryCreate(WebhookSubscription subscription, TimetableChange change)
     {
-        var changes = change.Changes?.Where(subscription.Wants)
+        var lessons = change.Lessons.Where(subscription.Wants)
             .ToImmutableArray();
-        if (changes is { IsEmpty: true })
+        var teachingPeriods = change.TeachingPeriods.Where(subscription.Wants)
+            .ToImmutableArray();
+        bool concernsSubscription = change.IsOtherSemester || !lessons.IsEmpty || !teachingPeriods.IsEmpty;
+        if (!concernsSubscription)
         {
             return null;
         }
 
         var content = new WebhookEvent
         {
-            Type = changes is null
+            Type = change.IsOtherSemester
                 ? WebhookEvent.Replaced
                 : WebhookEvent.Changed,
             ChangedAt = change.ChangedAt,
             Version = change.Version,
             PreviousVersion = change.PreviousVersion,
             Term = change.Term,
-            Changes = changes ?? [],
+            Changes = lessons,
+            TeachingPeriodChanges = teachingPeriods,
         };
         var id = IdFor(subscription, change);
         var body = JsonSerializer.Serialize(content, ServiceJson.Options);

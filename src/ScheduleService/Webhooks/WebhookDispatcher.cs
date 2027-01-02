@@ -21,7 +21,7 @@ public sealed partial class WebhookDispatcher(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var addition = outbox.WaitForAdditionAsync(stoppingToken);
+        var release = outbox.WaitForReleaseAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             await SendDueAsync(stoppingToken);
@@ -32,19 +32,19 @@ public sealed partial class WebhookDispatcher(
                 delayUntilNext,
                 time,
                 delayCancellation.Token);
-            await Task.WhenAny(task1: addition, task2: delay);
+            await Task.WhenAny(task1: release, task2: delay);
             await delayCancellation.CancelAsync();
-            if (addition.IsCompleted)
+            if (release.IsCompleted)
             {
-                await addition;
-                addition = outbox.WaitForAdditionAsync(stoppingToken);
+                await release;
+                release = outbox.WaitForReleaseAsync(stoppingToken);
             }
         }
     }
 
     private TimeSpan DelayUntilNext()
     {
-        var pending = outbox.Pending;
+        var pending = outbox.Released;
         if (pending.IsEmpty)
         {
             return MaxDelay;
@@ -61,7 +61,7 @@ public sealed partial class WebhookDispatcher(
     private async Task SendDueAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var dueBySubscription = outbox.Pending
+        var dueBySubscription = outbox.Released
             .Where(delivery => delivery.NextAttemptAt <= now)
             .GroupBy(delivery => delivery.SubscriptionId);
         await Parallel.ForEachAsync(

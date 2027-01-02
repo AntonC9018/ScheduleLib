@@ -112,7 +112,7 @@ public sealed partial class TimetableRefresher(
             timetable);
 
         // The outbox comes first: if the service stops in between, the next start finds the same
-        // change again and the outbox recognizes it.
+        // change again and the outbox recognizes it. Nothing is sent until the change is served.
         if (isNewVersion && previous is not null)
         {
             await outbox.AddAsync(
@@ -135,6 +135,7 @@ public sealed partial class TimetableRefresher(
             Index = new(stored.Timetable),
             ChangedAt = stored.ChangedAt,
         });
+        outbox.Release(stored.ChangedAt);
     }
 
     [LoggerMessage(LogLevel.Information, "Serving the stored timetable {Version} from {ChangedAt}")]

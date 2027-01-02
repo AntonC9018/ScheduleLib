@@ -12,7 +12,8 @@ public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<S
     private const string AllDeliveries = "*.json";
     private readonly string _directory = Path.Combine(options.Value.DataDirectory, "deliveries");
     private readonly ConcurrentDictionary<string, WebhookDelivery> _pending = new();
-    private readonly SemaphoreSlim _added = new(initialCount: 0);
+    private readonly SemaphoreSlim _released = new(initialCount: 0);
+    private long _servedChangeTicks = DateTimeOffset.MinValue.UtcTicks;
 
     /// <summary>The oldest first.</summary>
     public ImmutableArray<WebhookDelivery> Pending
@@ -24,6 +25,19 @@ public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<S
                 .. _pending.Values.OrderBy(delivery => delivery.CreatedAt)
                     .ThenBy(delivery => delivery.Id, StringComparer.Ordinal),
             ];
+        }
+    }
+
+    /// <summary>
+    /// Those whose change is served. A subscriber that asks for the timetable when it receives one of
+    /// the others would get the timetable from before the change.
+    /// </summary>
+    public ImmutableArray<WebhookDelivery> Released
+    {
+        get
+        {
+            long servedChange = Volatile.Read(ref _servedChangeTicks);
+            return [.. Pending.Where(delivery => delivery.CreatedAt.UtcTicks <= servedChange)];
         }
     }
 
@@ -39,6 +53,7 @@ public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<S
         }
     }
 
+    /// <summary>Keeps the deliveries until <see cref="Release"/> says that the change is served.</summary>
     public async Task AddAsync(TimetableChange change, CancellationToken cancellationToken)
     {
         foreach (var subscription in subscriptions.All)
@@ -53,7 +68,13 @@ public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<S
             }
             await SaveAsync(delivery, cancellationToken);
         }
-        _added.Release();
+    }
+
+    /// <param name="changedAt">When the version appeared that is served now.</param>
+    public void Release(DateTimeOffset changedAt)
+    {
+        Volatile.Write(location: ref _servedChangeTicks, value: changedAt.UtcTicks);
+        _released.Release();
     }
 
     public async Task SaveAsync(WebhookDelivery delivery, CancellationToken cancellationToken)
@@ -80,15 +101,15 @@ public sealed class WebhookOutbox(WebhookSubscriptions subscriptions, IOptions<S
         }
     }
 
-    /// <summary>Returns when something was added since the last call.</summary>
-    public async Task WaitForAdditionAsync(CancellationToken cancellationToken)
+    /// <summary>Returns when there was a release since the last call.</summary>
+    public async Task WaitForReleaseAsync(CancellationToken cancellationToken)
     {
-        await _added.WaitAsync(cancellationToken);
+        await _released.WaitAsync(cancellationToken);
     }
 
     public void Dispose()
     {
-        _added.Dispose();
+        _released.Dispose();
     }
 
     private string PathOf(WebhookDelivery delivery) => Path.Combine(_directory, $"{delivery.Id}.json");
