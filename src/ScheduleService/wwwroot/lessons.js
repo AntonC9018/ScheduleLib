@@ -1,3 +1,5 @@
+import { createIcon } from "./icons.js";
+
 const timeZone = "Europe/Chisinau";
 
 const dayNames = {
@@ -17,6 +19,11 @@ const typeNames = {
     prelegere: "curs",
     exam: "examen",
     consultation: "consultație",
+};
+
+const shortParityNames = {
+    oddWeek: "săpt. impară",
+    evenWeek: "săpt. pară",
 };
 
 const parityNames = {
@@ -70,16 +77,24 @@ function createDateSection(day, today, state) {
     const title = capitalize(joinKnown([
         isToday ? "azi" : "",
         describeDate(day.date, { year: undefined }),
-        parityNames[day.weekParity],
     ], ", "));
-    const section = createSection(title, day.lessons, state, isNowOn(day.date));
+    const section = createDaySection({ ...day, title }, state);
     section.classList.toggle("past", day.date < today);
     return section;
 }
 
+function createDaySection(day, state) {
+    const section = createSection(day.title, day.lessons, state, isNowOn(day.date));
+    const parity = shortParityNames[day.weekParity];
+    if (parity !== undefined) {
+        section.querySelector("h2")
+            .append(createElement("small", "", parity));
+    }
+    return section;
+}
+
 export function renderDay(answer, state) {
-    const date = capitalize(describeDate(answer.date));
-    const title = joinKnown([date, parityNames[answer.weekParity]], ", ");
+    const title = capitalize(describeDate(answer.date));
     if (answer.lessons.length === 0) {
         return {
             message: `${title}. ${emptyDays[answer.status]}`,
@@ -88,7 +103,7 @@ export function renderDay(answer, state) {
     }
     return {
         message: "",
-        sections: [createSection(title, answer.lessons, state, isNowOn(answer.date))],
+        sections: [createDaySection({ ...answer, title }, state)],
     };
 }
 
@@ -170,18 +185,35 @@ function createLesson(lesson, state, isHighlighted) {
         time.append(createElement("small", "", shortTime(lesson.end)));
     }
 
-    const type = typeNames[lesson.type];
-    const kind = [type, parityNames[lesson.parity], ...describeAttendance(lesson, state)];
-    const place = [lesson.room, lesson.teachers.join(", ")];
+    // The other views have the date, and with it the week.
+    const parity = state.view === "all" ? parityNames[lesson.parity] : "";
+    const otherTeachers = lesson.teachers.filter(teacher => teacher !== state.teacher);
+    const isForTeacher = state.group === "";
+    const details = createElement("div", "details");
+    addDetail(details, lesson.room, "place");
+    addDetail(details, typeNames[lesson.type]);
+    addDetail(details, parity);
+    addDetail(details, describeAttendance(lesson, state), isForTeacher ? "people" : null);
+    addDetail(details, otherTeachers.join(", "), "person");
     const text = createElement("div");
-    text.append(
-        createElement("div", "course", lesson.course),
-        createElement("div", "details", joinKnown(kind)),
-        createElement("div", "details", joinKnown(place)));
+    text.append(createElement("div", "course", lesson.course), details);
 
     const item = createElement("li", isHighlighted ? "lesson now" : "lesson");
     item.append(time, text);
     return item;
+}
+
+function addDetail(details, text, iconName = null) {
+    if (!text) {
+        return;
+    }
+    if (details.hasChildNodes()) {
+        details.append(" · ");
+    }
+    if (iconName !== null) {
+        details.append(createIcon(iconName));
+    }
+    details.append(text);
 }
 
 /** A group wants to know which part of it attends, and a teacher which groups do. */
@@ -190,7 +222,8 @@ function describeAttendance(lesson, state) {
         ? lesson.attendance.map(part => joinKnown([part.group, describeOptions(part, lesson)], " "))
         : lesson.attendance.filter(part => part.group === state.group)
             .map(part => describeOptions(part, lesson));
-    return [[...new Set(parts)].filter(Boolean).join(", ")];
+    return [...new Set(parts)].filter(Boolean)
+        .join(", ");
 }
 
 function describeOptions(part, lesson) {

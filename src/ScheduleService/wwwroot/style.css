@@ -7,6 +7,7 @@
     --border: light-dark(#d9dee6, #333b47);
     --accent: light-dark(#1d5fbf, #7db2ff);
     --on-accent: light-dark(#ffffff, #0e1726);
+    --header-height: 3.5rem;
 }
 
 * {
@@ -20,40 +21,100 @@
 body {
     max-width: 46rem;
     margin: 0 auto;
-    padding: 1rem;
+    padding: 0 1rem 1rem;
     background: var(--background);
     color: var(--text);
     font: 1rem/1.45 system-ui, sans-serif;
 }
 
-/* The header stays while the days scroll below it. */
-body.list {
+/* One row, so that on a phone the lessons get the rest of the screen. */
+header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
-    flex-direction: column;
-    height: 100dvh;
-    padding-bottom: 0;
+    align-items: center;
+    gap: 0.5rem;
+    height: var(--header-height);
+    background: var(--background);
 }
 
-.list #content {
-    position: relative;
+#chosen {
+    display: flex;
     flex: 1;
-    min-height: 16rem;
-    margin-top: 0.75rem;
-    overflow-y: auto;
-    container-type: size;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+#chosen::after {
+    content: "▾";
+    color: var(--muted);
+}
+
+#name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#view {
+    flex: none;
+}
+
+#subscribe {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+svg {
+    width: 1.4rem;
+    height: 1.4rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+section {
+    scroll-margin-top: var(--header-height);
 }
 
 /* Leaves room below the last day, so that any day can be at the top. */
-.list section:last-child {
-    min-height: calc(100cqh - 8rem);
+#lessons.dates section:last-child {
+    min-height: calc(100dvh - var(--header-height) - 8rem);
 }
 
-.list section h2 {
+section + section {
+    margin-top: 0.5rem;
+}
+
+section h2 {
     position: sticky;
-    top: 0;
+    top: var(--header-height);
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 0.75rem;
     margin: 0;
-    padding: 0.75rem 0 0.5rem;
+    padding: 0.5rem 0;
     background: var(--background);
+}
+
+h2 small {
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 400;
 }
 
 .past .lesson {
@@ -63,7 +124,9 @@ body.list {
 #to-today {
     position: sticky;
     bottom: 0.75rem;
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
     margin: 0.75rem auto;
     border-color: var(--accent);
     background: var(--accent);
@@ -74,24 +137,10 @@ body.list {
     visibility: hidden;
 }
 
-.title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-bottom: 0.75rem;
-}
-
-summary {
-    margin-bottom: 0.5rem;
-    font-weight: 600;
-    cursor: pointer;
-}
-
 h1 {
     margin: 0;
-    font-size: 1.4rem;
+    color: var(--muted);
+    font-size: 1.1rem;
 }
 
 h2 {
@@ -119,12 +168,19 @@ button {
     cursor: pointer;
 }
 
+.icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.75rem;
+}
+
 :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
 
-form {
+.fields {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
     gap: 0.75rem;
@@ -134,7 +190,7 @@ form {
     display: contents;
 }
 
-label {
+.fields label {
     display: grid;
     align-content: end;
     gap: 0.2rem;
@@ -142,23 +198,40 @@ label {
     font-size: 0.85rem;
 }
 
-label select,
-label input {
+.fields select {
     width: 100%;
     color: var(--text);
     font-size: 1rem;
 }
 
-nav,
 #targets,
+#days {
+    margin-top: 0.5rem;
+}
+
 #days {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 1rem;
 }
 
-nav [aria-pressed="true"],
+#targets,
+#days {
+    gap: 0.5rem;
+}
+
+#targets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#targets button {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 0.2rem;
+    font-size: 0.85rem;
+}
+
 #targets [aria-pressed="true"],
 .action {
     border-color: var(--accent);
@@ -184,7 +257,7 @@ nav [aria-pressed="true"],
 
 .lesson {
     display: grid;
-    grid-template-columns: 4.5rem 1fr;
+    grid-template-columns: 3rem 1fr;
     gap: 0.75rem;
     padding: 0.7rem 0.9rem;
     border: 1px solid var(--border);
@@ -215,6 +288,18 @@ nav [aria-pressed="true"],
     font-weight: 600;
 }
 
+#targets svg {
+    width: 1.75rem;
+    height: 1.75rem;
+}
+
+.details svg {
+    width: 1em;
+    height: 1em;
+    margin-right: 0.25em;
+    vertical-align: -0.125em;
+}
+
 .details {
     font-size: 0.92rem;
     overflow-wrap: anywhere;
@@ -237,14 +322,26 @@ dialog h2 {
     margin-top: 0;
 }
 
-dialog label {
-    margin: 1rem 0 0.5rem;
-}
-
-dialog form {
-    display: block;
+#who form {
     margin-top: 1rem;
     text-align: right;
+}
+
+#calendar form {
+    display: flex;
+    align-items: start;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.copied-field {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.copied-field input {
+    flex: 1;
+    min-width: 0;
 }
 
 .action {
@@ -252,6 +349,25 @@ dialog form {
     padding: 0.6rem 1rem;
     border-radius: 0.5rem;
     text-decoration: none;
+}
+
+/* On a phone the dialogs are within reach of the thumb, and the buttons are short. */
+@media (max-width: 40rem) {
+    dialog {
+        width: 100%;
+        max-width: 100%;
+        margin-bottom: 0;
+        border-radius: 0.8rem 0.8rem 0 0;
+    }
+
+    h1,
+    #subscribe span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
 }
 
 #steps {

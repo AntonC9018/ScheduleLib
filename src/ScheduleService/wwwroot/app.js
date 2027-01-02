@@ -7,17 +7,17 @@ import {
     renderExams,
     renderTimetable,
 } from "./lessons.js";
+import { createIcon } from "./icons.js";
 import { openSubscription } from "./subscription.js";
 
 const byId = id => document.getElementById(id);
-const views = [...document.querySelectorAll("nav button")];
 
 const state = loadState();
 const refreshInterval = 60_000;
 let groups = [];
 let lastRequest = 0;
 let todaySection = null;
-const todayVisibility = new IntersectionObserver(offerToday, { root: byId("content") });
+const todayVisibility = new IntersectionObserver(offerToday, { root: document });
 
 async function ask(path) {
     const response = await fetch(path);
@@ -98,15 +98,13 @@ async function update() {
     lastRequest += 1;
     const request = lastRequest;
     saveState(state);
-    for (const button of views) {
-        button.setAttribute("aria-pressed", String(button.dataset.view === state.view));
-    }
-    // The list scrolls by itself, so that the choice stays in reach on a long way from today.
-    document.body.classList.toggle("list", isShown("list"));
+    byId("view").value = state.view;
+    byId("view").hidden = !isChosen();
+    byId("lessons").classList.toggle("dates", isShown("list"));
     byId("to-today").hidden = !isShown("list");
     byId("days").hidden = !isShown("day");
     byId("subscribe").hidden = !isChosen();
-    byId("chosen").textContent = describeChoice();
+    byId("name").textContent = describeChoice();
     if (!isChosen()) {
         show({ message: "Alege grupa sau profesorul." });
         return;
@@ -116,7 +114,7 @@ async function update() {
         const view = await readView();
         if (request === lastRequest) {
             show(view);
-            scrollToToday();
+            scrollToStart();
         }
     } catch (error) {
         if (request === lastRequest) {
@@ -135,7 +133,7 @@ function isShown(view) {
 
 function describeChoice() {
     if (!isChosen()) {
-        return "Alege grupa sau profesorul";
+        return "Alege grupa";
     }
     return [state.group, state.teacher, ...state.options.map(nameOption)].filter(Boolean)
         .join(" · ");
@@ -171,16 +169,27 @@ function show({ message, sections = [], today = null, date = null }) {
     }
 }
 
-function scrollToToday() {
-    if (todaySection !== null) {
-        byId("content").scrollTop = todaySection.offsetTop;
+function scrollToStart() {
+    if (todaySection === null) {
+        window.scrollTo(0, 0);
+    } else {
+        todaySection.scrollIntoView();
+    }
+}
+
+/** A phone confirms each choice in its own list, while arrow keys go through all values. */
+function closeWhenChosen() {
+    const isConfirmed = matchMedia("(pointer: coarse)").matches;
+    const hasChoices = byId("choices").childElementCount > 0;
+    if (isConfirmed && isChosen() && !hasChoices) {
+        byId("who").close();
     }
 }
 
 function offerToday([entry]) {
-    const isAbove = entry.boundingClientRect.top < entry.rootBounds.top;
+    const isAbove = entry.boundingClientRect.top < 0;
     byId("to-today").classList.toggle("needless", entry.isIntersecting);
-    byId("to-today").textContent = isAbove ? "↑ Azi" : "↓ Azi";
+    byId("to-today").replaceChildren(createIcon(isAbove ? "up" : "down"), "Azi");
 }
 
 function moveDate(days) {
@@ -201,6 +210,7 @@ function listen() {
         state.teacher = "";
         byId("teacher").value = "";
         renderChoices();
+        closeWhenChosen();
         update();
     });
     byId("teacher").addEventListener("change", event => {
@@ -209,14 +219,14 @@ function listen() {
         state.options = [];
         byId("group").value = "";
         renderChoices();
+        closeWhenChosen();
         update();
     });
-    for (const button of views) {
-        button.addEventListener("click", () => {
-            state.view = button.dataset.view;
-            update();
-        });
-    }
+    byId("chosen").addEventListener("click", () => byId("who").showModal());
+    byId("view").addEventListener("change", event => {
+        state.view = event.target.value;
+        update();
+    });
     byId("previous").addEventListener("click", () => moveDate(-1));
     byId("next").addEventListener("click", () => moveDate(1));
     byId("today").addEventListener("click", () => {
@@ -227,7 +237,7 @@ function listen() {
         state.date = event.target.value || null;
         update();
     });
-    byId("to-today").addEventListener("click", scrollToToday);
+    byId("to-today").addEventListener("click", scrollToStart);
     byId("subscribe").addEventListener("click", () => {
         openSubscription(new URL(createUrl("api/v1/calendar.ics", state), document.baseURI).href);
     });
@@ -254,8 +264,10 @@ async function start() {
     }
     byId("group").value = state.group;
     byId("teacher").value = state.teacher;
-    byId("who").open = !isChosen();
     renderChoices();
+    if (!isChosen()) {
+        byId("who").showModal();
+    }
     await update();
 }
 

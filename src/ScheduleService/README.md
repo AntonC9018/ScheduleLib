@@ -39,9 +39,10 @@ Without Docker: `dotnet run --project src/ScheduleService`.
 
 `/` shows the timetable of a group or a teacher, in Romanian: a list of all days that opens at
 today, one day, the whole timetable, or the exams. What is on now is marked. Students leave out the
-optional subjects they don't take. The choice is in the address, so it can be bookmarked and shared,
-and the browser remembers it. A chosen day is only in the address, so the next visit opens the
-current one. The page follows the time while it is open.
+optional subjects they don't take. The header is one row, so that the lessons fill a phone's screen:
+a tap on the name of the group or the teacher opens the choice. The choice is in the address, so it
+can be bookmarked and shared, and the browser remembers it. A chosen day is only in the address, so
+the next visit opens the current one. The page follows the time while it is open.
 
 **Adaugă în calendar** gives the steps for subscribing on an iPhone, Android, a Mac, or in Google
 Calendar or Outlook. They open `webcal:` addresses, which some applications try over plain HTTP

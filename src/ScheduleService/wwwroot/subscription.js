@@ -1,3 +1,5 @@
+import { createIcon } from "./icons.js";
+
 const byId = id => document.getElementById(id);
 
 /** Most applications know this scheme as a calendar to subscribe to, not a file to import. */
@@ -7,7 +9,8 @@ const everyFewHours = "Calendarul caută singur schimbări la fiecare câteva or
 
 const targets = [
     {
-        name: "iPhone sau iPad",
+        name: "iPhone, iPad",
+        icon: "tablet-phone",
         isHere: /iPhone|iPad/,
         steps: [
             "Apasă butonul de mai jos.",
@@ -21,6 +24,7 @@ const targets = [
     },
     {
         name: "Android",
+        icon: "phone",
         isHere: /Android/,
         steps: [
             "Google Calendar poate fi abonat doar de pe un calculator. Dacă ai unul la îndemână, "
@@ -35,6 +39,7 @@ const targets = [
     },
     {
         name: "Google Calendar",
+        icon: "browser",
         isHere: /Windows|Linux|CrOS/,
         steps: [
             "Deschide această pagină pe un calculator. Pe telefon, Google nu permite abonarea.",
@@ -50,6 +55,7 @@ const targets = [
     },
     {
         name: "Mac",
+        icon: "laptop",
         isHere: /Macintosh/,
         steps: [
             "Apasă butonul de mai jos și alege „Subscribe” (abonare).",
@@ -62,6 +68,7 @@ const targets = [
     },
     {
         name: "Outlook",
+        icon: "mail",
         steps: [
             "Copiază linkul de mai jos.",
             "Deschide Outlook.com și intră în „Calendar”.",
@@ -74,6 +81,7 @@ const targets = [
     },
     {
         name: "Altă aplicație",
+        icon: "link",
         steps: [
             "Copiază linkul de mai jos.",
             "În aplicație caută abonarea la un calendar după link (ICS, iCal sau webcal) și lipește-l.",
@@ -86,7 +94,7 @@ const targets = [
 /** @param url The address of the calendar. */
 export function openSubscription(url) {
     byId("calendar-url").value = url;
-    byId("copy").textContent = "Copiază linkul";
+    showCopied({ icon: "copy", text: "" });
     const target = targets.find(({ isHere }) => isHere?.test(navigator.userAgent)) ?? targets.at(-1);
     showTarget(target, url);
     byId("calendar").showModal();
@@ -95,6 +103,7 @@ export function openSubscription(url) {
 function showTarget(shown, url) {
     byId("targets").replaceChildren(...targets.map(target => {
         const button = createElement("button", target.name);
+        button.prepend(createIcon(target.icon));
         button.type = "button";
         button.setAttribute("aria-pressed", String(target === shown));
         button.addEventListener("click", () => showTarget(target, url));
@@ -114,6 +123,11 @@ function showTarget(shown, url) {
     }
 }
 
+function showCopied({ icon, text }) {
+    byId("copy").replaceChildren(createIcon(icon));
+    byId("copied").textContent = text;
+}
+
 function createElement(name, text) {
     const element = document.createElement(name);
     element.textContent = text;
@@ -125,9 +139,9 @@ byId("copy").addEventListener("click", async () => {
     field.select();
     try {
         await navigator.clipboard.writeText(field.value);
-        byId("copy").textContent = "Copiat";
+        showCopied({ icon: "done", text: "copiat" });
     } catch {
         // Browsers let only pages with HTTPS copy, but the link is selected.
-        byId("copy").textContent = "Linkul este selectat, copiază-l";
+        showCopied({ icon: "copy", text: "este selectat, copiază-l" });
     }
 });
