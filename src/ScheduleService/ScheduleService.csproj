@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+    <PropertyGroup>
+        <InvariantGlobalization>false</InvariantGlobalization>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Remove="Tests/**/*.cs" />
+        <Content Remove="Tests/**" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="ScheduleService.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Features\FmiScheduleUpdates\FmiScheduleUpdates.csproj" />
+        <ProjectReference Include="..\ScheduleLib\ScheduleLib.Dates\ScheduleLib.Dates.csproj" />
+        <ProjectReference Include="..\ScheduleLib\ScheduleLib.Generator.Ics\ScheduleLib.Generator.Ics.csproj" />
+    </ItemGroup>
+</Project>
