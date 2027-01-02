@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using FmiWebsiteInterop;
 using ScheduleLib;
 using ScheduleLib.Builders;
 using ScheduleLib.Import.Pdf;
@@ -37,7 +38,10 @@ public static class FmiScheduleImporter
         CancellationToken cancellationToken)
     {
         var start = update.PeriodStart;
-        var cells = ReadCells(update, cancellationToken);
+        var cells = ReadCells(
+            update.Downloads,
+            start,
+            cancellationToken);
         if (cells.Count == 0)
         {
             throw new FmiScheduleHasNoCellsException();
@@ -57,6 +61,7 @@ public static class FmiScheduleImporter
             context,
             cells,
             cohorts.Add);
+        AddGroups();
         var dated = new DatedLessonImporter(context);
         foreach (var source in update.DatedSources)
         {
@@ -87,15 +92,30 @@ public static class FmiScheduleImporter
             DatedLessons = dated.Lessons,
             Unread = dated.Unread,
         };
+
+        void AddGroups()
+        {
+            var groups = ReadCells(
+                    update.GroupSources,
+                    start,
+                    cancellationToken)
+                .SelectMany(cell => cell.Groups)
+                .Distinct();
+            foreach (var group in groups)
+            {
+                _ = context.Schedule.Group(group);
+            }
+        }
     }
 
     private static List<PdfScheduleCell> ReadCells(
-        ScheduleUpdate update,
+        IReadOnlyList<FmiScheduleDownload> downloads,
+        DateOnly periodStart,
         CancellationToken cancellationToken)
     {
-        var parityRepairs = Config.PdfParityRepairsForPeriod(update.PeriodStart);
+        var parityRepairs = Config.PdfParityRepairsForPeriod(periodStart);
         var cells = new List<PdfScheduleCell>();
-        foreach (var source in update.Downloads)
+        foreach (var source in downloads)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var pdf = new MemoryStream(source.Content, writable: false);

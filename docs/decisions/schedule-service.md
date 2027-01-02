@@ -34,7 +34,8 @@ much more often than the timetable changes.
   follow redirects.
 - **The website says when its timetables apply.** The page prints the dates of every file. They
   decide which files are read and when lessons and exams take place. When the page has two
-  semesters, the earlier one is used until it ends.
+  semesters, the earlier one is used until it ends. Of a year whose file is of the other semester,
+  only the groups are taken, so they keep their exams.
 - **Lessons keep their ids.** A new version takes the ids of the lessons that it has in common with
   the one before. Unchanged lessons are matched first. The others are matched by course, type and
   who attends, those with the fewest differences first. Only a new lesson gets a new id, made from

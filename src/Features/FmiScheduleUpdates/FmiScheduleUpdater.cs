@@ -34,6 +34,12 @@ public sealed record ScheduleUpdate(
     /// stop the import.
     /// </summary>
     public IReadOnlyList<DatedSource> DatedSources { get; init; } = [];
+
+    /// <summary>
+    /// The weekly PDFs of the other semester. Only their groups are taken, because those have exams
+    /// whichever semester their own PDF is of.
+    /// </summary>
+    public IReadOnlyList<FmiScheduleDownload> GroupSources { get; init; } = [];
 }
 
 public sealed record ScheduleUpdateResult(bool Updated, DateOnly PeriodStart);

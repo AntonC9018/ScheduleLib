@@ -23,6 +23,10 @@ public sealed record TimetableSources
 {
     public required SourceSelection Selection { get; init; }
     public required ImmutableArray<FmiScheduleDownload> Lessons { get; init; }
+
+    /// <inheritdoc cref="SourceSelection.LessonsOfOtherSemester"/>
+    public required ImmutableArray<FmiScheduleDownload> LessonsOfOtherSemester { get; init; }
+
     public required ImmutableArray<DatedSource> DatedSources { get; init; }
     public required ImmutableArray<SourceFile> Files { get; init; }
 
@@ -66,7 +70,11 @@ public sealed partial class SourceFiles(
     public async Task<TimetableSources> DownloadAllAsync(SourceSelection selection, CancellationToken cancellationToken)
     {
         var lessons = await website.DownloadLessonsAsync(selection.Lessons, cancellationToken);
-        var files = lessons.Select(download => SourceFile.Of(download.Link.Url, download.Content))
+        var lessonsOfOtherSemester = await website.DownloadLessonsAsync(
+            selection.LessonsOfOtherSemester,
+            cancellationToken);
+        var files = lessons.Concat(lessonsOfOtherSemester)
+            .Select(download => SourceFile.Of(download.Link.Url, download.Content))
             .ToList();
         var datedSources = new List<DatedSource>();
         var problems = new List<string>();
@@ -90,6 +98,7 @@ public sealed partial class SourceFiles(
         {
             Selection = selection,
             Lessons = [.. lessons],
+            LessonsOfOtherSemester = [.. lessonsOfOtherSemester],
             DatedSources = [.. datedSources],
             Files = [.. files],
             Problems = [.. problems],

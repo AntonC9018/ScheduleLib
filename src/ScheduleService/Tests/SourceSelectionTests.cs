@@ -78,6 +78,7 @@ public sealed class SourceSelectionTests
 
         Assert.Equal(expected: new Term(2026, Semester.Sem1), actual: selection.Term);
         Assert.Equal(expected: [2, 3], actual: YearsOf(selection));
+        Assert.Equal(expected: [1], actual: selection.LessonsOfOtherSemester.Select(link => link.Year));
     }
 
     [Fact]
@@ -92,6 +93,19 @@ public sealed class SourceSelectionTests
         Assert.Equal(expected: new Term(2026, Semester.Sem2), actual: selection.Term);
         Assert.Equal(expected: Spring.Start, actual: selection.PeriodStart);
         Assert.Equal(expected: [1, 3], actual: YearsOf(selection));
+    }
+
+    [Fact]
+    public void LessonsOfAnotherStudyYearAreLeftOut()
+    {
+        var selection = Select(
+            new(2026, 10, 1),
+            Autumn,
+            Autumn,
+            new(new(2025, 9, 1), new(2025, 12, 14)));
+
+        Assert.Equal(expected: [1, 2], actual: YearsOf(selection));
+        Assert.Empty(selection.LessonsOfOtherSemester);
     }
 
     [Fact]

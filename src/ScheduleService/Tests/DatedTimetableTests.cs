@@ -89,6 +89,24 @@ public sealed class DatedTimetableTests : IDisposable
     }
 
     [Fact]
+    public async Task ExamsStayWhenTheNextSemesterOfAYearIsPublished()
+    {
+        var website = CreateWebsite();
+        website.TeachingDates[2] = "18.01.2027 – 30.04.2027";
+        await using var service = new RunningService(_data.Path, website);
+        _ = service.Client;
+        await service.WaitForCheckAsync();
+
+        var status = await service.GetAsync<StatusAnswer>("/api/v1/status");
+        var week = await service.GetAsync<LessonsAnswer>("/api/v1/lessons?group=I2401");
+        var exams = await service.GetAsync<LessonsAnswer>("/api/v1/exams?group=I2401");
+
+        Assert.Empty(status.Problems);
+        Assert.Empty(week.Lessons);
+        Assert.NotEmpty(exams.Lessons);
+    }
+
+    [Fact]
     public async Task FilesThatCannotBeReadDoNotTakeTheWeeklyLessons()
     {
         var website = CreateWebsite();

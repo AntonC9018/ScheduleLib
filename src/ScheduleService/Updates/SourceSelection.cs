@@ -20,6 +20,12 @@ public sealed record SourceSelection
     public required ImmutableArray<FmiScheduleLink> Lessons { get; init; }
 
     /// <summary>
+    /// The weekly timetables of the other semester of the study year. Their groups have the same exams
+    /// as if their timetable was of this semester.
+    /// </summary>
+    public required ImmutableArray<FmiScheduleLink> LessonsOfOtherSemester { get; init; }
+
+    /// <summary>
     /// The timetables with dates, of the whole study year. Those of the other semester are true as
     /// long as they are published.
     /// </summary>
@@ -78,6 +84,11 @@ public sealed record SourceSelection
             Term = selected.Term,
             PeriodStart = selected.Start,
             Lessons = [.. page.Lessons.Where(link => IsInSelectedTerm(link.TeachingDates))],
+            LessonsOfOtherSemester =
+            [
+                .. page.Lessons.Where(link => !IsInSelectedTerm(link.TeachingDates))
+                    .Where(link => IsInSelectedYear(link.TeachingDates)),
+            ],
             PartTimeLessons = [.. page.PartTimeLessons.Where(link => IsInSelectedYear(link.Dates))],
             Exams = [.. page.Exams.Where(link => IsInSelectedYear(link.Dates))],
         };

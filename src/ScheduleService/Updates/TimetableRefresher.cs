@@ -72,6 +72,7 @@ public sealed partial class TimetableRefresher(
                 Sources: [])
             {
                 DatedSources = sources.DatedSources,
+                GroupSources = sources.LessonsOfOtherSemester,
             },
             strict: false,
             cancellationToken);
