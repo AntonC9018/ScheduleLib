@@ -7,15 +7,16 @@ public sealed class ImplicitSplitCacheHashTests
     [Fact]
     public void CacheHashIgnoresTheOrderOfCourses()
     {
-        var hash = HashCourses(
-            ("A", Specialization.DJ),
-            ("B", Specialization.UI));
-        var reordered = HashCourses(
-            ("B", Specialization.UI),
-            ("A", Specialization.DJ));
+        var games = new SpecializationCourse("A", Specialization.DJ);
+        var design = new SpecializationCourse("B", Specialization.UI);
+        var hash = HashCourses(games, design);
+        var reordered = HashCourses(design, games);
         var changed = HashCourses(
-            ("A", Specialization.GA2D),
-            ("B", Specialization.UI));
+            games with
+            {
+                Specialization = Specialization.GA2D,
+            },
+            design);
 
         Assert.Equal(expected: hash, actual: reordered);
         Assert.NotEqual(expected: hash, actual: changed);
@@ -24,9 +25,10 @@ public sealed class ImplicitSplitCacheHashTests
     [Fact]
     public void CacheHashDependsOnTheOrderOfBlocsOfDifferentScopes()
     {
-        Assert.NotEqual(
-            expected: HashBlocs("Humanities", "Design"),
-            actual: HashBlocs("Design", "Humanities"));
+        var hash = HashBlocs("Humanities", "Design");
+        var reordered = HashBlocs("Design", "Humanities");
+
+        Assert.NotEqual(expected: hash, actual: reordered);
     }
 
     [Fact]
@@ -44,7 +46,9 @@ public sealed class ImplicitSplitCacheHashTests
         return hasher.ToHexString();
     }
 
-    private static string HashCourses(params (string Course, Specialization Specialization)[] courses)
+    private readonly record struct SpecializationCourse(string Course, Specialization Specialization);
+
+    private static string HashCourses(params SpecializationCourse[] courses)
     {
         var builder = new ImplicitSplitConfigBuilder();
         builder.Scope(scope =>

@@ -59,10 +59,11 @@ public sealed partial class GeneratePdfsForGroupsAndTeachersTaskHandler
 
                 foreach (var (combination, fileName) in partitionInfoByGroup[g.Id].NameCombinations(g.Item.Name))
                 {
+                    var filter = combination.ToGroupFilter(g.Id);
                     GenerateGroupPdf(
                         g,
                         $"{fileName}.pdf",
-                        combination.ToGroupFilter(g.Id));
+                        filter);
                 }
             }
 

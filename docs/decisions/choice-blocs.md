@@ -6,8 +6,9 @@
 ## Problem
 
 A student of the third year picks one subject from each of three packages. The model had one
-`Alternative` and one `Specialization` per lesson, each a single axis. Subjects of different packages
-therefore excluded each other, or were bundled into tracks that the study plan doesn't have.
+`Alternative` and one `Specialization` per lesson, each a single axis. Subjects of different
+packages therefore excluded each other, or were bundled into tracks that the study plan doesn't
+have.
 
 ## Decision
 
@@ -24,8 +25,8 @@ says who attends.
 
 ## Consequences
 
-- A group has a student schedule for every combination of its packages, so third-year groups get more
-  of them than before.
+- A group has a student schedule for every combination of its packages, so third-year groups get
+  more of them than before.
 - Lessons of different blocs in one slot are a real conflict for the students who take both, and
   overlap validation reports it. Known ones are in the allowlist.
 - A subject that no bloc declares is shared by the whole group. When a timetable introduces or

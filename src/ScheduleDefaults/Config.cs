@@ -218,7 +218,12 @@ public static class Config
                 new("Cult. comun."));
             x.ChoiceBloc("Disciplină umanistică", b =>
             {
-                b.Option("Antreprenoriat inovativ", "Antrepren.");
+                // The full names are here too, because a source with cohorts assigns no alternative by them.
+                b.Option(
+                    "Antreprenoriat inovativ",
+                    "Antrepren.",
+                    "Antreprenoriat inovativ",
+                    "Disciplină umanistică opțională: Antreprenoriat inovativ");
                 b.Option("Psihologie");
                 b.Option("Cult. comun.");
                 b.Option("Integrare Europeană", "Integrare Europeană");

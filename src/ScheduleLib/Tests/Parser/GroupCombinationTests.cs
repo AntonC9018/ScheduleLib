@@ -617,8 +617,10 @@ public sealed class GroupCombinationTests
 
         var shared = lessons.EnumerateArray()
             .Single(e => e.GetProperty("Alternative").ValueKind == JsonValueKind.Null);
-        Assert.Equal(expected: JsonValueKind.Null, actual: shared.GetProperty("SubGroup").ValueKind);
-        Assert.Equal(expected: JsonValueKind.Null, actual: shared.GetProperty("Specialization").ValueKind);
+        var sharedSubGroup = shared.GetProperty("SubGroup");
+        var sharedSpecialization = shared.GetProperty("Specialization");
+        Assert.Equal(expected: JsonValueKind.Null, actual: sharedSubGroup.ValueKind);
+        Assert.Equal(expected: JsonValueKind.Null, actual: sharedSpecialization.ValueKind);
 
         // Legacy caches omit Alternative entirely; they still load as All.
         var node = JsonNode.Parse(json)!;

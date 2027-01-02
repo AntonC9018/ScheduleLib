@@ -176,9 +176,68 @@ public sealed class ChoiceBlocTests
 
         void AttendsThreeLessons(GroupCombination combination)
         {
-            var filter = combination.ToGroupFilter(GroupOf(schedule));
-            Assert.Equal(expected: 3, actual: AttendedBy(schedule, filter).Length);
+            var group = GroupOf(schedule);
+            var filter = combination.ToGroupFilter(group);
+            var attended = AttendedBy(schedule, filter);
+            Assert.Equal(expected: 3, actual: attended.Length);
         }
+    }
+
+    [Fact]
+    public void DeclaredOptionWithoutLessonsExcludesTheOthersOfItsBloc()
+    {
+        var config = ThirdYear(scope => scope.ChoiceBloc("Bloc 1", bloc =>
+        {
+            bloc.Option(Mobile, Mobile);
+            bloc.Option(Audio, Audio);
+            bloc.Option(Networks, Networks);
+        }));
+        var schedule = Build(
+            config,
+            Mobile,
+            Audio,
+            "Shared");
+
+        Assert.Equal(expected: ["Shared"], actual: Attended(schedule, Networks));
+    }
+
+    [Fact]
+    public void FilterOfSeveralGroupsNeedsOneThatAttends()
+    {
+        // "Sound" is for the other specialization of the first group and for the other option of
+        // the second one.
+        const string secondGroup = "I2401";
+        var config = new ImplicitSplitConfigBuilder();
+        config.Scope(scope =>
+        {
+            scope.Faculty = new("I");
+            scope.ChoiceBloc("Bloc", bloc =>
+            {
+                bloc.Option("Sound", "Sound");
+                bloc.Option("Graphics", "Graphics");
+            });
+        });
+        var builder = CreateBuilder(config.Build());
+        AddLessons(
+            builder,
+            [
+                new(CourseName: "Web", Specialization: "Dev"),
+                new(CourseName: "Sound", Specialization: "Games"),
+                new("Graphics"),
+            ]);
+        foreach (var model in builder.WeeklyLessons.List.Skip(1))
+        {
+            model.Base.Group.Groups[1] = builder.Group(secondGroup);
+        }
+        var schedule = builder.Build();
+        var filter = new GroupFilter
+        {
+            OneOfGroupIds = [.. schedule.EnumerateGroups().Select(group => group.Id)],
+            Specializations = [new("Dev")],
+            Alternatives = [new("Graphics")],
+        };
+
+        Assert.Equal(expected: ["Graphics", "Web"], actual: AttendedBy(schedule, filter));
     }
 
     [Fact]
@@ -260,7 +319,8 @@ public sealed class ChoiceBlocTests
         Assert.Contains(
             schedule.EnumerateAllLessons(),
             accessor => accessor.Lesson.Specialization == new Specialization("Dev"));
-        Assert.Equal(expected: 4, actual: AttendedBy(schedule, developers).Length);
+        var attended = AttendedBy(schedule, developers);
+        Assert.Equal(expected: 4, actual: attended.Length);
     }
 
     [Theory]
@@ -293,11 +353,11 @@ public sealed class ChoiceBlocTests
     }
 
     [Theory]
-    [InlineData("bloc", "Bloc 1", "Other", "Other")]
-    [InlineData("option", "Bloc 3", Mobile, "Other")]
-    [InlineData("course", "Bloc 3", "Other", Mobile)]
+    [InlineData(ChoiceBlocAmbiguityKind.Bloc, "Bloc 1", "Other", "Other")]
+    [InlineData(ChoiceBlocAmbiguityKind.Option, "Bloc 3", Mobile, "Other")]
+    [InlineData(ChoiceBlocAmbiguityKind.Course, "Bloc 3", "Other", Mobile)]
     public void RepeatedDeclarationIsAmbiguous(
-        string kind,
+        ChoiceBlocAmbiguityKind kind,
         string bloc,
         string option,
         string course)
@@ -325,7 +385,7 @@ public sealed class ChoiceBlocTests
 
         var error = Assert.Throws<AmbiguousChoiceBlocException>(() => BuildAliased(config));
 
-        Assert.Equal(expected: "course", actual: error.Kind);
+        Assert.Equal(expected: ChoiceBlocAmbiguityKind.Course, actual: error.Kind);
         Assert.Equal(expected: Mobile, actual: error.Value);
     }
 
@@ -341,8 +401,10 @@ public sealed class ChoiceBlocTests
 
         var schedule = BuildAliased(config);
 
-        var bloc = Assert.Single(schedule.Get(GroupOf(schedule)).ChoiceBlocs);
-        Assert.Single(Assert.Single(bloc.Options).Courses);
+        var group = schedule.Get(GroupOf(schedule));
+        var bloc = Assert.Single(group.ChoiceBlocs);
+        var option = Assert.Single(bloc.Options);
+        Assert.Single(option.Courses);
     }
 
     [Fact]
@@ -353,13 +415,14 @@ public sealed class ChoiceBlocTests
             .Select(x => x.FileName);
 
         Assert.Equal(
+            expected:
             [
                 $"{Group}_{Audio}-{VirtualReality}",
                 $"{Group}_{Audio}-{Networks}",
                 $"{Group}_{Mobile}-{VirtualReality}",
                 $"{Group}_{Mobile}-{Networks}",
             ],
-            names);
+            actual: names);
     }
 
     [Fact]
@@ -368,18 +431,20 @@ public sealed class ChoiceBlocTests
         var config = ThirdYear(scope => scope.ChoiceBloc("Bloc 1", bloc =>
         {
             bloc.Option("UI/UX", Mobile);
-            bloc.Option("UI-UX", Audio);
+            bloc.Option("UI:UX", Audio);
         }));
-        var info = PartitionInfoOf(Build(config, Mobile, Audio));
+        var schedule = Build(config, Mobile, Audio);
+        var info = PartitionInfoOf(schedule);
 
         var error = Assert.Throws<DuplicateCombinationFileNameException>(() => info.NameCombinations(Group));
 
-        Assert.Equal($"{Group}_UI-UX", error.FileName);
+        Assert.Equal(expected: $"{Group}_UI-UX", actual: error.FileName);
     }
 
     private static GroupPartitionInfo PartitionInfoOf(Schedule schedule)
     {
-        return schedule.GetGroupPartitionInfo(registry: null)[GroupOf(schedule)];
+        var group = GroupOf(schedule);
+        return schedule.GetGroupPartitionInfo(registry: null)[group];
     }
 
     private static Schedule BuildAliased(ImplicitSplitConfig config)
@@ -407,10 +472,35 @@ public sealed class ChoiceBlocTests
         ScheduleSerializer.AddToBuilder(builder, model);
         var restored = builder.Build();
 
+        var attended = Attended(schedule, Audio, VirtualReality);
+        var attendedRestored = Attended(restored, Audio, VirtualReality);
+        Assert.Equal(expected: attended, actual: attendedRestored);
+        var open = OpenChoicesOf(restored);
+        Assert.Equal(expected: ["Bloc 1", "Bloc 2"], actual: open.Select(choice => choice.Name));
+    }
+
+    [Theory]
+    [InlineData("Antrepren.")]
+    [InlineData("Antreprenoriat inovativ")]
+    [InlineData("Disciplină umanistică opțională: Antreprenoriat inovativ")]
+    public void EveryNameOfTheHumanisticCourseIsOneOption(string course)
+    {
+        var builder = CreateBuilder(ScheduleDefaults.Config.ImplicitSplitConfig);
+        foreach (var name in new[] { course, "Integrare Europeană" })
+        {
+            var lesson = builder.RegularLesson();
+            lesson.Course(builder.Course(name));
+            lesson.Group(builder.Group("IA2501"));
+            lesson.DayOfWeek(DayOfWeek.Monday);
+            lesson.TimeSlot(new(0));
+        }
+        var schedule = builder.Build();
+
+        var open = Assert.Single(OpenChoicesOf(schedule));
+
         Assert.Equal(
-            expected: Attended(schedule, Audio, VirtualReality),
-            actual: Attended(restored, Audio, VirtualReality));
-        Assert.Equal(expected: ["Bloc 1", "Bloc 2"], actual: OpenChoicesOf(restored).Select(choice => choice.Name));
+            expected: ["Antreprenoriat inovativ", "Integrare Europeană"],
+            actual: open.Options.Select(option => option.Value));
     }
 
     [Fact]

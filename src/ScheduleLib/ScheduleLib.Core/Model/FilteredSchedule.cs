@@ -333,7 +333,11 @@ public static class FilterHelper
                     {
                         return true;
                     }
-                    return groupIds.Contains(groupId);
+                    if (groupIds.Contains(groupId))
+                    {
+                        return true;
+                    }
+                    return false;
                 }
 
                 // The effective value of a partition depends on the group. A filter that spans
@@ -344,9 +348,13 @@ public static class FilterHelper
                     {
                         return true;
                     }
-                    return l.Lesson.Groups
+                    if (l.Lesson.Groups
                         .Where(IsFilteredGroup)
-                        .Any(includes);
+                        .Any(includes))
+                    {
+                        return true;
+                    }
+                    return false;
                 }
 
                 bool PassesSubGroupFilter()
@@ -359,10 +367,16 @@ public static class FilterHelper
                     {
                         return true;
                     }
-                    return selected.Contains(l.Lesson.SubGroup);
+                    if (selected.Contains(l.Lesson.SubGroup))
+                    {
+                        return true;
+                    }
+                    return false;
                 }
 
-                bool PassesSpecializationFilter()
+                // A group with fewer than two observed specializations treats every
+                // annotation as shared.
+                bool PassesSpecializationFilter(GroupId groupId)
                 {
                     if (groupFilter.Specializations is not { } selected)
                     {
@@ -372,36 +386,49 @@ public static class FilterHelper
                     {
                         return true;
                     }
-
-                    // A group with fewer than two observed specializations treats every
-                    // annotation as shared.
-                    bool IncludesSpecialization(GroupId groupId)
+                    var specialization = openChoices.Value.SpecializationOf(groupId, l.Lesson);
+                    if (specialization == Specialization.All)
                     {
-                        var specialization = openChoices.Value.SpecializationOf(groupId, l.Lesson);
-                        if (specialization == Specialization.All)
-                        {
-                            return true;
-                        }
-                        if (specializationCounts.Value.GetValueOrDefault(groupId) < 2)
-                        {
-                            return true;
-                        }
-                        return selected.Contains(specialization);
+                        return true;
                     }
-
-                    return PassesForAnyGroup(IncludesSpecialization);
+                    if (specializationCounts.Value.GetValueOrDefault(groupId) < 2)
+                    {
+                        return true;
+                    }
+                    if (selected.Contains(specialization))
+                    {
+                        return true;
+                    }
+                    return false;
                 }
 
-                bool PassesChoiceFilter()
+                bool PassesChoiceFilter(GroupId groupId)
                 {
                     if (groupFilter.Alternatives is null)
                     {
                         return true;
                     }
-                    return PassesForAnyGroup(groupId => openChoices.Value.Includes(
-                        groupId,
-                        l.Lesson,
-                        selectedOptions));
+                    if (openChoices.Value.Includes(
+                            groupId,
+                            l.Lesson,
+                            selectedOptions))
+                    {
+                        return true;
+                    }
+                    return false;
+                }
+
+                bool IsAttendedByGroup(GroupId groupId)
+                {
+                    if (!PassesSpecializationFilter(groupId))
+                    {
+                        return false;
+                    }
+                    if (!PassesChoiceFilter(groupId))
+                    {
+                        return false;
+                    }
+                    return true;
                 }
 
                 bool PassesPartitionFilters()
@@ -410,11 +437,11 @@ public static class FilterHelper
                     {
                         return false;
                     }
-                    if (!PassesSpecializationFilter())
+                    if (!PassesForAnyGroup(IsAttendedByGroup))
                     {
                         return false;
                     }
-                    return PassesChoiceFilter();
+                    return true;
                 }
 
                 bool PassesGroupFilter()

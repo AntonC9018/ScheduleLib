@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -40,7 +41,8 @@ public sealed class ScheduleLoaderSerializationTests
         }
         var cached = await loader.Load(CreateContext(), CancellationToken.None);
         Assert.Equal(expected: 1, actual: component.ApplyCount);
-        Assert.Equal(expected: "Imported course", actual: Assert.Single(cached.Courses).FullName);
+        var cachedCourse = Assert.Single(cached.Courses);
+        Assert.Equal(expected: "Imported course", actual: cachedCourse.FullName);
         Assert.Equal(expected: first, actual: await File.ReadAllBytesAsync(CalculateSchedulePath(temp)));
 
         switch (change)
@@ -101,7 +103,8 @@ public sealed class ScheduleLoaderSerializationTests
         }
         var rebuilt = await loader.Load(CreateContext(), CancellationToken.None);
         Assert.Equal(expected: 2, actual: component.ApplyCount);
-        Assert.Equal(expected: "Imported course", actual: Assert.Single(rebuilt.Courses).FullName);
+        var rebuiltCourse = Assert.Single(rebuilt.Courses);
+        Assert.Equal(expected: "Imported course", actual: rebuiltCourse.FullName);
         await loader.Load(CreateContext(), CancellationToken.None);
         Assert.Equal(expected: 2, actual: component.ApplyCount);
 
@@ -128,12 +131,25 @@ public sealed class ScheduleLoaderSerializationTests
         Assert.Equal(expected: "IA2402", actual: group.Name);
         Assert.Equal(expected: Language.Ru, actual: group.Language);
         Assert.Equal(expected: new Specialty("Synthetic specialty"), actual: group.Specialty);
+        Assert.Equal(expected: 2, actual: group.ChoiceBlocs.Length);
         var teacher = Assert.Single(cold.Teachers);
         Assert.Equal(expected: "teacher@example.com", actual: teacher.Contacts.CorporateEmail);
         var lesson = Assert.Single(cold.WeeklyLessons);
         Assert.Equal(expected: new Alternative("Psihologie"), actual: lesson.Base.Data.Alternative);
 
         AssertSameSchedule(expected: cold, actual: warm);
+    }
+
+    private static void AssertSameChoiceBlocs(ImmutableArray<ChoiceBloc> expected, ImmutableArray<ChoiceBloc> actual)
+    {
+        Assert.Equal(expected: expected.Length, actual: actual.Length);
+        foreach (var (e, a) in expected.Zip(actual))
+        {
+            Assert.Equal(expected: e.Name, actual: a.Name);
+            Assert.Equal(expected: e.Declined, actual: a.Declined);
+            Assert.Equal(expected: e.Options.Select(x => x.Value), actual: a.Options.Select(x => x.Value));
+            Assert.Equal(expected: e.Options.SelectMany(x => x.Courses), actual: a.Options.SelectMany(x => x.Courses));
+        }
     }
 
     private static void AssertSameSchedule(Schedule expected, Schedule actual)
@@ -151,6 +167,7 @@ public sealed class ScheduleLoaderSerializationTests
             Assert.Equal(expected: e.AttendanceMode, actual: a.AttendanceMode);
             Assert.Equal(expected: e.Language, actual: a.Language);
             Assert.Equal(expected: e.Specialty, actual: a.Specialty);
+            AssertSameChoiceBlocs(expected: e.ChoiceBlocs, actual: a.ChoiceBlocs);
         }
 
         Assert.Equal(expected: expected.Teachers.Length, actual: actual.Teachers.Length);
@@ -337,6 +354,18 @@ public sealed class ScheduleLoaderSerializationTests
             lesson.TimeSlot(new(0));
             lesson.DayOfWeek(DayOfWeek.Monday);
             lesson.Alternative(new("Psihologie"));
+
+            var config = new ImplicitSplitConfigBuilder();
+            config.Scope(scope =>
+            {
+                scope.ChoiceBloc("Humanities", bloc => bloc.Option("Psihologie"));
+                scope.ChoiceBloc("Module", bloc =>
+                {
+                    bloc.Option("Pedagogy", "Elective course");
+                    bloc.CanDecline("No pedagogy");
+                });
+            });
+            s.ImplicitSplitConfig = config.Build();
             return ValueTask.CompletedTask;
         }
     }

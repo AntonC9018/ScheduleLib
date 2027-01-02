@@ -67,6 +67,9 @@ public readonly record struct GroupCombination(
         };
     }
 
+    /// <summary>Those of Windows, so the files have the same names on every system.</summary>
+    private const string CharsNotAllowedInFileNames = "<>:\"/\\|?*";
+
     /// <summary>Canonical name order: choices-specialization-proficiency-language-numeric.</summary>
     public void AppendFileNamePart(ListStringBuilder lb)
     {
@@ -95,9 +98,16 @@ public readonly record struct GroupCombination(
         // Options carry course names, such as "Designul UI/UX".
         static string AsFileNamePart(Alternative option)
         {
-            return option.Value!
-                .Replace(oldChar: '/', newChar: '-')
-                .Replace(oldChar: '\\', newChar: '-');
+            return string.Concat(option.Value!.Select(ToFileNameChar));
+        }
+
+        static char ToFileNameChar(char c)
+        {
+            if (CharsNotAllowedInFileNames.Contains(c))
+            {
+                return '-';
+            }
+            return c;
         }
     }
 }
@@ -332,7 +342,7 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
             {
                 combinations = Expand(
                     combinations,
-                    [.. open.Options],
+                    open.Options,
                     (c, v) => c with
                     {
                         Choices = c.Choices.Add(v),
@@ -405,15 +415,15 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
 
         static List<GroupCombination> Expand<T>(
             List<GroupCombination> seeds,
-            T[] values,
+            IReadOnlyCollection<T> values,
             Func<GroupCombination, T, GroupCombination> apply)
             where T : struct
         {
-            if (values.Length == 0)
+            if (values.Count == 0)
             {
                 return seeds;
             }
-            var next = new List<GroupCombination>(seeds.Count * values.Length);
+            var next = new List<GroupCombination>(seeds.Count * values.Count);
             foreach (var seed in seeds)
             {
                 foreach (var value in values)

@@ -167,9 +167,9 @@ public static partial class ScheduleBuilderHelper
             {
                 continue;
             }
-            if (ValuesIntersect(
-                    a: SpecializationOf(choiceA, a),
-                    b: SpecializationOf(choiceB, b)))
+            var specializationA = SpecializationOf(choiceA, a);
+            var specializationB = SpecializationOf(choiceB, b);
+            if (ValuesIntersect(a: specializationA, b: specializationB))
             {
                 return group;
             }
@@ -201,7 +201,11 @@ public static partial class ScheduleBuilderHelper
         {
             return true;
         }
-        return choiceA.Option == choiceB.Option;
+        if (choiceA.Option == choiceB.Option)
+        {
+            return true;
+        }
+        return false;
     }
 
     private static bool IsAllowlisted(
