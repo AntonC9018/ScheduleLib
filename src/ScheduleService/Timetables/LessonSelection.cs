@@ -58,6 +58,21 @@ public sealed class LessonSelection
         return Group?.Group.TeachingPeriods ?? lesson.TeachingPeriods;
     }
 
+    /// <summary>Groups of the selected lessons that are on no date, because the semester's aren't known.</summary>
+    public ImmutableArray<string> GroupsWithoutTeachingDates
+    {
+        get
+        {
+            var groups = FindWeekly(day: null)
+                .Where(lesson => lesson.TeachingPeriods.IsEmpty)
+                .SelectMany(lesson => lesson.Lesson.Attendance)
+                .Select(attendance => attendance.Group)
+                .Distinct()
+                .Order(StringComparer.Ordinal);
+            return [.. groups];
+        }
+    }
+
     /// <summary>Separates the cached answers of different selections.</summary>
     public string CacheKey
     {

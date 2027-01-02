@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using ScheduleLib;
 using ScheduleLib.ScheduleDefaults;
 using ScheduleService.Timetables;
@@ -88,6 +89,57 @@ public sealed class TimetableIndexTests
             ? [value]
             : [];
         return [.. subGroups, .. choices, .. specialization];
+    }
+
+    [Fact]
+    public void OnlyGroupsOfTheSelectedLessonsAreReportedWithoutDates()
+    {
+        const string groupName = "IA2401";
+        var timetable = ImportedFixture.FirstProjection;
+        bool IsOnlyForTheGroup(TimetableLesson lesson) => lesson.Attendance is [{ Group: groupName }];
+
+        bool NeverTeachesTheGroup(string teacher)
+        {
+            return timetable.Lessons
+                .Where(lesson => lesson.Teachers.Contains(teacher))
+                .SelectMany(lesson => lesson.Attendance)
+                .All(attendance => attendance.Group != groupName);
+        }
+
+        TimetableGroup WithoutDates(TimetableGroup group)
+        {
+            if (group.Name != groupName)
+            {
+                return group;
+            }
+            return group with
+            {
+                TeachingPeriods = [],
+            };
+        }
+
+        var index = new TimetableIndex(timetable with
+        {
+            Groups = [.. timetable.Groups.Select(WithoutDates)],
+        });
+        ImmutableArray<string> FindGroups(string teacher)
+        {
+            var selection = new LessonSelection(
+                index,
+                group: null,
+                index.Teacher(teacher));
+            return selection.GroupsWithoutTeachingDates;
+        }
+
+        string teacherOfTheGroup = timetable.Lessons.First(IsOnlyForTheGroup)
+            .Teachers[0];
+        string teacherOfOthers = timetable.Teachers.First(NeverTeachesTheGroup);
+
+        var missing = FindGroups(teacherOfTheGroup);
+        var missingOfOthers = FindGroups(teacherOfOthers);
+
+        Assert.Equal<string>(expected: [groupName], actual: missing);
+        Assert.Empty(missingOfOthers);
     }
 
     [Fact]

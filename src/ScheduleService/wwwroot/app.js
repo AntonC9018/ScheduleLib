@@ -1,3 +1,4 @@
+import { byId } from "./elements.js";
 import { createUrl, loadState, saveState } from "./state.js";
 import {
     describeStatus,
@@ -10,12 +11,11 @@ import {
 import { createIcon } from "./icons.js";
 import { openSubscription } from "./subscription.js";
 
-const byId = id => document.getElementById(id);
-
 const state = loadState();
 const refreshInterval = 60_000;
 let groups = [];
 let lastRequest = 0;
+let isReading = false;
 let todaySection = null;
 const todayVisibility = new IntersectionObserver(offerToday, { root: document });
 
@@ -28,7 +28,10 @@ async function ask(path) {
         throw new Error("Prea multe cereri. Încearcă din nou peste un minut.");
     }
     if (response.status === 503) {
-        throw new Error("Orarul încă nu este încărcat. Încearcă din nou peste un minut.");
+        // Once there are groups, only the dates of a group's semester can be missing.
+        throw new Error(groups.length === 0
+            ? "Orarul încă nu este încărcat. Încearcă din nou peste un minut."
+            : "Nu se știe perioada de studii a grupei, așa că lecțiile ei sunt doar în „Tot orarul”.");
     }
     throw new Error("Orarul nu poate fi citit acum.");
 }
@@ -47,21 +50,33 @@ function renderChoices() {
 }
 
 function createChoice(choice) {
+    const chosen = state.options.filter(option => choice.options.includes(option));
+    const values = [[], ...choice.options.map(option => [option])];
+    if (chosen.length > 1) {
+        // Only a link can choose several.
+        values.push(chosen);
+    }
+
     const select = document.createElement("select");
-    select.append(new Option("toate", ""));
-    select.append(...choice.options.map(option => new Option(nameOption(option), option)));
-    select.value = state.options.find(option => choice.options.includes(option)) ?? "";
+    select.append(...values.map(options => new Option(nameOptions(options))));
+    select.selectedIndex = values.findIndex(options => options.length === chosen.length
+        && options.every(option => chosen.includes(option)));
     select.addEventListener("change", () => {
         const others = state.options.filter(option => !choice.options.includes(option));
-        state.options = select.value === ""
-            ? others
-            : [...others, select.value];
+        state.options = [...others, ...values[select.selectedIndex]];
         update();
     });
 
     const label = document.createElement("label");
     label.append(choice.name, select);
     return label;
+}
+
+function nameOptions(options) {
+    return options.length === 0
+        ? "toate"
+        : options.map(nameOption)
+            .join(" + ");
 }
 
 async function readView() {
@@ -93,33 +108,49 @@ async function readView() {
     }
 }
 
-async function update() {
-    // An earlier answer can arrive after a later one.
+/** Gives null instead of an answer, or an error, that a later request makes outdated. */
+async function readNewest() {
     lastRequest += 1;
     const request = lastRequest;
+    isReading = true;
+    try {
+        const view = await readView();
+        return request === lastRequest ? view : null;
+    } catch (error) {
+        if (request === lastRequest) {
+            throw error;
+        }
+        return null;
+    } finally {
+        if (request === lastRequest) {
+            isReading = false;
+        }
+    }
+}
+
+async function update() {
     saveState(state);
     byId("view").value = state.view;
     byId("view").hidden = !isChosen();
     byId("lessons").classList.toggle("dates", isShown("list"));
-    byId("to-today").hidden = !isShown("list");
     byId("days").hidden = !isShown("day");
     byId("subscribe").hidden = !isChosen();
     byId("name").textContent = describeChoice();
     if (!isChosen()) {
+        // An answer about the earlier choice can still arrive.
+        lastRequest += 1;
         show({ message: "Alege grupa sau profesorul." });
         return;
     }
 
     try {
-        const view = await readView();
-        if (request === lastRequest) {
+        const view = await readNewest();
+        if (view !== null) {
             show(view);
             scrollToStart();
         }
     } catch (error) {
-        if (request === lastRequest) {
-            show({ message: error.message });
-        }
+        show({ message: error.message });
     }
 }
 
@@ -142,13 +173,12 @@ function describeChoice() {
 /** What is going on now, and which day is today, change while the page is open. */
 async function followTime() {
     const changesWithTime = isShown("list") || isShown("day");
-    if (document.hidden || !changesWithTime) {
+    if (document.hidden || !changesWithTime || isReading) {
         return;
     }
-    const request = lastRequest;
     try {
-        const view = await readView();
-        if (request === lastRequest) {
+        const view = await readNewest();
+        if (view !== null) {
             show(view);
         }
     } catch {
@@ -161,6 +191,7 @@ function show({ message, sections = [], today = null, date = null }) {
     byId("lessons").replaceChildren(...sections);
     todayVisibility.disconnect();
     todaySection = today;
+    byId("to-today").hidden = today === null;
     if (today !== null) {
         todayVisibility.observe(today);
     }

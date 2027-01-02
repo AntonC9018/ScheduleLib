@@ -84,7 +84,7 @@ public sealed class LessonAnswers(
             () =>
             {
                 var day = FindDay(selection, date);
-                return Describe(published, day);
+                return Describe(published, selection, day);
             });
     }
 
@@ -107,7 +107,7 @@ public sealed class LessonAnswers(
                     Version = published.Version,
                     Lessons = [.. lessons],
                     Dates = [.. days.Select(DescribeDate)],
-                    GroupsWithoutTeachingDates = published.Index.GroupsWithoutTeachingDates,
+                    GroupsWithoutTeachingDates = selection.GroupsWithoutTeachingDates,
                 };
             });
 
@@ -137,7 +137,7 @@ public sealed class LessonAnswers(
                 var time = TimeOnly.FromDateTime(now);
                 var moment = FindDay(selection, date)
                     .During(time);
-                return Describe(published, moment);
+                return Describe(published, selection, moment);
             });
     }
 
@@ -166,7 +166,10 @@ public sealed class LessonAnswers(
             academicCalendar);
     }
 
-    private static DayAnswer Describe(PublishedTimetable published, DaySchedule day)
+    private static DayAnswer Describe(
+        PublishedTimetable published,
+        LessonSelection selection,
+        DaySchedule day)
     {
         return new()
         {
@@ -176,7 +179,7 @@ public sealed class LessonAnswers(
             Status = day.Status,
             WeekParity = day.WeekParity,
             Lessons = [.. day.Lessons.Select(lesson => lesson.Lesson)],
-            GroupsWithoutTeachingDates = published.Index.GroupsWithoutTeachingDates,
+            GroupsWithoutTeachingDates = selection.GroupsWithoutTeachingDates,
         };
     }
 }

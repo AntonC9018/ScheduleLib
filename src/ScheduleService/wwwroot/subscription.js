@@ -1,6 +1,5 @@
+import { byId, createElement } from "./elements.js";
 import { createIcon } from "./icons.js";
-
-const byId = id => document.getElementById(id);
 
 /** Most applications know this scheme as a calendar to subscribe to, not a file to import. */
 const toWebcal = url => url.replace(/^https?:/, "webcal:");
@@ -102,14 +101,14 @@ export function openSubscription(url) {
 
 function showTarget(shown, url) {
     byId("targets").replaceChildren(...targets.map(target => {
-        const button = createElement("button", target.name);
+        const button = createElement("button", "", target.name);
         button.prepend(createIcon(target.icon));
         button.type = "button";
         button.setAttribute("aria-pressed", String(target === shown));
         button.addEventListener("click", () => showTarget(target, url));
         return button;
     }));
-    byId("steps").replaceChildren(...shown.steps.map(step => createElement("li", step)));
+    byId("steps").replaceChildren(...shown.steps.map(step => createElement("li", "", step)));
     byId("refresh").textContent = shown.refresh;
 
     const link = byId("open-calendar");
@@ -126,12 +125,6 @@ function showTarget(shown, url) {
 function showCopied({ icon, text }) {
     byId("copy").replaceChildren(createIcon(icon));
     byId("copied").textContent = text;
-}
-
-function createElement(name, text) {
-    const element = document.createElement(name);
-    element.textContent = text;
-    return element;
 }
 
 byId("copy").addEventListener("click", async () => {

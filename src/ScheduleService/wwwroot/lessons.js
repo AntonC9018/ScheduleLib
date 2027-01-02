@@ -1,3 +1,4 @@
+import { createElement } from "./elements.js";
 import { createIcon } from "./icons.js";
 
 const timeZone = "Europe/Chisinau";
@@ -40,8 +41,9 @@ const emptyDays = {
 
 /** All days with lessons, and today even without them, because the list opens there. */
 export function renderDates(answer, state) {
+    const withoutDates = describeGroupsWithoutDates(answer);
     if (answer.dates.length === 0) {
-        return { message: "Nu sunt lecții." };
+        return { message: joinKnown(["Nu sunt lecții.", withoutDates], " ") };
     }
     const lessons = new Map(answer.lessons.map(lesson => [lesson.id, lesson]));
     const days = answer.dates.map(day => ({
@@ -66,7 +68,7 @@ export function renderDates(answer, state) {
         return section;
     });
     return {
-        message: "",
+        message: withoutDates,
         sections,
         today: sections[days.findIndex(day => day.date === today)],
     };
@@ -95,16 +97,25 @@ function createDaySection(day, state) {
 
 export function renderDay(answer, state) {
     const title = capitalize(describeDate(answer.date));
+    const withoutDates = describeGroupsWithoutDates(answer);
     if (answer.lessons.length === 0) {
         return {
-            message: `${title}. ${emptyDays[answer.status]}`,
+            message: joinKnown([`${title}.`, emptyDays[answer.status], withoutDates], " "),
             sections: [],
         };
     }
     return {
-        message: "",
+        message: withoutDates,
         sections: [createDaySection({ ...answer, title }, state)],
     };
+}
+
+/** Without the dates of the semester, weekly lessons are on no day. */
+function describeGroupsWithoutDates({ groupsWithoutTeachingDates: groups }) {
+    return groups.length === 0
+        ? ""
+        : `Nu se știe perioada de studii pentru ${groups.join(", ")}, `
+            + "așa că lecțiile lor sunt doar în „Tot orarul”.";
 }
 
 /** Day groups have the same lessons each week, and part-time groups have a date for each one. */
@@ -258,15 +269,13 @@ function isNowOn(date) {
 }
 
 function isDuring(lesson, time) {
-    if (lesson.end === null) {
-        return false;
-    }
-    return lesson.start <= time && time < lesson.end;
+    return lesson.start <= time && time < (lesson.end ?? likelyEndOf(lesson.start));
 }
 
-function createElement(name, className = "", text = "") {
-    const element = document.createElement(name);
-    element.className = className;
-    element.textContent = text;
-    return element;
+/** Only the start of an exam is published. It lasts as long here as in the calendars. */
+function likelyEndOf(start) {
+    const hour = Number(start.slice(0, 2)) + 3;
+    return hour < 24
+        ? `${hour}`.padStart(2, "0") + start.slice(2)
+        : "23:59:00";
 }
