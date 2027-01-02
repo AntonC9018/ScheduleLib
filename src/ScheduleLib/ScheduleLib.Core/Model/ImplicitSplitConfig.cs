@@ -89,6 +89,23 @@ public sealed class ImplicitSplitScope
 
         return true;
     }
+
+    public ImplicitSplitScope WithChoices(
+        IEnumerable<KeyValuePair<string, Alternative>> alternativeCourses,
+        IEnumerable<ChoiceBlocDeclaration> choiceBlocs)
+    {
+        var specializationCourses = new Dictionary<string, Specialization>(SpecializationCourses);
+        var ownAlternativeCourses = new Dictionary<string, Alternative>(alternativeCourses);
+        return new(
+            StudyYear,
+            Grade,
+            Faculty,
+            AttendanceMode,
+            Qualification,
+            specializationCourses,
+            ownAlternativeCourses,
+            [.. choiceBlocs]);
+    }
 }
 
 /// <summary>
@@ -103,7 +120,12 @@ public sealed class ImplicitSplitConfigBuilder
     {
         var builder = new ImplicitSplitScopeBuilder();
         configure(builder);
-        _scopes.Add(builder.Build());
+        Scope(builder.Build());
+    }
+
+    public void Scope(ImplicitSplitScope scope)
+    {
+        _scopes.Add(scope);
     }
 
     public ImplicitSplitConfig Build()
@@ -201,10 +223,10 @@ public sealed class ChoiceBlocDeclarationBuilder
     /// </summary>
     public void Option(string value, params ImmutableArray<string> courseNames)
     {
-        _options.Add(new(new(value), courseNames));
+        var alternative = new Alternative(value);
+        _options.Add(new(alternative, courseNames));
     }
 
-    /// <summary>Lets students take none of the options.</summary>
     public void CanDecline(string value)
     {
         _declined = new(value);

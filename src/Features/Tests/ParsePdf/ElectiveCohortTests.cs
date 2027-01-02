@@ -100,16 +100,15 @@ public sealed class ElectiveCohortTests
     {
         Alternative[] cohorts = [new("Antreprenoriat Gr.1"), new("Antreprenoriat Gr.2")];
 
-        var config = ElectiveCohorts.CreateSplitConfig(
-            ElectiveCohorts.CreateSplitConfig(Config.ImplicitSplitConfig, cohorts),
-            cohorts);
+        var first = ElectiveCohorts.CreateSplitConfig(Config.ImplicitSplitConfig, cohorts);
+        var config = ElectiveCohorts.CreateSplitConfig(first, cohorts);
 
         var bloc = config.Scopes.SelectMany(scope => scope.ChoiceBlocs)
             .Single(x => x.Name == "Disciplină umanistică");
-        Assert.All(
-            cohorts,
-            cohort => Assert.Single(bloc.Options.Where(option => option.Value == cohort)));
-        Assert.Contains(bloc.Options, option => option.Value == new Alternative("Psihologie"));
+        var values = bloc.Options.Select(option => option.Value)
+            .ToArray();
+        Assert.Equal(expected: values.Distinct(), actual: values);
+        Assert.All([.. cohorts, new("Psihologie")], value => Assert.Contains(value, values));
     }
 
     [Fact]

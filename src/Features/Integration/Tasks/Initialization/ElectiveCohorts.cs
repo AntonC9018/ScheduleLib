@@ -33,9 +33,9 @@ public sealed class ElectiveCohorts
                 alternatives.Add(new Alternative(cell.Alternative!));
             }
         }
-        SplitConfig = CreateSplitConfig(
-            context.Schedule.ImplicitSplitConfig ?? Config.ImplicitSplitConfig,
-            _byGroup.Values.SelectMany(alternatives => alternatives));
+        var original = context.Schedule.ImplicitSplitConfig ?? Config.ImplicitSplitConfig;
+        var named = _byGroup.Values.SelectMany(alternatives => alternatives);
+        SplitConfig = CreateSplitConfig(original, named);
     }
 
     /// <summary>
@@ -52,29 +52,10 @@ public sealed class ElectiveCohorts
         var config = new ImplicitSplitConfigBuilder();
         foreach (var scope in original.Scopes)
         {
-            config.Scope(copy =>
-            {
-                copy.StudyYear = scope.StudyYear;
-                copy.Grade = scope.Grade;
-                copy.Faculty = scope.Faculty;
-                copy.AttendanceMode = scope.AttendanceMode;
-                copy.Qualification = scope.Qualification;
-                foreach (var (name, value) in scope.SpecializationCourses)
-                {
-                    copy.Specialization(name, value);
-                }
-                foreach (var (name, value) in scope.AlternativeCourses)
-                {
-                    if (value != BaseAlternative)
-                    {
-                        copy.Alternative(name, value);
-                    }
-                }
-                foreach (var bloc in scope.ChoiceBlocs)
-                {
-                    copy.ChoiceBloc(WithCohorts(bloc));
-                }
-            });
+            var otherCourses = scope.AlternativeCourses.Where(course => course.Value != BaseAlternative);
+            var blocs = scope.ChoiceBlocs.Select(WithCohorts);
+            var copy = scope.WithChoices(otherCourses, blocs);
+            config.Scope(copy);
         }
         return config.Build();
 
