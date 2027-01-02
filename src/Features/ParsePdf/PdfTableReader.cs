@@ -29,10 +29,11 @@ public static class PdfTableReader
     }
 
     /// <summary>For files that start with pages without a table, such as a scanned title page.</summary>
-    public static IReadOnlyList<PdfScheduleTable> ReadAfterTitlePages(Stream input)
+    public static PdfTablesAfterTitlePages ReadAfterTitlePages(Stream input)
     {
         using var document = PdfDocument.Open(input);
         var tables = new List<PdfScheduleTable>();
+        var pagesWithoutTable = new List<PdfScheduleTableNotFoundException>();
         foreach (var page in document.GetPages())
         {
             if (TryReadPage(page) is { } table)
@@ -41,10 +42,14 @@ public static class PdfTableReader
             }
             else if (tables.Count > 0)
             {
-                throw new PdfScheduleTableNotFoundException(page.Number);
+                pagesWithoutTable.Add(new(page.Number));
             }
         }
-        return tables;
+        if (tables.Count == 0)
+        {
+            throw new PdfWithoutScheduleTablesException();
+        }
+        return new(tables, pagesWithoutTable);
     }
 
     private static PdfScheduleTable ReadPage(Page page)
@@ -455,17 +460,6 @@ public static class PdfTableReader
     /// <summary>Shadowed text has each letter a second time, next to the first one and diagonally from it.</summary>
     private static List<Letter> WithoutShadows(IReadOnlyList<Letter> letters)
     {
-        var result = new List<Letter>(letters.Count);
-        foreach (var letter in letters)
-        {
-            if (result.Count > 0 && IsShadow(letter: letter, of: result[^1]))
-            {
-                continue;
-            }
-            result.Add(letter);
-        }
-        return result;
-
         static bool IsShadow(Letter letter, Letter of)
         {
             if (letter.Value != of.Value)
@@ -488,6 +482,17 @@ public static class PdfTableReader
             }
             return false;
         }
+
+        var result = new List<Letter>(letters.Count);
+        foreach (var letter in letters)
+        {
+            if (result.Count > 0 && IsShadow(letter: letter, of: result[^1]))
+            {
+                continue;
+            }
+            result.Add(letter);
+        }
+        return result;
     }
 
     private static string ReadText(

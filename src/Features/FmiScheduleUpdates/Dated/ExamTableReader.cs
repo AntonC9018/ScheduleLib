@@ -17,12 +17,18 @@ internal sealed partial class ExamTableReader(DayLabel days, UnreadEntries unrea
     {
         var reader = new ExamTableReader(days, unread);
         using var input = new MemoryStream(content, writable: false);
-        return
-        [
-            .. PdfTableReader.ReadAfterTitlePages(input)
-                .SelectMany(reader.ReadTable),
-        ];
+        var pages = PdfTableReader.ReadAfterTitlePages(input);
+        foreach (var missing in pages.PagesWithoutTable)
+        {
+            unread.Add(
+                place: PlaceOf(missing.PageNumber),
+                text: "",
+                reason: missing);
+        }
+        return [.. pages.Tables.SelectMany(reader.ReadTable)];
     }
+
+    private static string PlaceOf(int page) => $"page {page}";
 
     private IEnumerable<DatedCell> ReadTable(PdfScheduleTable table)
     {
@@ -41,16 +47,16 @@ internal sealed partial class ExamTableReader(DayLabel days, UnreadEntries unrea
         DatedCell? TryRead(PdfTableCell cell)
         {
             var bounds = cell.Bounds;
-            var place = $"page {table.Page}";
+            var place = PlaceOf(table.Page);
             // The lines of this file break wherever a column ends.
             var text = cell.Text.ReplaceLineEndings(" ");
             try
             {
                 var dates = cells[CellKind.Day]
-                    .Where(day => bounds.Top <= day.Bounds.CenterY && day.Bounds.CenterY < bounds.Bottom)
+                    .Where(day => bounds.SpansRow(day.Bounds.CenterY))
                     .ToArray();
                 var groups = cells[CellKind.Group]
-                    .Where(group => bounds.Left <= group.Bounds.CenterX && group.Bounds.CenterX < bounds.Right)
+                    .Where(group => bounds.SpansColumn(group.Bounds.CenterX))
                     .Select(group => group.Text)
                     .ToImmutableArray();
                 if (dates is not [var date] || groups.IsEmpty)

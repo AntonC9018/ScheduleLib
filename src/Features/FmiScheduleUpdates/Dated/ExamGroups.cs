@@ -35,7 +35,10 @@ internal sealed class ExamGroups
             throw new UnknownExamGroupException(examGroup.Name);
         }
 
-        var attendance = new DatedAttendance(group.Id, SubGroup.All);
+        var attendance = new DatedAttendance(
+            group.Id,
+            SubGroup: SubGroup.All,
+            Language: SubGroup.All);
         if (examGroup.SharedLanguage is not { } language)
         {
             return [attendance];
@@ -44,7 +47,10 @@ internal sealed class ExamGroups
         [
             attendance,
             .. FindEnglishGroups(group.Model)
-                .Select(id => new DatedAttendance(id, LanguageOf(language))),
+                .Select(id => new DatedAttendance(
+                    id,
+                    SubGroup: SubGroup.All,
+                    Language: LanguageOf(language))),
         ];
     }
 
@@ -63,7 +69,7 @@ internal sealed class ExamGroups
         {
             "ro" => SpecialSubGroups.Ro,
             "ru" => SpecialSubGroups.Ru,
-            _ => throw new ArgumentOutOfRangeException(nameof(language)),
+            _ => throw new UnexpectedExamLanguageException(language),
         };
     }
 }

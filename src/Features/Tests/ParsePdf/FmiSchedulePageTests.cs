@@ -67,6 +67,7 @@ public sealed class FmiSchedulePageTests
             """
             <p>Anul I Licenţă: <a href="/one.pdf" data-upload-date="2026-09-17">01.09.2026 - 14.12.2026</a></p>
             <p>Anul II Licență: <a href="/two.pdf"><time datetime="2026-09-18T10:00:00">upload</time></a></p>
+            <p>Anul III Licenţă: <a href="/notes.docx">01.09.2026 - 14.12.2026</a></p>
             <p>Anul III Licenţă: <a href="/three.pdf">01.09.2026 - 14.12.2026</a></p>
             Examene: <a href="/exams.pdf">exams</a>
             """);
@@ -83,7 +84,7 @@ public sealed class FmiSchedulePageTests
     {
         var page = Parse(
             """
-            <p>Anul I Licenţă: <a href="/one.pdf"><strong>01.09.26 &#8211; 14.12.2026</strong></a></p>
+            <p>Anul I Licenţă: <a href="/one.pdf"><strong>1.9.26 &#8211; 14.12.2026</strong></a></p>
             <p>Anul II Licență: <a href="/two.pdf">14.12.2026 - 01.09.2026</a></p>
             <p>Anul III Licenţă: <a href="/three.pdf">01.02.2027 - 01.05.2027</a></p>
             """);

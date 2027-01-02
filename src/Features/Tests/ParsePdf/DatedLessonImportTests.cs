@@ -5,6 +5,10 @@ using ScheduleLib.Builders;
 using ScheduleLib.Parsing;
 using ScheduleLib.Parsing.GroupParser;
 using ScheduleLib.ScheduleDefaults;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 
 namespace ParsePdf.Tests;
 
@@ -125,6 +129,81 @@ public sealed class DatedLessonImportTests
         Assert.Equal(expected: "the sheet", actual: unread.Source);
     }
 
+    [Fact]
+    public void AWrongTimeCostsOnlyItsOwnLesson()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = Algebra;
+            sheet.Cell("C5").Value = "II\n09:75-11:15";
+            sheet.Cell("D5").Value = Algebra;
+            sheet.Cell("D6").Value = $"25:00\n{Algebra}";
+        });
+
+        Assert.Single(imported.Lessons);
+        Assert.Equal(
+            expected: ["'09:75' isn't a time.", "'25:00' isn't a time."],
+            actual: imported.Unread.Select(entry => entry.Reason));
+    }
+
+    [Fact]
+    public void GroupsWithoutDaysBeforeThemAreReported()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = Algebra;
+            var copy = sheet.Workbook.AddWorksheet("copy");
+            copy.Cell("A1").Value = "MFR2601";
+            copy.Cell("A2").Value = Algebra;
+        });
+
+        Assert.Single(imported.Lessons);
+        var unread = Assert.Single(imported.Unread);
+        Assert.Equal(expected: "the sheet 'copy'", actual: unread.Place);
+    }
+
+    [Fact]
+    public void ALessonThatStartsInAHiddenColumnStaysForTheOtherGroups()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = Algebra;
+            sheet.Range("D4:E4")
+                .Merge();
+            sheet.Column("D")
+                .Hide();
+        });
+
+        var lesson = Assert.Single(imported.Lessons);
+        var attendance = Assert.Single(lesson.Attendance);
+        Assert.Equal(expected: _context.Schedule.Group("IAFR2601").Id, actual: attendance.Group);
+    }
+
+    [Fact]
+    public void APageWithoutExamsDoesNotHideTheOthers()
+    {
+        _ = _context.Schedule.Group("I2601(ro)");
+        var importer = ImportExams(
+            AddTitlePage,
+            AddExamPage,
+            AddTitlePage);
+
+        var exam = Assert.Single(importer.Lessons);
+        Assert.Equal(expected: new(2026, 12, 21), actual: exam.Date);
+        var unread = Assert.Single(importer.Unread);
+        Assert.Equal(expected: "page 3", actual: unread.Place);
+    }
+
+    [Fact]
+    public void AFileWithoutExamsIsReported()
+    {
+        var importer = ImportExams(AddTitlePage);
+
+        Assert.Empty(importer.Lessons);
+        var unread = Assert.Single(importer.Unread);
+        Assert.Equal(expected: "the whole file", actual: unread.Place);
+    }
+
     [Theory]
     [InlineData("M 2601 (ro) 16", "M2601(ro)", null)]
     [InlineData("I2502 (ru) 19", "I2502(ru)", null)]
@@ -151,9 +230,20 @@ public sealed class DatedLessonImportTests
         var groups = new ExamGroups(_context.Schedule);
 
         Assert.Equal(
-            expected: [new(romanian.Id, SubGroup.All), new(english.Id, SpecialSubGroups.Ro)],
+            expected:
+            [
+                new(
+                    romanian.Id,
+                    SubGroup: SubGroup.All,
+                    Language: SubGroup.All),
+                new(
+                    english.Id,
+                    SubGroup: SubGroup.All,
+                    Language: SpecialSubGroups.Ro),
+            ],
             actual: groups.Find("DJ 2601 (ro+en)27"));
         Assert.Throws<UnknownExamGroupException>(() => groups.Find("DJ 2602 (ru+en)38"));
+        Assert.Throws<UnexpectedExamLanguageException>(() => groups.Find("DJ 2603 (en+en)12"));
     }
 
     private DatedLessonImporter Import(Action<IXLWorksheet> addLessons)
@@ -179,6 +269,70 @@ public sealed class DatedLessonImportTests
             DatedSourceKind.PartTimeLessons,
             content.ToArray()));
         return importer;
+    }
+
+    private DatedLessonImporter ImportExams(params Action<PdfDocumentBuilder>[] addPages)
+    {
+        using var document = new PdfDocumentBuilder();
+        foreach (var addPage in addPages)
+        {
+            addPage(document);
+        }
+
+        var importer = new DatedLessonImporter(_context);
+        importer.Import(new(
+            Name: "the exams",
+            DatedSourceKind.Exams,
+            document.Build()));
+        return importer;
+    }
+
+    private static void AddTitlePage(PdfDocumentBuilder document)
+    {
+        _ = document.AddPage(PageSize.A4);
+    }
+
+    /// <summary>A day before its row and a group above its column.</summary>
+    private static void AddExamPage(PdfDocumentBuilder document)
+    {
+        var page = document.AddPage(PageSize.A4);
+        var font = document.AddStandard14Font(Standard14Font.Helvetica);
+        AddCell(
+            text: "I2601 (ro) 20",
+            left: 250,
+            bottom: 600);
+        AddCell(
+            text: "Luni, 21.12.2026",
+            left: 50,
+            bottom: 500);
+        AddCell(
+            text: "8:00 Algebra A. Popa 145/4",
+            left: 250,
+            bottom: 500);
+
+        void AddCell(
+            string text,
+            double left,
+            double bottom)
+        {
+            PdfPoint[] corners =
+            [
+                new(x: left, y: bottom),
+                new(x: left + 200, y: bottom),
+                new(x: left + 200, y: bottom + 100),
+                new(x: left, y: bottom + 100),
+            ];
+            for (int i = 0; i < corners.Length; i++)
+            {
+                int next = (i + 1) % corners.Length;
+                page.DrawLine(corners[i], corners[next]);
+            }
+            page.AddText(
+                text,
+                fontSize: 10,
+                new(x: left + 10, y: bottom + 50),
+                font);
+        }
     }
 
     private static ScheduleImportContext CreateContext()

@@ -23,9 +23,17 @@ public sealed record DatedLesson
     public required ImmutableArray<DatedAttendance> Attendance { get; init; }
 }
 
+/// <summary>The students of a group who are in both of its parts.</summary>
 /// <param name="Group">The group that attends.</param>
 /// <param name="SubGroup">The part of the group, or all of it.</param>
-public readonly record struct DatedAttendance(GroupId Group, SubGroup SubGroup);
+/// <param name="Language">
+/// The part of the group that has the exams in this language, or all of it. Students of an English group
+/// can have them with other groups.
+/// </param>
+public readonly record struct DatedAttendance(
+    GroupId Group,
+    SubGroup SubGroup,
+    SubGroup Language);
 
 /// <summary>Part of a timetable that the schedule is missing, because its text isn't understood.</summary>
 /// <param name="Source">The timetable.</param>

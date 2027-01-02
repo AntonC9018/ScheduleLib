@@ -55,8 +55,18 @@ public sealed partial class FmiSchedulePage
 
     private static ImmutableArray<FmiScheduleLink> SelectLessons(ImmutableArray<FmiPageLink> links)
     {
+        static bool IsPdf(FmiPageLink link)
+        {
+            if (link.Url.AbsolutePath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            return false;
+        }
+
         var lessons = links
             .Where(link => link is { Section: FmiPageSection.Lessons, Programme: FmiProgramme.DayBachelor })
+            .Where(IsPdf)
             .SelectMany(
                 collectionSelector: link => link.Years,
                 resultSelector: (link, year) => new FmiScheduleLink(year, link.Url, ReadUploadDate(link))
@@ -133,7 +143,7 @@ public sealed partial class FmiSchedulePage
     {
         if (!DateOnly.TryParseExact(
                 text,
-                ["dd.MM.yyyy", "dd.MM.yy"],
+                ["d.M.yyyy", "d.M.yy"],
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
                 out var date))
@@ -175,7 +185,7 @@ public sealed partial class FmiSchedulePage
     }
 
     [GeneratedRegex(
-        @"^\s*(?<start>\d{2}\.\d{2}\.(?:\d{4}|\d{2}))\s*[-–—]\s*(?<end>\d{2}\.\d{2}\.(?:\d{4}|\d{2}))\s*$")]
+        @"^\s*(?<start>\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))\s*[-–—]\s*(?<end>\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2}))\s*$")]
     internal static partial Regex DateRange { get; }
 
     [GeneratedRegex(

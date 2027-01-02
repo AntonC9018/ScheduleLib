@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Globalization;
 using System.Text.RegularExpressions;
 using ScheduleLib;
 
@@ -88,9 +87,9 @@ internal sealed partial class TimetableTextParser
     {
         if (token.Groups["start"] is { Success: true } start)
         {
-            _start = ParseTime(start.Value);
+            _start = EntryTime.Parse(start.Value);
             _end = token.Groups["end"] is { Success: true } end
-                ? ParseTime(end.Value)
+                ? EntryTime.Parse(end.Value)
                 : null;
             _type = _defaultType;
             _current = null;
@@ -196,14 +195,6 @@ internal sealed partial class TimetableTextParser
         });
     }
 
-    private static TimeOnly ParseTime(string text)
-    {
-        return TimeOnly.ParseExact(
-            s: text.Replace(oldChar: '.', newChar: ':'),
-            format: "H:mm",
-            CultureInfo.InvariantCulture);
-    }
-
     private static LessonType ParseType(string name)
     {
         return name.ToLowerInvariant() switch
@@ -212,13 +203,13 @@ internal sealed partial class TimetableTextParser
             "sem" => LessonType.Seminar,
             "prel" or "pel" => LessonType.Prelegere,
             "curs" => LessonType.Curs,
-            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+            _ => throw new UnknownLessonTypeNoteException(name),
         };
     }
 
     [GeneratedRegex(
         """
-        (?<![\d.:/])(?<start>\d{1,2}[.:]\d{2})(?:\s*-\s*(?<end>\d{1,2}[.:]\d{2}))?(?![\d/])
+        (?<![\d.:/])(?<start>\d{1,2}[.:]\d{2})(?:\s*-\s*(?<end>\d{1,2}[.:]\d{2}))?(?![\d/]|\.\d)
         |
         # "I. Tican" on a line of its own is a teacher, "I. Algebra (lab)" is the first subgroup.
         ^[^\S\n]*(?<subgroup>I{1,3})\s*(?::|\.(?=[^,\n]*\())

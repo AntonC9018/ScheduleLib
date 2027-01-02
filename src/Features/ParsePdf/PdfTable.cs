@@ -15,23 +15,49 @@ public readonly record struct PdfBox(
 
     public bool Contains(double x, double y)
     {
-        // Keep negated comparisons so NaN coordinates return false.
-        if (!(Left <= x))
+        if (!SpansColumn(x))
         {
             return false;
         }
 
-        if (!(x < Right))
+        if (!SpansRow(y))
         {
             return false;
         }
 
-        if (!(Top <= y))
+        return true;
+    }
+
+    /// <summary>Whether a vertical line at <paramref name="x"/> goes through the box.</summary>
+    public bool SpansColumn(double x)
+    {
+        return IsWithin(
+            start: Left,
+            position: x,
+            end: Right);
+    }
+
+    /// <summary>Whether a horizontal line at <paramref name="y"/> goes through the box.</summary>
+    public bool SpansRow(double y)
+    {
+        return IsWithin(
+            start: Top,
+            position: y,
+            end: Bottom);
+    }
+
+    private static bool IsWithin(
+        double start,
+        double position,
+        double end)
+    {
+        // Keep the negated comparison so NaN coordinates return false.
+        if (!(start <= position))
         {
             return false;
         }
 
-        if (y < Bottom)
+        if (position < end)
         {
             return true;
         }
@@ -49,6 +75,12 @@ public readonly record struct PdfBorder(
 public sealed record PdfTableCell(PdfBox Bounds, string Text);
 
 public sealed record PdfScheduleTable(int Page, IReadOnlyList<PdfBorder> Borders, IReadOnlyList<PdfTableCell> Cells);
+
+/// <param name="Tables">At least one.</param>
+/// <param name="PagesWithoutTable">The pages after the first table on which none was found.</param>
+public sealed record PdfTablesAfterTitlePages(
+    IReadOnlyList<PdfScheduleTable> Tables,
+    IReadOnlyList<PdfScheduleTableNotFoundException> PagesWithoutTable);
 
 public sealed record PdfScheduleCell(
     string Source,

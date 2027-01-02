@@ -57,7 +57,7 @@ public sealed class FmiScheduleClient(HttpClient http)
         {
             FmiFileFormat.Pdf => "%PDF-"u8,
             FmiFileFormat.Workbook => "PK"u8,
-            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+            _ => throw new UnsupportedFmiFileFormatException(format),
         };
         if (!content.AsSpan()
                 .StartsWith(signature))

@@ -22,6 +22,9 @@ public sealed class TimetableEntryTests
         "16:45-19:00 Exam [Sec. retelelor] I. Tican @401/4",
         "16:45-19:00 Exam [Sec. aplic. web] I. Tican @401/4")]
     [InlineData(
+        "din 12.10.2026 Algebra A. Popa",
+        "- Unspecified [din 12.10.2026 Algebra] A. Popa @")]
+    [InlineData(
         "Antreprenoriat inovativ\nV. Cazacu 407/4",
         "- Unspecified [Antreprenoriat inovativ] V. Cazacu @407/4")]
     [InlineData(

@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
@@ -210,7 +209,7 @@ internal sealed partial class FmiSchedulePageReader(Uri page)
                 "II" => 2,
                 "III" => 3,
                 "IV" => 4,
-                _ => throw new UnreachableException(),
+                _ => throw new UnexpectedFmiStudyYearException(year.Value),
             };
         }
     }

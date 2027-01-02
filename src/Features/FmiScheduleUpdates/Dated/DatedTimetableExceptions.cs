@@ -6,6 +6,9 @@ public abstract class DatedTimetableException(string message) : FormatException(
 public sealed class PartTimeSheetWithoutGroupsException()
     : DatedTimetableException("The sheet has no row of groups.");
 
+public sealed class PartTimeSheetWithoutLabelsException()
+    : DatedTimetableException("The groups start in the first column, where the days should be.");
+
 public sealed class DatedRowWithoutDayException()
     : DatedTimetableException("There is a lesson in a row without a day.");
 
@@ -34,6 +37,18 @@ public sealed class EntryWithoutTimeException(string course)
     public string Course { get; } = course;
 }
 
+public sealed class UnexpectedEntryTimeException(string text)
+    : DatedTimetableException($"'{text}' isn't a time.")
+{
+    public string Text { get; } = text;
+}
+
+public sealed class UnknownLessonTypeNoteException(string note)
+    : DatedTimetableException($"'{note}' isn't a type of lesson.")
+{
+    public string Note { get; } = note;
+}
+
 public sealed class TextWithoutEntriesException()
     : DatedTimetableException("The text names no course.");
 
@@ -50,8 +65,21 @@ public sealed class UnexpectedExamGroupException(string header)
     public string Header { get; } = header;
 }
 
+public sealed class UnexpectedExamLanguageException(string language)
+    : DatedTimetableException($"An English group can't have its exams in '{language}' with another group.")
+{
+    public string Language { get; } = language;
+}
+
 public sealed class UnknownExamGroupException(string group)
     : DatedTimetableException($"'{group}' has no weekly timetable.")
 {
     public string Group { get; } = group;
+}
+
+/// <summary>The program asks for a kind of timetable that has no reader.</summary>
+public sealed class UnsupportedDatedSourceKindException(DatedSourceKind kind)
+    : NotSupportedException($"There is no reader for {kind}.")
+{
+    public DatedSourceKind Kind { get; } = kind;
 }

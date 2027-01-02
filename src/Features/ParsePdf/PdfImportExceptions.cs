@@ -124,6 +124,9 @@ public sealed class UnknownPdfCohortMembershipException(string line)
     public string Line { get; } = line;
 }
 
+public sealed class PdfWithoutScheduleTablesException()
+    : FormatException("No page has a bordered schedule table.");
+
 public sealed class PdfScheduleTableNotFoundException(int pageNumber)
     : FormatException($"Page {pageNumber}: no bordered schedule table found.")
 {

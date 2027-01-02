@@ -37,7 +37,7 @@ internal sealed partial class PartTimeSheetReader(DayLabel days, UnreadEntries u
         {
             return [.. ReadLessons(sheet)];
         }
-        catch (PartTimeSheetWithoutGroupsException e)
+        catch (DatedTimetableException e)
         {
             unread.Add(
                 place: $"the sheet '{sheet.Name}'",
@@ -50,26 +50,45 @@ internal sealed partial class PartTimeSheetReader(DayLabel days, UnreadEntries u
     private IEnumerable<DatedCell> ReadLessons(IXLWorksheet sheet)
     {
         var header = sheet.RowsUsed()
-            .FirstOrDefault(row => FindGroups(row).Any());
+            .Select(row => new GroupHeaderRow(row.RowNumber(), FindGroups(row)))
+            .FirstOrDefault(row => !row.Groups.IsEmpty);
         if (header is null)
         {
             throw new PartTimeSheetWithoutGroupsException();
         }
+        if (header.Groups[0].Number == 1)
+        {
+            throw new PartTimeSheetWithoutLabelsException();
+        }
 
-        var groups = FindGroups(header)
-            .ToImmutableArray();
+        // A merged cell is a lesson of several groups or slots. Its first column or row can be hidden.
         return sheet.RowsUsed()
-            .Where(row => row.RowNumber() > header.RowNumber())
+            .Where(row => row.RowNumber() > header.Number)
             .Where(row => !row.IsHidden)
-            .SelectMany(row => ReadRow(row, groups));
+            .SelectMany(CellsOfGroups)
+            .Select(cell => cell.ActualRange())
+            .Where(range => ReadText(range.FirstCell()).Length > 0)
+            .DistinctBy(range => range.RangeAddress.ToString())
+            .Select(range => TryRead(range, header.Groups))
+            .OfType<DatedCell>();
+
+        IEnumerable<IXLCell> CellsOfGroups(IXLRow row)
+        {
+            return header.Groups.Select(group => row.Cell(group.Number));
+        }
     }
 
-    private static IEnumerable<GroupColumn> FindGroups(IXLRow row)
+    private sealed record GroupHeaderRow(int Number, ImmutableArray<GroupColumn> Groups);
+
+    private static ImmutableArray<GroupColumn> FindGroups(IXLRow row)
     {
-        return row.CellsUsed()
-            .Where(cell => !cell.WorksheetColumn().IsHidden)
-            .Select(ReadHeader)
-            .OfType<GroupColumn>();
+        return
+        [
+            .. row.CellsUsed()
+                .Where(cell => !cell.WorksheetColumn().IsHidden)
+                .Select(ReadHeader)
+                .OfType<GroupColumn>(),
+        ];
 
         static GroupColumn? ReadHeader(IXLCell cell)
         {
@@ -81,22 +100,6 @@ internal sealed partial class PartTimeSheetReader(DayLabel days, UnreadEntries u
             return new(
                 cell.WorksheetColumn().ColumnNumber(),
                 header.Groups["name"].Value);
-        }
-    }
-
-    private IEnumerable<DatedCell> ReadRow(IXLRow row, ImmutableArray<GroupColumn> groups)
-    {
-        // A merged cell is a lesson of several groups or slots, and is read where it starts.
-        var cells = groups.Select(group => row.Cell(group.Number))
-            .Where(cell => ReadText(cell).Length > 0)
-            .Select(cell => cell.ActualRange())
-            .ToArray();
-        foreach (var range in cells)
-        {
-            if (TryRead(range, groups) is { } cell)
-            {
-                yield return cell;
-            }
         }
     }
 
@@ -168,17 +171,9 @@ internal sealed partial class PartTimeSheetReader(DayLabel days, UnreadEntries u
         int? slot = label.Groups["slot"] is { Success: true } numeral
             ? NumberHelper.FromRoman(numeral.Value)
             : null;
-        var start = ParseTime(label.Groups["start"]);
-        var end = ParseTime(label.Groups["end"]);
+        var start = EntryTime.Parse(label.Groups["start"].Value);
+        var end = EntryTime.Parse(label.Groups["end"].Value);
         return new(slot, new(Start: start, End: end));
-
-        static TimeOnly ParseTime(Group time)
-        {
-            return TimeOnly.ParseExact(
-                s: time.Value,
-                format: "H:mm",
-                CultureInfo.InvariantCulture);
-        }
     }
 
     /// <summary>The published workbooks import their cells from another one, so they hold formulas.</summary>

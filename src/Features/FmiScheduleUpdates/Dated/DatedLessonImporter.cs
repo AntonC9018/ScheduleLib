@@ -62,11 +62,11 @@ internal sealed partial class DatedLessonImporter
                     source.Content,
                     days,
                     unread),
-                _ => throw new ArgumentOutOfRangeException(nameof(source)),
+                _ => throw new UnsupportedDatedSourceKindException(source.Kind),
             };
         }
         // The libraries that open the files fail in many ways on a broken one.
-        catch (Exception e) when (e is not ArgumentOutOfRangeException)
+        catch (Exception e) when (e is not UnsupportedDatedSourceKindException)
         {
             unread.Add(
                 place: "the whole file",
@@ -101,7 +101,10 @@ internal sealed partial class DatedLessonImporter
         DatedAttendance FindGroup(string name)
         {
             var group = _context.Schedule.Group(name);
-            return new(group.Id, SubGroup.All);
+            return new(
+                group.Id,
+                SubGroup: SubGroup.All,
+                Language: SubGroup.All);
         }
     }
 
@@ -113,6 +116,11 @@ internal sealed partial class DatedLessonImporter
             cell,
             named,
             groups);
+
+        static bool IsForBeginners(DatedLesson exam)
+        {
+            return exam.Attendance.Any(part => part.SubGroup == SpecialSubGroups.Beginners);
+        }
 
         // The language exam of beginners stands next to that of the others, who aren't named.
         var forBeginners = exams
@@ -133,18 +141,16 @@ internal sealed partial class DatedLessonImporter
             };
         }
 
-        static bool IsForBeginners(DatedLesson exam)
-        {
-            return exam.Attendance.Any(part => part.SubGroup == SpecialSubGroups.Beginners);
-        }
-
         static DatedAttendance NameNonBeginners(DatedAttendance part)
         {
             if (part.SubGroup != SubGroup.All)
             {
                 return part;
             }
-            return new(part.Group, SpecialSubGroups.NonBeginners);
+            return part with
+            {
+                SubGroup = SpecialSubGroups.NonBeginners,
+            };
         }
     }
 
@@ -206,16 +212,19 @@ internal sealed partial class DatedLessonImporter
             {
                 return group;
             }
-            return new(group.Group, subGroup);
+            return group with
+            {
+                SubGroup = subGroup,
+            };
         }
     }
 
-    private readonly record struct EntryTime(
+    private readonly record struct LessonTime(
         int? Slot,
         TimeOnly Start,
         TimeOnly? End);
 
-    private static EntryTime TimeOf(DatedCell cell, TimetableEntry entry)
+    private static LessonTime TimeOf(DatedCell cell, TimetableEntry entry)
     {
         if (entry.Start is not { } start)
         {
