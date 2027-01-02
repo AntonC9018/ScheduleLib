@@ -1,0 +1,151 @@
+using ScheduleLib;
+using ScheduleService.Api;
+using ScheduleService.Timetables;
+
+namespace ScheduleService.Tests;
+
+/// <summary>The published timetables of part-time groups and of the exams.</summary>
+public sealed class DatedTimetableTests : IDisposable
+{
+    private readonly TestTempDirectory _data = new("schedule-service");
+
+    public void Dispose()
+    {
+        _data.Dispose();
+    }
+
+    [Fact]
+    public async Task PartTimeGroupsHaveTheLessonsOfTheirSheets()
+    {
+        await using var service = await StartAsync();
+
+        var status = await service.GetAsync<StatusAnswer>("/api/v1/status");
+        var group = await service.GetAsync<TimetableGroup>("/api/v1/groups/iafr2602");
+        var day = await service.GetAsync<DayAnswer>("/api/v1/lessons/on/2026-10-26?group=IAFR2602");
+
+        Assert.Empty(status.Problems);
+        var subgroups = Assert.Single(group.Choices);
+        Assert.Equal(expected: "I, II", actual: string.Join(", ", subgroups.Options));
+        var first = day.Lessons[0];
+        Assert.Equal(expected: "HTML si CSS. de progr.", actual: first.Course);
+        Assert.Equal(expected: new(15, 0), actual: first.Start);
+        Assert.Equal(expected: "J. Isac", actual: Assert.Single(first.Teachers));
+        Assert.Equal(expected: "122/4", actual: first.Room);
+        Assert.Equal(
+            expected: ["IAFR2601", "IAFR2602", "IȘEFR2601"],
+            actual: first.Attendance.Select(attendance => attendance.Group));
+    }
+
+    [Fact]
+    public async Task AStudentSeesTheExamsOfTheirOptions()
+    {
+        await using var service = await StartAsync();
+
+        var all = await service.GetAsync<LessonsAnswer>("/api/v1/exams?group=DJ2603");
+        var romanian = await service.GetAsync<LessonsAnswer>("/api/v1/exams?group=DJ2603&option=ro");
+
+        Assert.All(all.Lessons, exam => Assert.Equal(expected: LessonType.Exam, actual: exam.Type));
+        Assert.Equal(
+            expected:
+            [
+                "12-15 11:00 Limba straina",
+                "12-18 11:00 Designul narativ pentru jocuri",
+                "12-21 08:00 Grafică și animație 2D",
+                "12-24 11:00 Visual scripting p/u dezvoltarea jocurilor",
+                "12-27 08:00 Proiectarea jocurilor video",
+                "12-30 08:00 Fundamentele programării",
+            ],
+            actual: romanian.Lessons.Where(exam => !IsForBeginners(exam))
+                .Select(exam => $"{exam.Date:MM-dd} {exam.Start:HH:mm} {exam.Course}"));
+        Assert.Contains(all.Lessons, exam => !romanian.Lessons.Contains(exam, SameId.Instance));
+
+        static bool IsForBeginners(TimetableLesson exam)
+        {
+            return exam.Attendance.Any(attendance =>
+                attendance.Options.Any(option => option.Option == SpecialSubGroups.Beginners.Value));
+        }
+    }
+
+    [Fact]
+    public async Task EveryExamIsInACourseThatItsGroupHas()
+    {
+        await using var service = await StartAsync();
+
+        var week = await service.GetAsync<LessonsAnswer>("/api/v1/lessons");
+        var exams = await service.GetAsync<LessonsAnswer>("/api/v1/exams");
+
+        var courses = week.Lessons.SelectMany(CoursesOfGroups)
+            .ToHashSet();
+        var unknown = exams.Lessons.Where(exam => exam.Date >= new DateOnly(2026, 12, 15))
+            .SelectMany(CoursesOfGroups)
+            .Where(course => !course.Group.Contains("FR", StringComparison.Ordinal))
+            .Where(course => !courses.Contains(course));
+        Assert.Empty(unknown);
+
+        static IEnumerable<(string Group, string Course)> CoursesOfGroups(TimetableLesson lesson)
+        {
+            return lesson.Attendance.Select(attendance => (attendance.Group, lesson.Course));
+        }
+    }
+
+    [Fact]
+    public async Task FilesThatCannotBeReadDoNotTakeTheWeeklyLessons()
+    {
+        var website = CreateWebsite();
+        website.DatedContent = "<html>Sign in</html>"u8.ToArray();
+        await using var service = new RunningService(_data.Path, website);
+        _ = service.Client;
+        await service.WaitForCheckAsync();
+
+        var status = await service.GetAsync<StatusAnswer>("/api/v1/status");
+
+        Assert.Equal(expected: 4, actual: status.Problems.Length);
+        Assert.Equal(expected: ImportedFixture.FirstProjection.Lessons.Length, actual: status.LessonCount);
+    }
+
+    [Fact]
+    public async Task TheLastCopyOfAFileIsUsedWhenItCannotBeDownloaded()
+    {
+        int lessonCount;
+        await using (var service = await StartAsync())
+        {
+            var status = await service.GetAsync<StatusAnswer>("/api/v1/status");
+            lessonCount = status.LessonCount;
+        }
+
+        var website = CreateWebsite();
+        website.DatedContent = "<html>Sign in</html>"u8.ToArray();
+        await using var restarted = new RunningService(_data.Path, website);
+        _ = restarted.Client;
+        await restarted.WaitForCheckAsync();
+
+        var later = await restarted.GetAsync<StatusAnswer>("/api/v1/status");
+        Assert.All(later.Problems, problem => Assert.EndsWith("the last copy is used.", problem));
+        Assert.Equal(expected: 4, actual: later.Problems.Length);
+        Assert.Equal(expected: lessonCount, actual: later.LessonCount);
+    }
+
+    private sealed class SameId : IEqualityComparer<TimetableLesson>
+    {
+        public static readonly SameId Instance = new();
+
+        public bool Equals(TimetableLesson? x, TimetableLesson? y) => x?.Id == y?.Id;
+        public int GetHashCode(TimetableLesson lesson) => lesson.Id.GetHashCode(StringComparison.Ordinal);
+    }
+
+    private static FakeWebsite CreateWebsite()
+    {
+        return new()
+        {
+            HasDatedTimetables = true,
+        };
+    }
+
+    private async Task<RunningService> StartAsync()
+    {
+        var service = new RunningService(_data.Path, CreateWebsite());
+        _ = service.Client;
+        await service.WaitForCheckAsync();
+        return service;
+    }
+}

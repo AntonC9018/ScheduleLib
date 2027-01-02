@@ -10,7 +10,26 @@ internal sealed class FakeWebsite : HttpMessageHandler
     public const string SecondVersion = "second";
     private static readonly string[] Years = ["I", "II", "III"];
 
+    private const string DatedFiles = "/dated/";
+
+    private const string DatedTimetables =
+        $"""
+        <h3>Ciclul I, Licență, FR</h3>
+        <p>Anii I, III: <a href="{DatedFiles}26.10.26_an1-3.xlsx">26.10.2026 – 22.11.2026</a></p>
+        <p>Anii II, IV: <a href="{DatedFiles}21.09.26_an2-4.xlsx">21.09.2026 – 18.10.2026</a>
+        <a href="{DatedFiles}23.11.26_an2-4.xlsx">23.11.2026 – 24.12.2026</a></p>
+        <h2>Orarul sesiunii ordinare</h2>
+        <h3>Ciclul I, Licență</h3>
+        <p>Anii I-III Licență: <a href="{DatedFiles}15.12.26_an1-3.pdf">15.12.2026 – 31.01.2027</a></p>
+        """;
+
     public bool IsDown { get; set; }
+
+    /// <summary>Whether it has the timetables of part-time groups and of the exams too.</summary>
+    public bool HasDatedTimetables { get; init; }
+
+    /// <summary>What it answers in place of the files of <see cref="HasDatedTimetables"/>.</summary>
+    public byte[]? DatedContent { get; set; }
     public string Version { get; set; } = FirstVersion;
     public string[] TeachingDates { get; } = AutumnDates();
 
@@ -45,9 +64,19 @@ internal sealed class FakeWebsite : HttpMessageHandler
         }
         if (url == FmiScheduleClient.SchedulePage)
         {
+            var html = CreateHtml(TeachingDates);
             return new(HttpStatusCode.OK)
             {
-                Content = new StringContent(CreateHtml(TeachingDates)),
+                Content = new StringContent(HasDatedTimetables
+                    ? html + DatedTimetables
+                    : html),
+            };
+        }
+        if (url.LocalPath.StartsWith(DatedFiles, StringComparison.Ordinal))
+        {
+            return new(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(DatedContent ?? ReadFile("dated", url)),
             };
         }
         return new(HttpStatusCode.OK)

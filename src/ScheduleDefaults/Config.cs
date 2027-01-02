@@ -98,6 +98,18 @@ public static class Config
                 new(From: "RA U&Vuforia", To: "U&Vuforia"),
                 // "UI/UX" is mis-tokenized into "U X" by one of the docs.
                 new(From: "Designul UI/U X", To: "Designul UI/UX"),
+                // The exam timetable spells these courses differently than the weekly ones.
+                new(From: "Designul UI / UX", To: "Designul UI/UX"),
+                new(From: "L.str.", To: "Limba straina"),
+                new(From: "Calcul Dif.și Int.", To: "Calcul difer. și integral"),
+                new(From: "Visual scripting p/u dezvoltarea jocurilor", To: "VSDG"),
+                new(From: "Grafică și anim.2D", To: "Grafică și animație 2D"),
+                new(From: "Antrepren.", To: "Antreprenoriat inovativ"),
+                new(From: "Dezvoltarea jocurilor 3D pe platforma Unity", To: "DJ 3DU"),
+                new(From: "Pachet opțional (modul)", To: "Pachet opțional"),
+                new(From: "Sisteme de Monitorizare & Analiză a infrastructurii IT", To: "SMAI"),
+                new(From: "Fotogrametria și scanarea 3D", To: "Fotogrametrie și scanare 3D"),
+                new(From: "Dezv. aplicațiilor RA cu Unity și Vuforia", To: "U&Vuforia"),
             };
         }
     }

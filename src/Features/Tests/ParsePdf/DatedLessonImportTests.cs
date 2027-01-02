@@ -1,0 +1,186 @@
+using ClosedXML.Excel;
+using FmiScheduleUpdates;
+using ScheduleLib;
+using ScheduleLib.Builders;
+using ScheduleLib.Parsing;
+using ScheduleLib.Parsing.GroupParser;
+using ScheduleLib.ScheduleDefaults;
+
+namespace ParsePdf.Tests;
+
+public sealed class DatedLessonImportTests
+{
+    private const string Algebra = "Algebra (sem), A. Popa, 145/4";
+    private readonly ScheduleImportContext _context = CreateContext();
+
+    [Fact]
+    public void ALessonHasTheDateTimeAndGroupOfItsPlace()
+    {
+        var imported = Import(sheet => sheet.Cell("D4").Value = Algebra);
+
+        var lesson = Assert.Single(imported.Lessons);
+        Assert.Empty(imported.Unread);
+        Assert.Equal(expected: new(2026, 10, 26), actual: lesson.Date);
+        Assert.Equal(expected: 1, actual: lesson.Slot);
+        Assert.Equal(expected: new(8, 0), actual: lesson.Start);
+        Assert.Equal(expected: new(9, 30), actual: lesson.End);
+        Assert.Equal(expected: LessonType.Seminar, actual: lesson.Type);
+        var attendance = Assert.Single(lesson.Attendance);
+        Assert.Equal(expected: _context.Schedule.Group("MFR2601").Id, actual: attendance.Group);
+        Assert.Equal(expected: SubGroup.All, actual: attendance.SubGroup);
+    }
+
+    [Fact]
+    public void ADayAndALessonCanTakeSeveralCells()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D5").Value = Algebra;
+            sheet.Range("D5:E6")
+                .Merge();
+        });
+
+        var lesson = Assert.Single(imported.Lessons);
+        Assert.Equal(expected: new(2026, 10, 26), actual: lesson.Date);
+        Assert.Equal(expected: new(9, 45), actual: lesson.Start);
+        Assert.Equal(expected: new(13, 0), actual: lesson.End);
+        Assert.Equal(expected: 2, actual: lesson.Attendance.Length);
+    }
+
+    [Fact]
+    public void ALessonCanHaveATimeOfItsOwn()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = $"17.00\n{Algebra}";
+            sheet.Cell("D5").Value = $"13:15 -16:45\n{Algebra}";
+        });
+
+        Assert.Equal(
+            expected: [(null, new(17, 0), new(18, 30)), (null, new(13, 15), new(16, 45))],
+            actual: imported.Lessons.Select(lesson => (lesson.Slot, lesson.Start, lesson.End!.Value)));
+    }
+
+    [Fact]
+    public void WhatTheFacultyHidesIsNotRead()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = Algebra;
+            sheet.Row(4)
+                .Hide();
+            sheet.Cell("E5").Value = Algebra;
+            sheet.Column("E")
+                .Hide();
+        });
+
+        Assert.Empty(imported.Lessons);
+        Assert.Empty(imported.Unread);
+    }
+
+    [Fact]
+    public void AMistakeCostsOnlyItsOwnLesson()
+    {
+        var imported = Import(sheet =>
+        {
+            sheet.Cell("D4").Value = Algebra;
+            sheet.Cell("E4").Value = "A. Popa, 145/4";
+            sheet.Cell("B7").Value = "Luni,\n27.10.2026";
+            sheet.Cell("D7").Value = Algebra;
+        });
+
+        Assert.Single(imported.Lessons);
+        Assert.Equal(
+            expected: ["2026-10-27 is a Tuesday, but the day says 'Luni'.", "'A. Popa' doesn't follow a course."],
+            actual: imported.Unread.Select(entry => entry.Reason));
+    }
+
+    [Fact]
+    public void ABrokenFileIsReported()
+    {
+        var importer = new DatedLessonImporter(_context);
+
+        importer.Import(new(
+            Name: "the sheet",
+            DatedSourceKind.PartTimeLessons,
+            Content: "not a workbook"u8.ToArray()));
+
+        Assert.Empty(importer.Lessons);
+        var unread = Assert.Single(importer.Unread);
+        Assert.Equal(expected: "the sheet", actual: unread.Source);
+    }
+
+    [Theory]
+    [InlineData("M 2601 (ro) 16", "M2601(ro)", null)]
+    [InlineData("I2502 (ru) 19", "I2502(ru)", null)]
+    [InlineData("IA 2601 (Dual) 12", "DU-IA2601", null)]
+    [InlineData("DJ 2601 (ro+en)27", "DJ2601(ro)", "ro")]
+    [InlineData("DJ 2602 (ru+en)38", "DJ2602(ru)", "ru")]
+    public void ReadsTheGroupsOfExams(
+        string header,
+        string name,
+        string? sharedLanguage)
+    {
+        var group = ExamGroupHeader.Parse(header);
+
+        Assert.Equal(expected: name, actual: group.Name);
+        Assert.Equal(expected: sharedLanguage, actual: group.SharedLanguage);
+    }
+
+    [Fact]
+    public void StudentsOfAnEnglishGroupTakeExamsWithTheGroupOfTheirLanguage()
+    {
+        var romanian = _context.Schedule.Group("DJ2601(ro)");
+        var english = _context.Schedule.Group("DJ2603(en)");
+        _ = _context.Schedule.Group("DJ2503(en)");
+        var groups = new ExamGroups(_context.Schedule);
+
+        Assert.Equal(
+            expected: [new(romanian.Id, SubGroup.All), new(english.Id, SpecialSubGroups.Ro)],
+            actual: groups.Find("DJ 2601 (ro+en)27"));
+        Assert.Throws<UnknownExamGroupException>(() => groups.Find("DJ 2602 (ru+en)38"));
+    }
+
+    private DatedLessonImporter Import(Action<IXLWorksheet> addLessons)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("orar");
+        sheet.Cell("D3").Value = "MFR2601";
+        sheet.Cell("E3").Value = "IAFR2601+";
+        sheet.Cell("B4").Value = "Luni,\n26.10.2026";
+        sheet.Range("B4:B6")
+            .Merge();
+        sheet.Cell("C4").Value = "I\n 08:00-9:30";
+        sheet.Cell("C5").Value = " II\n09:45-11:15";
+        sheet.Cell("C6").Value = "III\n11:30-13:00";
+        sheet.Cell("C7").Value = "I\n15:00-16:30";
+        addLessons(sheet);
+        using var content = new MemoryStream();
+        workbook.SaveAs(content);
+
+        var importer = new DatedLessonImporter(_context);
+        importer.Import(new(
+            Name: "the sheet",
+            DatedSourceKind.PartTimeLessons,
+            content.ToArray()));
+        return importer;
+    }
+
+    private static ScheduleImportContext CreateContext()
+    {
+        var context = ScheduleImportContext.Create(new()
+        {
+            DayNameProvider = new(),
+            CourseNameUnifierConfig = Config.CourseNameUnifier,
+            ParserFactory = new(new()
+            {
+                ProcessSpacesCourseName = Config.WhiteSpaceActionCourseName,
+            }),
+        });
+        context.Schedule.GroupParseContext = GroupParseContext.Create(new()
+        {
+            CurrentStudyYear = new(2026),
+        });
+        return context;
+    }
+}

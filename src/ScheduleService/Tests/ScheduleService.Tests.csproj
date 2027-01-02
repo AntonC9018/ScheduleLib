@@ -18,5 +18,9 @@
             Include="$(RootPath)src\Features\Integration\data\2026_sem1\zi\11.10.26\*.pdf"
             CopyToOutputDirectory="PreserveNewest"
             Link="website\second\%(Filename)%(Extension)" />
+        <None
+            Include="$(RootPath)src\Features\Integration\data\2026_sem1\fr\*.xlsx;$(RootPath)src\Features\Integration\data\2026_sem1\exams\*.pdf"
+            CopyToOutputDirectory="PreserveNewest"
+            Link="website\dated\%(Filename)%(Extension)" />
     </ItemGroup>
 </Project>

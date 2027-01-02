@@ -53,6 +53,12 @@ public static class FmiScheduleImporter
             context,
             cells,
             cohorts.Add);
+        var dated = new DatedLessonImporter(context);
+        foreach (var source in update.DatedSources)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            dated.Import(source);
+        }
 
         string? sourceConflicts = null;
         Schedule schedule;
@@ -72,7 +78,11 @@ public static class FmiScheduleImporter
             schedule,
             context.TimeConfig,
             cells,
-            sourceConflicts);
+            sourceConflicts)
+        {
+            DatedLessons = dated.Lessons,
+            Unread = dated.Unread,
+        };
     }
 
     private static List<PdfScheduleCell> ReadCells(
