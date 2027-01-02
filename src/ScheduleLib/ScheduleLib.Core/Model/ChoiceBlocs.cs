@@ -241,6 +241,15 @@ public sealed class OpenChoices
 
     private static ImmutableArray<OpenChoice> FindOpen(Group group, HashSet<LessonChoice> observed)
     {
+        bool IsDeclinedByALesson(ChoiceBloc bloc)
+        {
+            if (observed.Any(choice => choice.Option == bloc.Declined))
+            {
+                return true;
+            }
+            return false;
+        }
+
         Debug.Assert(
             !group.ChoiceBlocs
                 .Where(bloc => bloc.IsOptional)
@@ -253,15 +262,6 @@ public sealed class OpenChoices
                 .Select(bloc => new OpenChoice(bloc, SelectableOptions(bloc)))
                 .Where(open => open.Options.Length >= 2),
         ];
-
-        bool IsDeclinedByALesson(ChoiceBloc bloc)
-        {
-            if (observed.Any(choice => choice.Option == bloc.Declined))
-            {
-                return true;
-            }
-            return false;
-        }
 
         ImmutableArray<Alternative> SelectableOptions(ChoiceBloc bloc)
         {
