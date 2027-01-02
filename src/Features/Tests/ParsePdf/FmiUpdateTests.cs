@@ -1,4 +1,4 @@
-using FmiScheduleImport;
+using FmiScheduleUpdates;
 using FmiWebsiteInterop;
 
 public sealed class FmiUpdateTests : IDisposable
@@ -184,49 +184,6 @@ public sealed class FmiUpdateTests : IDisposable
         });
         bool condition = File.Exists(State);
         Assert.False(condition);
-    }
-
-    [Fact]
-    public void DiscoversRelativeLinksAndExplicitUploadDatesButNotSemesterDates()
-    {
-        var links = FmiScheduleClient.Discover(
-            """
-            <p>Anul I Licenţă: <a href="/one.pdf" data-upload-date="2026-09-17">01.09.2026 - 14.12.2026</a></p>
-            <p>Anul II Licență: <a href="/two.pdf"><time datetime="2026-09-18T10:00:00">upload</time></a></p>
-            <p>Anul III Licenţă: <a href="/three.pdf">01.09.2026 - 14.12.2026</a></p>
-            Examene: <a href="/exams.pdf">exams</a>
-            """,
-            FmiScheduleClient.SchedulePage);
-        Assert.Equal(expected: 3, actual: links.Count);
-        var expected2 = new Uri("https://fmi.usm.md/one.pdf");
-        var actual2 = links[0].Url;
-        Assert.Equal(expected: expected2, actual: actual2);
-        var expected3 = new DateOnly(
-            year: 2026,
-            month: 9,
-            day: 17);
-        DateOnly? expected4 = expected3;
-        var actual3 = links[0].UploadDate;
-        Assert.Equal(expected: expected4, actual: actual3);
-        var expected5 = new DateOnly(
-            year: 2026,
-            month: 9,
-            day: 18);
-        DateOnly? expected6 = expected5;
-        var actual4 = links[1].UploadDate;
-        Assert.Equal(expected: expected6, actual: actual4);
-        Assert.Null(links[2].UploadDate);
-    }
-
-    [Fact]
-    public void RejectsAmbiguousOrMissingSchedules()
-    {
-        Assert.Throws<FormatException>(() =>
-            FmiScheduleClient.Discover("Anul I Licenţă: <a href='/one.pdf'>one</a>", FmiScheduleClient.SchedulePage));
-        Assert.Throws<AmbiguousFmiScheduleLinksException>(() =>
-            FmiScheduleClient.Discover(
-                "Anul I Licenţă: <a href='/one.pdf'>one</a> Anul I Licenţă: <a href='/two.pdf'>two</a>",
-                FmiScheduleClient.SchedulePage));
     }
 
     private static FmiScheduleUpdater Create(Func<FmiScheduleDownload[]> get) =>

@@ -69,6 +69,21 @@ public sealed class IcsCalendarWriterTests
     }
 
     [Fact]
+    public void OnlySubscriptions_SayHowOftenToRefresh()
+    {
+        var file = WriteText(Calendar());
+        var subscription = PhysicalLines(Calendar() with
+        {
+            RefreshInterval = TimeSpan.FromMinutes(90),
+        });
+
+        Assert.DoesNotContain(expectedSubstring: "REFRESH-INTERVAL", actualString: file);
+        Assert.DoesNotContain(expectedSubstring: "X-PUBLISHED-TTL", actualString: file);
+        Assert.Contains("REFRESH-INTERVAL;VALUE=DURATION:PT1H30M", subscription);
+        Assert.Contains("X-PUBLISHED-TTL:PT1H30M", subscription);
+    }
+
+    [Fact]
     public void Calendar_HasChisinauVTimeZone()
     {
         var lines = PhysicalLines(Calendar());

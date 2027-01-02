@@ -1,0 +1,13 @@
+# The service needs only the sources and how to build them.
+*
+!.editorconfig
+!Directory.Build.props
+!Directory.Build.targets
+!nuget.config
+!build
+!src
+src/**/Tests
+src/**/bin
+src/**/obj
+src/ScheduleService/.env
+src/ScheduleService/state

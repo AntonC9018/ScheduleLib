@@ -19,3 +19,7 @@ __pycache__/
 # Private registry summaries and any future local history downloads
 **/.registry-history/
 tokens.json
+
+# What the schedule service keeps, and its settings with the webhook key
+/src/ScheduleService/state/
+/src/ScheduleService/.env

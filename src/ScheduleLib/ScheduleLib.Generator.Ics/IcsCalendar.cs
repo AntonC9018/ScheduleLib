@@ -23,4 +23,16 @@ public sealed record IcsCalendar
     public string TimeZoneId { get; init; } = "Europe/Chisinau";
 
     public required IReadOnlyList<IcsEvent> Events { get; init; }
+
+    /// <summary>
+    /// When the events were last changed. Null stands for the moment of writing, so only calendars
+    /// that have it are written the same each time.
+    /// </summary>
+    public DateTimeOffset? ChangedAt { get; init; }
+
+    /// <summary>
+    /// How often a calendar application should ask for the calendar again. Null for a file that is
+    /// imported once.
+    /// </summary>
+    public TimeSpan? RefreshInterval { get; init; }
 }

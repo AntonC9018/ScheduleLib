@@ -2,20 +2,45 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using FmiWebsiteInterop;
 
-namespace FmiScheduleImport;
+namespace FmiScheduleUpdates;
 
 public sealed record ScheduleSourceHash(
     int Year,
     string Url,
     string Sha256,
-    DateOnly? UploadDate);
+    DateOnly? UploadDate)
+{
+    public static ScheduleSourceHash Of(FmiScheduleDownload download)
+    {
+        var contentHash = SHA256.HashData(download.Content);
+        var link = download.Link;
+        return new(
+            link.Year,
+            Url: link.Url.AbsoluteUri,
+            Sha256: Convert.ToHexStringLower(contentHash),
+            link.UploadDate);
+    }
+}
 
 public sealed record ScheduleUpdateState(int Version, DateOnly PeriodStart, IReadOnlyList<ScheduleSourceHash> Sources);
 
 public sealed record ScheduleUpdate(
     DateOnly PeriodStart,
     IReadOnlyList<FmiScheduleDownload> Downloads,
-    IReadOnlyList<ScheduleSourceHash> Sources);
+    IReadOnlyList<ScheduleSourceHash> Sources)
+{
+    /// <summary>
+    /// The timetables of dated lessons and exams. What can't be read in them is reported and doesn't
+    /// stop the import.
+    /// </summary>
+    public IReadOnlyList<DatedSource> DatedSources { get; init; } = [];
+
+    /// <summary>
+    /// The weekly PDFs of the other semester. Only their groups are taken, because those have exams
+    /// whichever semester their own PDF is of.
+    /// </summary>
+    public IReadOnlyList<FmiScheduleDownload> GroupSources { get; init; } = [];
+}
 
 public sealed record ScheduleUpdateResult(bool Updated, DateOnly PeriodStart);
 
@@ -122,21 +147,7 @@ public sealed class FmiScheduleUpdater(
             throw new FormatException("An update requires all three bachelor schedules.");
         }
 
-        ScheduleSourceHash DescribeSource(FmiScheduleDownload download)
-        {
-            var year = download.Link.Year;
-            var url = download.Link.Url.AbsoluteUri;
-            var contentHash = SHA256.HashData(download.Content);
-            var hashText = Convert.ToHexStringLower(contentHash);
-            var uploadDate = download.Link.UploadDate;
-            return new ScheduleSourceHash(
-                year,
-                Url: url,
-                Sha256: hashText,
-                uploadDate);
-        }
-
-        var sources = downloads.Select(DescribeSource)
+        var sources = downloads.Select(ScheduleSourceHash.Of)
             .ToArray();
         var changed = sources.Where(source =>
             {

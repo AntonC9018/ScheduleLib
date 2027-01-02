@@ -15,6 +15,13 @@ public static class SemesterHelper
         return (int) semester + 1;
     }
 
+    /// <summary>The number of the semester counted from the start of the group's study.</summary>
+    public static int NumberInStudy(this Semester semester, Grade grade)
+    {
+        int semestersOfEarlierYears = (grade.Value - 1) * (int) Semester.Count;
+        return semestersOfEarlierYears + semester.AsOrdinal();
+    }
+
     public static Semester FromInt(int value)
     {
         return value switch

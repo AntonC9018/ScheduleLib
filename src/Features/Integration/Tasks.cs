@@ -3,7 +3,7 @@ using ScheduleLib.Parsing;
 using System.Diagnostics;
 using System.Globalization;
 using ConvertDocToDocx;
-using FmiScheduleImport;
+using FmiScheduleUpdates;
 using DocumentFormat.OpenXml.Packaging;
 using Microsoft.Extensions.DependencyInjection;
 using QuizModels;

@@ -1,4 +1,4 @@
-using FmiScheduleImport;
+using FmiScheduleUpdates;
 using ScheduleLib.Import.Pdf;
 using ScheduleLib.Parsing;
 using ScheduleLib;

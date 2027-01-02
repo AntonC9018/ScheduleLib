@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\ScheduleService.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None
+            Include="$(RootPath)src\Features\Integration\data\2026_sem1\zi\21.09.26\*.pdf"
+            CopyToOutputDirectory="PreserveNewest"
+            Link="website\first\%(Filename)%(Extension)" />
+        <None
+            Include="$(RootPath)src\Features\Integration\data\2026_sem1\zi\11.10.26\*.pdf"
+            CopyToOutputDirectory="PreserveNewest"
+            Link="website\second\%(Filename)%(Extension)" />
+        <None
+            Include="$(RootPath)src\Features\Tests\ParsePdf\Fixtures\dated\*"
+            CopyToOutputDirectory="PreserveNewest"
+            Link="website\dated\%(Filename)%(Extension)" />
+    </ItemGroup>
+</Project>

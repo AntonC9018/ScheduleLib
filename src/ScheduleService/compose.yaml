@@ -1,0 +1,21 @@
+name: schedule-service
+services:
+  schedule:
+    build:
+      context: ../..
+      dockerfile: src/ScheduleService/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - state:/state
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  state:
