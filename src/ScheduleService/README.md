@@ -1,12 +1,15 @@
 # Schedule service
 
-Serves the faculty's timetable over HTTP. It reads the bachelor timetables (the three PDFs) from
-[fmi.usm.md/orar](https://fmi.usm.md/orar/) every hour, keeps the result in memory, answers
-questions about it as JSON and as calendars, and tells subscribers what changed.
+Serves the faculty's timetable over HTTP. It reads the bachelor timetables from
+[fmi.usm.md/orar](https://fmi.usm.md/orar/) every hour: the weekly lessons, the lessons of the
+part-time groups and the exams, with the dates of the semester. It keeps the result in memory,
+answers questions about it as JSON and as calendars, tells subscribers what changed, and has a web
+page for everyone else.
 
 ## Start it with Docker
 
-The machine needs Docker with Compose, git and access to the internet.
+The machine needs Docker with Compose, git and access to the internet. The part-time timetables are
+Google Sheets, which come from `docs.google.com` and `*.googleusercontent.com`.
 
 ```sh
 git clone https://github.com/AntonC9018/ScheduleLib.git
@@ -15,6 +18,8 @@ echo "ScheduleService__AdminKey=$(openssl rand -hex 32)" > .env   # only for web
 docker compose up -d --build
 curl http://localhost:8080/api/v1/status
 ```
+
+The web page is at <http://localhost:8080/>.
 
 `docker compose ps` shows `healthy` once a timetable is served. To use another port, add
 `PORT=9000` to `.env`. To update, run `git pull` and the `up` command again. The timetable, the
@@ -30,22 +35,32 @@ ScheduleService__TrustedProxies__0=172.16.0.0/12   # the proxy's address as the 
 
 Without Docker: `dotnet run --project src/ScheduleService`.
 
+## The web page
+
+`/` shows the timetable of a group or a teacher, in Romanian: one day with what is on now marked,
+the whole timetable, or the exams. Students leave out the optional subjects they don't take. The
+choice is in the address, so it can be bookmarked and shared, and the browser remembers it. The page
+also has the address for calendar applications.
+
+It is plain HTML, CSS and JavaScript in [wwwroot](wwwroot) that uses only the public API.
+
 ## Ask it
 
 All answers are public. `/openapi/v1.json` describes them in full.
 
 | `GET /api/v1/…` | Answer |
 | --- | --- |
-| `status` | Which version is served and when the website was last checked |
+| `status` | Which version is served, when the website was last checked and what it couldn't read |
 | `groups`, `groups/{name}` | Groups with what their students can choose |
 | `teachers` | Names of the teachers |
-| `lessons` | The weekly timetable, also by `day=tuesday` and `parity=odd` or `even` |
+| `lessons` | All lessons, also by `day=tuesday` and `parity=odd` or `even` |
+| `exams` | The exams and the consultations before them |
 | `lessons/now` | What is on at this moment |
 | `lessons/today`, `lessons/tomorrow` | What is on that day |
 | `lessons/on/tuesday`, `lessons/on/2026-09-15` | The next Tuesday, today included, or a date |
-| `calendar.ics` | The whole semester, for a calendar application to subscribe to |
+| `calendar.ics` | The whole semester with the exams, for a calendar application to subscribe to |
 
-Each of the last five takes these filters, and `calendar.ics` needs a group or a teacher:
+Each from `lessons` on takes these filters, and `calendar.ics` needs a group or a teacher:
 
 - `group=IA2401`
 - `option=…`, repeated, leaves out the lessons of the other options. `groups/IA2401` lists the
@@ -58,6 +73,13 @@ Letters with and without diacritics are the same. For example, a third-year stud
 ```text
 …/calendar.ics?group=IA2401&option=Securitatea rețelelor&option=Dezvoltarea aplicatiilor mobile
 ```
+
+A lesson of a day group repeats every week of the semester and has a `date` of `null`. Lessons of
+part-time groups and exams have a date each. An exam has no `end`, because only its start is
+published, and lasts three hours in calendars.
+
+A lesson keeps its `id` when it moves to another time, room or teacher, so a calendar application
+changes the event it already has.
 
 Days take the week's parity, holidays and the semester's dates into account, and say so in `status`
 and `weekParity`. Times are those of Chișinău.
@@ -107,11 +129,15 @@ Environment variables `ScheduleService__NAME`, for example in `.env`:
 
 ## What it doesn't know
 
-- Master's, part-time and exam timetables.
+- Master's timetables and the repeated exams.
+- The optional subjects of part-time groups, so it shows all of them. Their courses are named as in
+  the published sheets, abbreviations included.
 - Earlier versions: the current timetable stands for the whole semester, past weeks included.
-- The next academic year: semester dates, holidays, week parity and the optional packages are in
-  [Config](../ScheduleDefaults/Config.cs). Without dates for a group, questions about days are
-  answered with `503`.
+- The next academic year's holidays, week parity and optional packages. They aren't on the page with
+  the timetables, so they are in [Config](../ScheduleDefaults/Config.cs).
+
+When the website changes its format, a file or a cell that can't be read is listed in `problems` of
+`status` and in the log. The rest stays available.
 
 The reasons behind the design are in
 [its decision record](../../docs/decisions/schedule-service.md).

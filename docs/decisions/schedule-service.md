@@ -1,8 +1,8 @@
 # The schedule service keeps one timetable in memory
 
 - **Status:** accepted 2027-01-02.
-- **Scope:** `src/ScheduleService`. It carries out [#57][57], [#73][73] and the subscriptions of
-  [#56][56].
+- **Scope:** `src/ScheduleService`. It carries out [#57][57], [#72][72], [#73][73] and the
+  subscriptions of [#56][56].
 
 ## Problem
 
@@ -32,16 +32,31 @@ much more often than the timetable changes.
 - **Only the holder of the admin key adds webhooks.** The service posts to the given address from
   inside the university's network, so strangers mustn't choose it. For the same reason it doesn't
   follow redirects.
-- **The semester decides which PDFs count.** When the website has the PDFs of two semesters, those
-  of the earlier one are used until it ends.
+- **The website says when its timetables apply.** The page prints the dates of every file. They
+  decide which files are read and when lessons and exams take place. When the page has two
+  semesters, the earlier one is used until it ends.
+- **Lessons keep their ids.** A new version takes the ids of the lessons that it has in common with
+  the one before. Unchanged lessons are matched first. The others are matched by course, type and
+  who attends, those with the fewest differences first. Only a new lesson gets a new id, made from
+  what it says. An id can't always be made that way, because then every edit would change it.
+- **Lessons with dates stand next to `Schedule`.** Part-time lessons and exams don't repeat weekly,
+  so they aren't `RegularLesson`s. They have their own reader, which skips what it can't read and
+  reports it. The parsers of the weekly timetables stop at the first error, which is right for a
+  tool that someone watches. These files are written by hand and differ from week to week.
+- **A missing part-time or exam file doesn't block the rest.** The last good copy stands in for it.
+  The weekly PDFs are required, because without them most lessons would disappear.
+- **The web page is static files over the public API.** It needs no build step and no account, and
+  nothing that the API doesn't offer to everyone.
 
 ## Consequences
 
 - There is one instance. A second one would send every webhook twice.
 - The current timetable describes past weeks too. Serving them as they were needs stored versions.
-- The academic calendar stays in `Config.StudyWeeks` and the holidays next to it, so every academic
-  year needs a new build.
+- Week parity stays in `Config.StudyWeeks`, with the holidays and the optional packages next to it,
+  so every academic year needs a new build.
+- Losing the state directory gives every lesson that was edited since its first version a new id.
 
 [56]: https://github.com/AntonC9018/ScheduleLib/issues/56
 [57]: https://github.com/AntonC9018/ScheduleLib/issues/57
+[72]: https://github.com/AntonC9018/ScheduleLib/issues/72
 [73]: https://github.com/AntonC9018/ScheduleLib/issues/73
