@@ -20,6 +20,7 @@ from it.
 - [The formatter retains CleanupCode alongside package fixes](formatter-retains-cleanupcode.md)
 - [Scope plans for context-dependent dependencies](scope-plans.md)
 - [Registry synchronization](registry-sync.md)
+- [The schedule service keeps one timetable in memory](schedule-service.md)
 - [Google token context, credential request and timestamp helper (CR1000,
   CR1300)](google-token-context.md)
 

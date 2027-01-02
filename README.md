@@ -3,7 +3,8 @@
 ScheduleLib parses Moldova State University (FMI) schedule documents (Word, Excel, and PDFs from
 [fmi.usm.md/orar](https://fmi.usm.md/orar/)), exports timetables (PDF, ICS, Excel, and website
 JSON), and synchronizes the teacher registry, Google Calendar, and Google Drive via the
-`schedulelib` CLI.
+`schedulelib` CLI. The [schedule service](src/ScheduleService/README.md) answers questions about the
+current timetable over HTTP and runs in Docker.
 
 Top-level directories hold .NET libraries, integrations, CLI, and tests in `src/`, decisions and
 guides in `docs/`, and MSBuild targets and formatting scripts in `build/`.
