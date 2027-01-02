@@ -15,6 +15,7 @@ from it.
   CR1500)](analyzer-overload-builders-cr1001.md)
 - [Temporary suppressions pending design audits](analyzer-temporary-suppressions.md)
 - [Tuple API migration to record structs (CR0900)](analyzer-tuple-record-structs.md)
+- [Choice blocs belong to groups, registry labels to lessons](choice-blocs.md)
 - [Local CodingRules candidate adoption](codingrules-candidate-adoption.md)
 - [The formatter retains CleanupCode alongside package fixes](formatter-retains-cleanupcode.md)
 - [Scope plans for context-dependent dependencies](scope-plans.md)

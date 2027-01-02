@@ -33,11 +33,22 @@ public sealed class ElectiveCohorts
                 alternatives.Add(new Alternative(cell.Alternative!));
             }
         }
-        SplitConfig = CreateSplitConfig(context.Schedule.ImplicitSplitConfig ?? Config.ImplicitSplitConfig);
+        SplitConfig = CreateSplitConfig(
+            context.Schedule.ImplicitSplitConfig ?? Config.ImplicitSplitConfig,
+            _byGroup.Values.SelectMany(alternatives => alternatives));
     }
 
-    public static ImplicitSplitConfig CreateSplitConfig(ImplicitSplitConfig original)
+    /// <summary>
+    /// Students of the base option attend one cohort of it, so the cohorts are options next to the
+    /// others of its bloc.
+    /// </summary>
+    public static ImplicitSplitConfig CreateSplitConfig(
+        ImplicitSplitConfig original,
+        IEnumerable<Alternative> cohorts)
     {
+        var cohortOptions = cohorts.Distinct()
+            .Select(cohort => new CurriculumOptionDeclaration(cohort, CourseNames: []))
+            .ToArray();
         var config = new ImplicitSplitConfigBuilder();
         foreach (var scope in original.Scopes)
         {
@@ -59,9 +70,23 @@ public sealed class ElectiveCohorts
                         copy.Alternative(name, value);
                     }
                 }
+                foreach (var bloc in scope.ChoiceBlocs)
+                {
+                    copy.ChoiceBloc(WithCohorts(bloc));
+                }
             });
         }
         return config.Build();
+
+        ChoiceBlocDeclaration WithCohorts(ChoiceBlocDeclaration bloc)
+        {
+            if (bloc.Options.All(option => option.Value != BaseAlternative))
+            {
+                return bloc;
+            }
+            // An earlier source of the same schedule may have introduced some of them.
+            return bloc.WithOptions(bloc.Options.UnionBy(cohortOptions, option => option.Value));
+        }
     }
 
     public ImplicitSplitConfig SplitConfig { get; }

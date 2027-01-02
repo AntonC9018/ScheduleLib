@@ -62,10 +62,9 @@ parity. The current I2502 lab names Cr. Ulmanu rather than the older document's
 D. Semeniuc.
 
 Entrepreneurship Gr.1/Gr.2 membership is preserved as an annotation. The FMI
-runner temporarily projects those teaching sections onto elective alternatives,
-with shared lectures copied into both choices. Numeric laboratory subgroups and
-specializations remain independent. This is still limited by the current scalar
-alternative model; it does not implement the domain branch's future choice blocs.
+runner adds those teaching sections as options of the humanistic choice bloc, with
+shared lectures copied into both. Numeric laboratory subgroups and the other
+choice blocs remain independent.
 
 See [the FMI runner](../FmiScheduleImport/README.md) for website discovery,
 hash checkpoints, automatic period selection and document generation.

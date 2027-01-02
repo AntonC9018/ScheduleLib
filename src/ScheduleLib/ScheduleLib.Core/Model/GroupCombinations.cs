@@ -21,7 +21,7 @@ public readonly record struct GroupCombination(
     SubGroup? Proficiency = null,
     SubGroup? Language = null,
     SubGroup? Numeric = null,
-    Alternative? Alternative = null)
+    ChoiceVector Choices = default)
 {
     public IEnumerable<SubGroup> SelectedSubGroups()
     {
@@ -60,18 +60,18 @@ public readonly record struct GroupCombination(
             Specializations = Specialization is { } spec
                 ? [spec]
                 : null,
-            Alternatives = Alternative is { } alternative
-                ? [alternative]
-                : null,
+            Alternatives = Choices.Options.IsEmpty
+                ? null
+                : [.. Choices.Options],
         };
     }
 
-    /// <summary>Canonical name order: alternative-specialization-proficiency-language-numeric.</summary>
+    /// <summary>Canonical name order: choices-specialization-proficiency-language-numeric.</summary>
     public void AppendFileNamePart(ListStringBuilder lb)
     {
-        if (Alternative is { } a)
+        foreach (var option in Choices.Options)
         {
-            lb.Append(a.Value!);
+            lb.Append(AsFileNamePart(option));
         }
         if (Specialization is { } s)
         {
@@ -88,6 +88,15 @@ public readonly record struct GroupCombination(
         if (Numeric is { } n)
         {
             lb.Append(n.Value!);
+        }
+        return;
+
+        // Options carry course names, such as "Designul UI/UX".
+        static string AsFileNamePart(Alternative option)
+        {
+            return option.Value!
+                .Replace(oldChar: '/', newChar: '-')
+                .Replace(oldChar: '\\', newChar: '-');
         }
     }
 }
@@ -107,14 +116,16 @@ public sealed class GroupPartitionInfo
 
     public bool SpecializationActive => PermittedSpecializations.Length >= 2;
 
-    // Same activation rule for the alternative partition.
-    public required ImmutableArray<Alternative> ObservedAlternatives { get; init; }
-    public bool AlternativeActive => ObservedAlternatives.Length >= 2;
+    public required GroupId Group { get; init; }
+    public required OpenChoices OpenChoices { get; init; }
     public required ImmutableArray<GroupCombination> Combinations { get; init; }
 
     public bool IncludesLesson(in GroupCombination combination, in LessonData lesson)
     {
-        if (!IncludesAlternative(in combination, in lesson))
+        if (!OpenChoices.Includes(
+                Group,
+                in lesson,
+                combination.Choices.Options))
         {
             return false;
         }
@@ -131,27 +142,6 @@ public sealed class GroupPartitionInfo
         return false;
     }
 
-    private bool IncludesAlternative(in GroupCombination combination, in LessonData lesson)
-    {
-        if (lesson.Alternative == Alternative.All)
-        {
-            return true;
-        }
-        if (!AlternativeActive)
-        {
-            // Inactive: the annotation behaves as shared for this group.
-            return true;
-        }
-
-        if (combination.Alternative is { } selected
-            && selected == lesson.Alternative)
-        {
-            return true;
-        }
-
-        return false;
-    }
-
     private bool IncludesSpecialization(in GroupCombination combination, in LessonData lesson)
     {
         if (lesson.Specialization == Specialization.All)
@@ -161,6 +151,10 @@ public sealed class GroupPartitionInfo
         if (!SpecializationActive)
         {
             // Inactive: the annotation behaves as shared for this group.
+            return true;
+        }
+        if (OpenChoices.SpecializationOf(Group, in lesson) == Specialization.All)
+        {
             return true;
         }
 
@@ -206,7 +200,7 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
         var languages = new Dictionary<GroupId, HashSet<SubGroup>>();
         var hasBeginners = new HashSet<GroupId>();
         var specializations = new Dictionary<GroupId, HashSet<Specialization>>();
-        var alternatives = new Dictionary<GroupId, HashSet<Alternative>>();
+        var openChoices = OpenChoices.Build(schedule);
         var groupModels = new Dictionary<GroupId, Group>();
 
         foreach (var g in schedule.EnumerateGroups())
@@ -215,7 +209,6 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
             numeric[g.Id] = [];
             languages[g.Id] = [];
             specializations[g.Id] = [];
-            alternatives[g.Id] = [];
         }
 
         foreach (var l in schedule.EnumerateAllLessons())
@@ -224,38 +217,14 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
             var partitionKey = lesson.GroupPartitionKey;
             foreach (var groupId in lesson.Groups)
             {
-                // One loop over every partition dimension with a single shared
-                // "All means shared" check: a null value contributes no
-                // observation. The typed stores stay per dimension; only the
-                // iteration is dimension-agnostic.
-                foreach (var dimension in PartitionDimensions.All)
+                if (partitionKey.SubGroup != SubGroup.All)
                 {
-                    if (partitionKey.GetPartitionDimension(dimension).Value is null)
-                    {
-                        continue;
-                    }
-                    switch (dimension)
-                    {
-                        case PartitionDimension.SubGroup:
-                        {
-                            ObserveSubGroup(partitionKey.SubGroup, groupId);
-                            break;
-                        }
-                        case PartitionDimension.Specialization:
-                        {
-                            specializations[groupId].Add(partitionKey.Specialization);
-                            break;
-                        }
-                        case PartitionDimension.Alternative:
-                        {
-                            alternatives[groupId].Add(partitionKey.Alternative);
-                            break;
-                        }
-                        default:
-                        {
-                            throw Unreachable();
-                        }
-                    }
+                    ObserveSubGroup(partitionKey.SubGroup, groupId);
+                }
+                var specialization = openChoices.SpecializationOf(groupId, in lesson);
+                if (specialization != Specialization.All)
+                {
+                    specializations[groupId].Add(specialization);
                 }
             }
         }
@@ -296,11 +265,6 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
             // vanishing from every combination.
             var specValues = ActiveValues(permitted, x => x.Value);
 
-            var observedAlts = alternatives[groupId];
-            // The alternative partition follows the same activation rule: a single
-            // observed alternative behaves as shared and creates no combinations.
-            var altValues = ActiveValues(observedAlts, x => x.Value);
-
             var langs = languages[groupId]
                 .OrderBy(x => x.Value, StringComparer.Ordinal)
                 .ToArray();
@@ -312,19 +276,19 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
                 ? [SpecialSubGroups.Beginners, SpecialSubGroups.NonBeginners]
                 : [];
 
-            // Cartesian product of the active axes, outermost first. The expansion
-            // order preserves the previous nested-loop order (alternative,
-            // specialization, numeric, proficiency, language). The subgroup
-            // dimension fans out into three combination axes; the other two
-            // dimensions map one-to-one onto PartitionDimension.
+            // Cartesian product of the active axes, outermost first. Each open bloc is an
+            // axis of its own, because students choose in every bloc independently.
             var combinations = new List<GroupCombination> { default };
-            combinations = Expand(
-                combinations,
-                altValues,
-                (c, v) => c with
-                {
-                    Alternative = v,
-                });
+            foreach (var open in openChoices.Of(groupId))
+            {
+                combinations = Expand(
+                    combinations,
+                    [.. open.Options],
+                    (c, v) => c with
+                    {
+                        Choices = c.Choices.Add(v),
+                    });
+            }
             combinations = Expand(
                 combinations,
                 specValues,
@@ -364,7 +328,8 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
             ret[groupId] = new()
             {
                 PermittedSpecializations = [.. permitted.OrderBy(x => x.Value, StringComparer.Ordinal)],
-                ObservedAlternatives = [.. observedAlts.OrderBy(x => x.Value, StringComparer.Ordinal)],
+                Group = groupId,
+                OpenChoices = openChoices,
                 Combinations = [.. combinations],
             };
         }
@@ -372,8 +337,7 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
         return ret;
 
         // A partition with fewer than two values behaves as shared for the group
-        // and creates no combination axis. Shared by the specialization and
-        // alternative dimensions.
+        // and creates no combination axis.
         static T[] ActiveValues<T>(IReadOnlyCollection<T> observed, Func<T, string?> name)
         {
             T[] value;
@@ -393,7 +357,7 @@ public sealed class GroupPartitionInfoByGroup : Dictionary<GroupId, GroupPartiti
         static List<GroupCombination> Expand<T>(
             List<GroupCombination> seeds,
             T[] values,
-            Func<GroupCombination, T?, GroupCombination> apply)
+            Func<GroupCombination, T, GroupCombination> apply)
             where T : struct
         {
             if (values.Length == 0)

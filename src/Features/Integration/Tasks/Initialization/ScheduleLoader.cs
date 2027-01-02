@@ -516,8 +516,29 @@ public static class HashHelper
                 AppendNullableInt((int?) scope.Qualification);
                 AppendCourses(scope.SpecializationCourses, static s => s.Value);
                 AppendCourses(scope.AlternativeCourses, static a => a.Value);
+                AppendInt32(scope.ChoiceBlocs.Length);
+                foreach (var bloc in scope.ChoiceBlocs)
+                {
+                    AppendChoiceBloc(bloc);
+                }
             }
             return;
+
+            void AppendChoiceBloc(ChoiceBlocDeclaration bloc)
+            {
+                AppendString(bloc.Name);
+                AppendString(bloc.Declined.Value);
+                AppendInt32(bloc.Options.Length);
+                foreach (var option in bloc.Options)
+                {
+                    AppendString(option.Value.Value);
+                    AppendInt32(option.CourseNames.Length);
+                    foreach (var name in option.CourseNames)
+                    {
+                        AppendString(name);
+                    }
+                }
+            }
 
             void AppendByte(byte value)
             {
@@ -585,7 +606,16 @@ public static class HashHelper
                     () => CompareCourses(
                         xs: x.AlternativeCourses,
                         ys: y.AlternativeCourses,
-                        static a => a.Value));
+                        static a => a.Value),
+                    () => string.Compare(
+                        strA: BlocNames(x),
+                        strB: BlocNames(y),
+                        StringComparison.Ordinal));
+            }
+
+            static string BlocNames(ImplicitSplitScope scope)
+            {
+                return string.Join('\n', scope.ChoiceBlocs.Select(bloc => bloc.Name));
             }
 
             static int FirstDifference(params ReadOnlySpan<Func<int>> comparisons)

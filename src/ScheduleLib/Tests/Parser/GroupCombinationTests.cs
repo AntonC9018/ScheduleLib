@@ -389,7 +389,8 @@ public sealed class GroupCombinationTests
         var info = schedule.GetGroupPartitionInfo()
             .Single().Value;
 
-        Assert.True(info.AlternativeActive);
+        var openChoices = info.OpenChoices.Of(info.Group);
+        Assert.NotEmpty(openChoices);
         Assert.Equal(expected: ["A1-I", "A1-II", "A2-I", "A2-II"], actual: info.Combinations.Select(NameOf));
     }
 
@@ -418,7 +419,8 @@ public sealed class GroupCombinationTests
         var elective = schedule.EnumerateAllLessons()
             .Single(x => x.Lesson.Alternative == new Alternative("Psihologie"));
 
-        Assert.False(info.AlternativeActive);
+        var openChoices = info.OpenChoices.Of(info.Group);
+        Assert.Empty(openChoices);
         Assert.Equal(expected: ["I", "II"], actual: info.Combinations.Select(NameOf));
         Assert.All(
             info.Combinations,
@@ -461,8 +463,8 @@ public sealed class GroupCombinationTests
 
         Assert.Equal(expected: ["A1-I", "A2-I"], actual: info.Combinations.Select(NameOf));
 
-        var a1Combination = info.Combinations.Single(x => x.Alternative == new Alternative("A1"));
-        var a2Combination = info.Combinations.Single(x => x.Alternative == new Alternative("A2"));
+        var a1Combination = info.Combinations.Single(x => x.Choices.Options is [{ Value: "A1" }]);
+        var a2Combination = info.Combinations.Single(x => x.Choices.Options is [{ Value: "A2" }]);
         bool includesShared = info.IncludesLesson(a1Combination, a1Lesson.Lesson);
         Assert.True(includesShared);
         bool includesNumericI = info.IncludesLesson(a2Combination, a1Lesson.Lesson);

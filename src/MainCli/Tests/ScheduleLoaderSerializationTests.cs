@@ -18,6 +18,7 @@ public sealed class ScheduleLoaderSerializationTests
     [InlineData("teacher-without-contacts")]
     [InlineData("teacher-with-null-contacts")]
     [InlineData("null-teacher-row")]
+    [InlineData("group-without-choice-blocs")]
     [InlineData("lesson-without-course")]
     public async Task CacheHitsSkipImportAndChangedIdentityRebuilds(string change)
     {
@@ -83,6 +84,12 @@ public sealed class ScheduleLoaderSerializationTests
             case "null-teacher-row":
             {
                 await ReplaceCachedRows(path: CalculateSchedulePath(temp), table: "Teachers", row: null);
+                break;
+            }
+            case "group-without-choice-blocs":
+            {
+                var group = GroupWithoutChoiceBlocs();
+                await ReplaceCachedRows(path: CalculateSchedulePath(temp), table: "Groups", row: group);
                 break;
             }
             case "lesson-without-course":
@@ -238,6 +245,21 @@ public sealed class ScheduleLoaderSerializationTests
         {
             ["FirstName"] = new JsonArray(),
             ["LastName"] = new JsonArray("Popescu"),
+        };
+    }
+
+    private static JsonObject GroupWithoutChoiceBlocs()
+    {
+        return new()
+        {
+            ["Name"] = "IA2401",
+            ["Language"] = "Ro",
+            ["Grade"] = 3,
+            ["GroupNumber"] = 1,
+            ["QualificationType"] = "Licenta",
+            ["Faculty"] = "IA",
+            ["AttendanceMode"] = "Zi",
+            ["Specialty"] = null,
         };
     }
 

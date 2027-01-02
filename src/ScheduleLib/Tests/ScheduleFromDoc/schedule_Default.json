@@ -18650,7 +18650,8 @@
       "QualificationType": "Licenta",
       "Faculty": "SMMSPA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "PMS2401",
@@ -18660,7 +18661,8 @@
       "QualificationType": "Licenta",
       "Faculty": "PMS",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "MIA2401",
@@ -18670,7 +18672,8 @@
       "QualificationType": "Master",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "MIA2402",
@@ -18680,7 +18683,8 @@
       "QualificationType": "Master",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "MIASD2401",
@@ -18690,7 +18694,8 @@
       "QualificationType": "Master",
       "Faculty": "IASD",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "M2401",
@@ -18700,7 +18705,8 @@
       "QualificationType": "Licenta",
       "Faculty": "M",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "I2401",
@@ -18710,7 +18716,8 @@
       "QualificationType": "Licenta",
       "Faculty": "I",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2401",
@@ -18720,7 +18727,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2402",
@@ -18730,7 +18738,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "I2402",
@@ -18740,7 +18749,8 @@
       "QualificationType": "Licenta",
       "Faculty": "I",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2403",
@@ -18750,7 +18760,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2404",
@@ -18760,7 +18771,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2401",
@@ -18770,7 +18782,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2402",
@@ -18780,7 +18793,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "M2301",
@@ -18790,7 +18804,8 @@
       "QualificationType": "Licenta",
       "Faculty": "M",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "I2301",
@@ -18800,7 +18815,8 @@
       "QualificationType": "Licenta",
       "Faculty": "I",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2301",
@@ -18810,7 +18826,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2302",
@@ -18820,7 +18837,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "I2302",
@@ -18830,7 +18848,8 @@
       "QualificationType": "Licenta",
       "Faculty": "I",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2303",
@@ -18840,7 +18859,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2304",
@@ -18850,7 +18870,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2301",
@@ -18860,7 +18881,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2302",
@@ -18870,7 +18892,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2303",
@@ -18880,7 +18903,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "M2201",
@@ -18890,7 +18914,8 @@
       "QualificationType": "Licenta",
       "Faculty": "M",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "I2201",
@@ -18900,7 +18925,8 @@
       "QualificationType": "Licenta",
       "Faculty": "I",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2201",
@@ -18910,7 +18936,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "I2202",
@@ -18920,7 +18947,8 @@
       "QualificationType": "Licenta",
       "Faculty": "I",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "IA2202",
@@ -18930,7 +18958,8 @@
       "QualificationType": "Licenta",
       "Faculty": "IA",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2201",
@@ -18940,7 +18969,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2202",
@@ -18950,7 +18980,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2203",
@@ -18960,7 +18991,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     },
     {
       "Name": "DJ2204",
@@ -18970,7 +19002,8 @@
       "QualificationType": "Licenta",
       "Faculty": "DJ",
       "AttendanceMode": "Zi",
-      "Specialty": null
+      "Specialty": null,
+      "ChoiceBlocs": []
     }
   ],
   "Teachers": [
