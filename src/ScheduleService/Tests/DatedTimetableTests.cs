@@ -1,4 +1,5 @@
 using ScheduleLib;
+using ScheduleLib.Dates;
 using ScheduleService.Api;
 using ScheduleService.Timetables;
 
@@ -141,6 +142,45 @@ public sealed class DatedTimetableTests : IDisposable
         Assert.All(later.Problems, problem => Assert.EndsWith("the last copy is used.", problem));
         Assert.Equal(expected: 4, actual: later.Problems.Length);
         Assert.Equal(expected: lessonCount, actual: later.LessonCount);
+    }
+
+    [Theory]
+    [InlineData("group=IA2401&option=Dezvoltarea aplicațiilor mobile&option=Securitatea rețelelor")]
+    [InlineData("group=IAFR2602&option=II")]
+    [InlineData("teacher=L. Prepelita")]
+    public async Task TheDatesHaveTheLessonsOfEachDay(string selection)
+    {
+        await using var service = await StartAsync();
+        var expected = new List<string>();
+        for (var date = new DateOnly(2026, 9, 1); date < new DateOnly(2027, 2, 1); date = date.AddDays(1))
+        {
+            var day = await service.GetAsync<DayAnswer>($"/api/v1/lessons/on/{date:yyyy-MM-dd}?{selection}");
+            if (!day.Lessons.IsEmpty)
+            {
+                var ids = day.Lessons.Select(lesson => lesson.Id);
+                expected.Add(Describe(date, day.WeekParity, ids));
+            }
+        }
+
+        var answer = await service.GetAsync<DatesAnswer>($"/api/v1/lessons/dates?{selection}");
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(
+            expected: expected,
+            actual: answer.Dates.Select(day => Describe(day.Date, day.WeekParity, day.LessonIds)));
+        Assert.All(answer.Dates, day => Assert.Equal(expected: day.Date.DayOfWeek, actual: day.Day));
+        Assert.Equal(
+            expected: answer.Dates.SelectMany(day => day.LessonIds)
+                .Distinct(),
+            actual: answer.Lessons.Select(lesson => lesson.Id));
+
+        static string Describe(
+            DateOnly date,
+            Parity? weekParity,
+            IEnumerable<string> lessonIds)
+        {
+            return $"{date:O} {weekParity} {string.Join(' ', lessonIds)}";
+        }
     }
 
     private sealed class SameId : IEqualityComparer<TimetableLesson>

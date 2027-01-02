@@ -29,6 +29,14 @@ public readonly record struct SemesterDateRange
 
         return true;
     }
+
+    public IEnumerable<DateOnly> Dates()
+    {
+        for (var date = Start; date <= EndInclusive; date = date.AddDays(1))
+        {
+            yield return date;
+        }
+    }
 }
 
 public sealed class YearDateRangeBuilderModel

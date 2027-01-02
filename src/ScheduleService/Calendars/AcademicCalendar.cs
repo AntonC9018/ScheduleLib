@@ -62,12 +62,7 @@ public sealed class AcademicCalendar
     /// <summary>The dates on which a weekly lesson takes place.</summary>
     public IEnumerable<DateOnly> DatesOf(TimetableLesson lesson, SemesterDateRange range)
     {
-        for (var date = range.Start; date <= range.EndInclusive; date = date.AddDays(1))
-        {
-            if (HasLesson(lesson, date))
-            {
-                yield return date;
-            }
-        }
+        return range.Dates()
+            .Where(date => HasLesson(lesson, date));
     }
 }

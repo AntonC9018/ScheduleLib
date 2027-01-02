@@ -54,6 +54,7 @@ public sealed class ServiceTests : IDisposable
     [InlineData("/app.js", "text/javascript")]
     [InlineData("/state.js", "text/javascript")]
     [InlineData("/lessons.js", "text/javascript")]
+    [InlineData("/subscription.js", "text/javascript")]
     public async Task ServesTheWebPage(string path, string contentType)
     {
         await using var service = await StartAsync();
@@ -199,6 +200,7 @@ public sealed class ServiceTests : IDisposable
         Assert.Equal(expected: "text/calendar", actual: response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(expected: lessonCount, actual: calendar.Split("BEGIN:VEVENT").Length - 1);
         Assert.Contains(expectedSubstring: "X-WR-CALNAME:Orar IA2401 Sem 5", actualString: calendar);
+        Assert.Contains(expectedSubstring: "REFRESH-INTERVAL;VALUE=DURATION:PT1H", actualString: calendar);
         Assert.Contains(expectedSubstring: "DTSTART;TZID=Europe/Chisinau:20260901T", actualString: calendar);
         Assert.DoesNotContain(expectedSubstring: "Design audio", actualString: calendar);
         Assert.DoesNotContain(expectedSubstring: ":20261014T", actualString: calendar);

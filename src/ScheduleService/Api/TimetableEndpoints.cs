@@ -48,6 +48,10 @@ public static class TimetableEndpoints
             .WithSummary("The lessons and exams of a date such as 2026-09-15, or of the next tuesday, today included")
             .Produces<DayAnswer>()
             .ProducesRequestProblems();
+        api.MapGet("/lessons/dates", GetDates)
+            .WithSummary("Every date of the semester that has lessons or exams")
+            .Produces<DatesAnswer>()
+            .ProducesRequestProblems();
         api.MapGet("/calendar.ics", GetCalendar)
             .WithSummary("The whole semester of a group or a teacher, for calendar applications to subscribe to")
             .Produces<string>(contentType: "text/calendar")
@@ -155,6 +159,11 @@ public static class TimetableEndpoints
         LessonAnswers answers)
     {
         return answers.On(request, RequestParameters.ParseDate(day, clock));
+    }
+
+    private static IResult GetDates([AsParameters] LessonRequest request, LessonAnswers answers)
+    {
+        return answers.Dates(request);
     }
 
     private static IResult GetCalendar([AsParameters] LessonRequest request, LessonAnswers answers)

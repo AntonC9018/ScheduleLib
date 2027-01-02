@@ -32,6 +32,34 @@ public sealed record DayAnswer
     public required ImmutableArray<string> GroupsWithoutTeachingDates { get; init; }
 }
 
+/// <summary>All dates that have lessons or exams.</summary>
+public sealed record DatesAnswer
+{
+    public required string Version { get; init; }
+
+    /// <summary>Each lesson once, though most take place on many dates.</summary>
+    public required ImmutableArray<TimetableLesson> Lessons { get; init; }
+
+    /// <summary>In order.</summary>
+    public required ImmutableArray<DateWithLessons> Dates { get; init; }
+
+    /// <summary>
+    /// Groups that the service has no semester dates for. Their lessons are missing here and appear
+    /// only in the weekly timetable.
+    /// </summary>
+    public required ImmutableArray<string> GroupsWithoutTeachingDates { get; init; }
+}
+
+public sealed record DateWithLessons
+{
+    public required DateOnly Date { get; init; }
+    public required DayOfWeek Day { get; init; }
+    public required Parity? WeekParity { get; init; }
+
+    /// <summary>In the order of the day.</summary>
+    public required ImmutableArray<string> LessonIds { get; init; }
+}
+
 public sealed record StatusAnswer
 {
     /// <summary>Changes together with the content of the timetable.</summary>

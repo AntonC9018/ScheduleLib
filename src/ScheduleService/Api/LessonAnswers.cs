@@ -88,6 +88,41 @@ public sealed class LessonAnswers(
             });
     }
 
+    public IResult Dates(LessonRequest request)
+    {
+        var published = current.Get();
+        var selection = request.Select(published.Index);
+        return answers.Json(
+            published,
+            $"dates:{selection.CacheKey}",
+            () =>
+            {
+                var days = DaySchedule.CreateAll(selection, academicCalendar)
+                    .ToArray();
+                var lessons = days.SelectMany(day => day.Lessons)
+                    .Select(lesson => lesson.Lesson)
+                    .DistinctBy(lesson => lesson.Id);
+                return new DatesAnswer
+                {
+                    Version = published.Version,
+                    Lessons = [.. lessons],
+                    Dates = [.. days.Select(DescribeDate)],
+                    GroupsWithoutTeachingDates = published.Index.GroupsWithoutTeachingDates,
+                };
+            });
+
+        static DateWithLessons DescribeDate(DaySchedule day)
+        {
+            return new()
+            {
+                Date = day.Date,
+                Day = day.Date.DayOfWeek,
+                WeekParity = day.WeekParity,
+                LessonIds = [.. day.Lessons.Select(lesson => lesson.Lesson.Id)],
+            };
+        }
+    }
+
     public IResult Now(LessonRequest request)
     {
         var published = current.Get();

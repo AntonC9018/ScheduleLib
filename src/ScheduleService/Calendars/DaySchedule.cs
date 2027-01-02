@@ -31,6 +31,22 @@ public sealed record DaySchedule
         };
     }
 
+    /// <summary>Each date that has lessons or exams, in order.</summary>
+    public static IEnumerable<DaySchedule> CreateAll(LessonSelection selection, AcademicCalendar calendar)
+    {
+        var teachingDates = selection.TeachingPeriods.SelectMany(period => period.Dates());
+        var otherDates = selection.FindDated(date: null)
+            .Select(lesson => lesson.Lesson.Date!.Value);
+        return teachingDates.Concat(otherDates)
+            .Distinct()
+            .Order()
+            .Select(date => Create(
+                selection,
+                date,
+                calendar))
+            .Where(day => !day.Lessons.IsEmpty);
+    }
+
     public static DaySchedule Create(
         LessonSelection selection,
         DateOnly date,
